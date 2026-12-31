@@ -2,13 +2,11 @@
 mod recovery;
 use super::{egui, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi};
 use crate::{fixtures::static_project, scratch::Scratch};
-use std::{fs, path::Path, time::Instant};
+use std::{fs, time::Instant};
 use xgc_reflect::{Component, Value};
 use xgc_world::{AudioSource, Script, Transform, World};
 
-const SCRIPT: &str = "Scripts/计数.lua";
-const REFERENCE: &str = "guid://aabbccdd11223344556677889900eeff";
-const ID: EntityId = EntityId::from_raw(1);
+use crate::fixtures::play::{fixture, fixture_with_slots, ID, REFERENCE, SCRIPT};
 const START: &str = r#"function start(ctx) state_set(ctx, 'n', 0) end
 function update(ctx)
  local n = state_get(ctx, 'n') + 1
@@ -21,25 +19,6 @@ function update(ctx)
  state_set(ctx, 'n', n)
  set_pos(ctx, n, 0, 0)
 end"#;
-
-fn fixture(root: &Path, code: &str) {
-    fixture_with_slots(root, code, vec![REFERENCE.into()]);
-}
-
-fn fixture_with_slots(root: &Path, code: &str, paths: Vec<String>) {
-    fs::create_dir_all(root.join("Scripts")).unwrap();
-    fs::write(root.join(SCRIPT), code).unwrap();
-    fs::write(
-        root.join(format!("{SCRIPT}.meta")),
-        r#"(guid: "aabbccdd11223344556677889900eeff")"#,
-    )
-    .unwrap();
-    let mut world = World::new();
-    world.reserve_entity_ids(1);
-    let key = world.spawn((Transform::default(), Script { paths }));
-    assert_eq!(world.entity(key), Some(ID));
-    xgc_store::save_world(&root.join("showcase.json"), &world.world_data()).unwrap();
-}
 
 pub(super) fn editor(code: &str) -> (Scratch, HierarchyUi<'static>) {
     let tmp = static_project();

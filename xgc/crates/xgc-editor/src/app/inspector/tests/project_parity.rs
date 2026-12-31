@@ -15,21 +15,19 @@ use xgc_store::{
 use xgc_world::{AnimEvent, Animator, ComponentData, EntityData, Name, PrefabInstance, WorldData};
 
 use super::{button_events, text_position, Inspector};
-use crate::EditorState;
+use crate::{
+    fixtures::project::{INSTANCE_ID, MANIFEST, PROJECT_NEXT_ID, SCENE, SCENE_NEXT_ID},
+    EditorState,
+};
 
 #[cfg(windows)]
 mod project_plugins;
 
-const SCENE: &str = "scenes/main.json";
-const MANIFEST: &str = "project.xgc";
 const PREFAB: &str = "Prefabs/step.prefab.json";
 const META: &str = "Prefabs/step.prefab.json.meta";
 const SOURCE_FILES: [&str; 3] = [MANIFEST, PREFAB, META];
 const GUID: &str = "0123456789abcdef0123456789abcdef";
 const SOURCE_ID: u64 = 4;
-const INSTANCE_ID: EntityId = EntityId::from_raw(9_007_199_254_740_993);
-const SCENE_NEXT_ID: u64 = INSTANCE_ID.raw() + 10;
-const PROJECT_NEXT_ID: u64 = INSTANCE_ID.raw() + 100;
 const FIELD: &str = "events[0].time";
 const DRAFT_TIME: f32 = 0.25;
 const SOURCE_TIME: f32 = 0.75;

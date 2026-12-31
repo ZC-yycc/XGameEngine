@@ -1,5 +1,9 @@
 //! 无窗口操作与交互回归使用相同的隔离工程，避免依赖编辑器窗口初始化。
 pub(crate) mod containers;
+pub(crate) mod play;
+#[cfg(windows)]
+pub(crate) mod plugins;
+pub(crate) mod project;
 pub(crate) mod resources;
 
 use crate::scratch::Scratch;

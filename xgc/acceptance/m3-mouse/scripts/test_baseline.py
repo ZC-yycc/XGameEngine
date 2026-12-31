@@ -55,6 +55,17 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏属性面板或多选操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_review_operation(self):
+        for name in ("plugin_inspector_at_three_widths",
+                     "untrusted_plugin_explains_how_to_restart_without_granting_access",
+                     "plugin_source_uses_owning_declaration_and_refresh_checks_the_whole_project",
+                     "runtime_fields_keep_map_keys_distinct_from_list_and_variant_paths",
+                     "runtime_fields_reject_same_number_in_another_scene"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                with self.assertRaisesRegex(ValueError, "遗漏插件或暂停对照操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

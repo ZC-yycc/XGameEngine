@@ -1,74 +1,16 @@
-//! 已注册的组件指向已打开的清单。浏览不构造授权，只有打开详情和主动复核才读文件。
-use super::{egui, EditorApp, FieldSchema};
-use crate::{app::theme::*, EditorState};
+//! 组件声明、只读检查与实例定位的界面。
+use super::{egui, EditorApp};
+use crate::{
+    app::theme::*,
+    properties::plugins::{PluginDetails, Source},
+    EditorState,
+};
 use egui::{vec2, RichText, Ui};
 use xgc_base::EntityId;
-use xgc_host::native::NativePluginTrust;
 use xgc_reflect::{ComponentId, ComponentSchema};
-use xgc_store::{NativePluginDeclaration, ProjectSession};
 
-pub(in crate::app) struct PluginDetails {
-    entity: EntityId,
-    origin: ComponentId,
-    generation: Option<u64>,
-    viewing: ComponentId,
-    files: Result<(), String>,
-    show_reason: bool,
-}
-
-pub(super) struct Source<'a> {
-    project: &'a ProjectSession,
-    index: usize,
-    name: &'a str,
-    declaration: &'a NativePluginDeclaration,
-    schema: &'a ComponentSchema,
-}
-
-pub(super) fn field_matches(field: &FieldSchema, query: &str) -> bool {
-    field.doc.to_lowercase().contains(query)
-        || field
-            .unit
-            .as_ref()
-            .is_some_and(|unit| unit.to_lowercase().contains(query))
-}
-
-impl<'a> Source<'a> {
-    pub(super) fn find(state: &'a EditorState, id: u32) -> Option<Self> {
-        let project = state.project.as_ref()?;
-        let directory = project.project_components();
-        let (index, name) = directory.plugin_source(ComponentId(id))?;
-        Some(Self {
-            project,
-            index,
-            name,
-            declaration: project.manifest().native_plugins.get(index)?,
-            schema: directory.registry().get(ComponentId(id))?,
-        })
-    }
-
-    pub(super) fn matches(&self, query: &str) -> bool {
-        query == "plugin"
-            || self.name.to_lowercase().contains(query)
-            || self.schema.summary.to_lowercase().contains(query)
-            || self
-                .declaration
-                .paths()
-                .iter()
-                .any(|path| path.to_lowercase().contains(query))
-    }
-
-    fn check_files(&self) -> Result<(), String> {
-        self.project
-            .ensure_native_plugins_unchanged()
-            .map_err(|e| crate::play_log::plugins::file_failure(self.project, &e.to_string()))
-    }
-
-    pub(super) fn link(
-        &self,
-        ui: &mut Ui,
-        state: &EditorState,
-        entity: EntityId,
-    ) -> Option<PluginDetails> {
+impl Source<'_> {
+    pub(super) fn link(&self, ui: &mut Ui) -> bool {
         let (rect, row) =
             ui.allocate_exact_size(vec2(ui.available_width(), 25.), egui::Sense::click());
         let p = ui.painter();
@@ -105,17 +47,9 @@ impl<'a> Source<'a> {
                 self.name, self.schema.summary, self.declaration.metadata
             ))
             .clicked()
-            .then(|| PluginDetails {
-                entity,
-                origin: ComponentId(self.schema.id),
-                generation: state.play_scene_generation(),
-                viewing: ComponentId(self.schema.id),
-                files: self.check_files(),
-                show_reason: false,
-            })
     }
 
-    fn files(&self, ui: &mut Ui, details: &mut PluginDetails, trust: NativePluginTrust<'_>) {
+    fn files(&self, ui: &mut Ui, details: &mut PluginDetails, state: &EditorState) {
         ui.add(egui::Label::new(RichText::new(self.name).strong()).wrap());
         for (title, path) in [
             ("Descriptor", &self.declaration.metadata),
@@ -155,14 +89,14 @@ impl<'a> Source<'a> {
                 .on_hover_text("Verify the manifest and file digests without loading libraries")
                 .clicked()
             {
-                details.files = self.check_files();
+                details.verify(state);
                 ui.ctx().request_repaint();
             }
         });
         if let Err(error) = &details.files {
             ui.add(egui::Label::new(RichText::new(error).color(GOLD)).wrap());
         }
-        let grant = trust.check(&self.project.manifest().native_plugins);
+        let grant = &details.grant;
         let (color, status) = if grant.is_ok() {
             (INK, "Startup trust matched")
         } else {
@@ -188,41 +122,31 @@ impl<'a> Source<'a> {
                 "Verify the source and restart with trust values from a trusted build.",
             );
             if details.show_reason {
-                let message = trust
-                    .review(&self.project.manifest().native_plugins)
-                    .map(|report| crate::play_log::plugins::grant_reason(&report))
-                    .unwrap_or_else(|_| "Invalid plugin declaration".into());
-                ui.add(egui::Label::new(&message).wrap());
+                ui.add(egui::Label::new(&reason.reason).wrap());
                 if ui.small_button("Copy Reason").clicked() {
-                    ui.ctx().copy_text(reason);
+                    ui.ctx().copy_text(reason.raw.clone());
                 }
             }
         }
     }
 
-    fn components(&self, ui: &mut Ui, details: &mut PluginDetails) {
+    fn components(&self, ui: &mut Ui, details: &mut PluginDetails, state: &EditorState) {
         ui.separator();
         ui.strong("Declared components");
-        let directory = self.project.project_components();
-        for schema in directory.registry().f32_schemas() {
+        for schema in self.schemas() {
             let id = ComponentId(schema.id);
-            if directory
-                .plugin_source(id)
-                .is_some_and(|(index, _)| index == self.index)
+            let button = egui::Button::new(&schema.name)
+                .selected(id == details.viewing())
+                .truncate();
+            if ui
+                .add_sized(vec2(ui.available_width(), 24.), button)
+                .on_hover_text(format!(
+                    "{}  #{}\n{}",
+                    schema.name, schema.id, schema.summary
+                ))
+                .clicked()
             {
-                let button = egui::Button::new(&schema.name)
-                    .selected(id == details.viewing)
-                    .truncate();
-                if ui
-                    .add_sized(vec2(ui.available_width(), 24.), button)
-                    .on_hover_text(format!(
-                        "{}  #{}\n{}",
-                        schema.name, schema.id, schema.summary
-                    ))
-                    .clicked()
-                {
-                    details.viewing = id;
-                }
+                details.select(state, id);
             }
         }
     }
@@ -254,21 +178,14 @@ fn fields(ui: &mut Ui, component: &ComponentSchema) {
     }
 }
 
-fn instances(ui: &mut Ui, state: &EditorState, id: ComponentId) -> Option<EntityId> {
+fn instances(ui: &mut Ui, rows: Vec<(EntityId, String)>) -> Option<EntityId> {
     ui.separator();
-    let world = state.world();
-    let mut rows: Vec<_> = world
-        .entity_keys()
-        .filter(|(_, key)| world.has_component(*key, id))
-        .collect();
     if rows.is_empty() {
         ui.colored_label(MUTED, "Unused in this scene");
         return None;
     }
-    rows.sort_unstable_by_key(|&(entity, _)| entity);
     ui.strong("Current scene");
-    for (entity, key) in rows {
-        let name = state.entity_row(entity, key).name;
+    for (entity, name) in rows {
         let number = format!("#{entity}");
         let label = if name == number || name.trim().is_empty() {
             number
@@ -295,18 +212,9 @@ impl EditorApp<'_> {
         let Some(mut details) = self.plugin_details.take() else {
             return false;
         };
-        let Some(source) = Source::find(&self.state, details.origin.0) else {
+        let Some(source) = details.source(&self.state) else {
             return false;
         };
-        let world = self.state.world();
-        if self.state.inspected() != Some(details.entity)
-            || self.state.play_scene_generation() != details.generation
-            || !world
-                .key(details.entity)
-                .is_some_and(|key| world.has_component(key, details.origin))
-        {
-            return false;
-        }
         let mut back = false;
         heading(ui, Icon::Code, "Plugin Details", |ui| {
             back = ui
@@ -316,23 +224,24 @@ impl EditorApp<'_> {
         });
         let mut locate = None;
         egui::ScrollArea::vertical()
-            .id_salt(("plugin", details.entity, details.origin))
+            .id_salt(("plugin", self.state.inspected(), details.origin))
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                source.files(ui, &mut details, self.play_trust);
-                source.components(ui, &mut details);
-                if let Some(schema) = self.state.component_registry().get(details.viewing) {
+                source.files(ui, &mut details, &self.state);
+                source.components(ui, &mut details, &self.state);
+                if let Some(schema) = self.state.component_registry().get(details.viewing()) {
                     fields(ui, schema);
-                    if let Some(entity) = instances(ui, &self.state, details.viewing) {
+                    if let Some(entity) = instances(ui, details.instances(&self.state)) {
                         locate = Some((entity, schema.name.clone()));
                     }
                 }
             });
         if let Some((id, name)) = locate {
-            self.reveal_object(id);
-            self.field_query.clone_from(&name);
-            self.field_details = None;
-            self.reveal_component = Some((id, name));
+            if self.reveal_inspected_object(id) {
+                self.field_query.clone_from(&name);
+                self.field_details = None;
+                self.reveal_component = Some((id, name));
+            }
         } else if !back {
             self.plugin_details = Some(details);
             return true;

@@ -1,7 +1,7 @@
 //! 字段详情只在作者展开时读取一次来源，确认时重新规划并核对，避免逐帧读盘和误还原。
 use super::{egui, FieldControls, InspectorAction, BAR, BLUE, GOLD, INK, MUTED};
 use crate::{
-    app::theme::describe,
+    properties::describe,
     properties::{replaceable, Details},
 };
 use std::cell::Cell;

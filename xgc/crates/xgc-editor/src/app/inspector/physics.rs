@@ -4,6 +4,7 @@ use super::{
     Value,
 };
 use crate::app::{theme::*, EditorApp};
+use crate::properties::describe;
 use xgc_base::EntityId;
 use xgc_sim::ColliderSnapshot;
 use xgc_world::{BodyKind, BodyShape, Component, PhysicsBody, Transform};

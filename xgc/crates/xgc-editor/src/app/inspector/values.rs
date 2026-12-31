@@ -97,7 +97,7 @@ pub(super) fn number(schema: &FieldSchema, v: f64) -> String {
 pub(super) fn describe_field(schema: &FieldSchema, value: &Value) -> String {
     match value {
         Value::F64(v) => number(schema, *v),
-        _ => crate::app::theme::describe(value),
+        _ => crate::properties::describe(value),
     }
 }
 

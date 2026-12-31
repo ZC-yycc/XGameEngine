@@ -34,7 +34,7 @@ impl Default for Panel {
 
 enum Detail {
     Record(String),
-    Plugin(Box<plugins::Review>),
+    Plugin(Box<plugins::Panel>),
     Source(Box<source_view::SourceView>),
 }
 
@@ -532,7 +532,7 @@ impl EditorApp<'_> {
         }
         if matches!(action, Action::Plugin) {
             self.diagnostics.detail =
-                Some(Detail::Plugin(Box::new(plugins::Review::new(self, issue))));
+                Some(Detail::Plugin(Box::new(plugins::Panel::new(self, issue))));
             return Ok(());
         }
         if matches!(action, Action::Scene) {

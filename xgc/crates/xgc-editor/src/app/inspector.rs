@@ -51,10 +51,13 @@ mod scripts;
 mod sections;
 mod values;
 use crate::properties::Details;
-pub(super) use compare::Comparison;
+use crate::properties::{
+    compare::Comparison,
+    describe,
+    plugins::{field_matches, Source},
+};
 pub(super) use gesture::Drag;
 pub(super) use material::MaterialSnapshot;
-pub(super) use plugins::PluginDetails;
 use values::value_editor;
 
 #[cfg(test)]
@@ -264,11 +267,12 @@ impl EditorApp<'_> {
                 })
                 .inner
                 .clicked()
+                && !stale_release
             {
                 self.comparison = if self.comparison.is_some() {
                     None
                 } else {
-                    Some(Comparison::new(entity, &self.state))
+                    Comparison::open(&self.state)
                 };
             }
         });
@@ -396,7 +400,7 @@ impl EditorApp<'_> {
                         component.fields[..=index].rotate_right(1);
                     }
                 }
-                let plugin = plugins::Source::find(&self.state, component.id);
+                let plugin = Source::find(&self.state, component.id);
                 let is_plugin = plugin.is_some();
                 if !is_plugin {
                     for field in &mut component.fields {
@@ -432,7 +436,7 @@ impl EditorApp<'_> {
                     .filter(|f| !parameters.iter().any(|p| p.contains(f)))
                     .filter(|f| {
                         all || f.schema.name.to_lowercase().contains(&query)
-                            || (is_plugin && plugins::field_matches(&f.schema, &query))
+                            || (is_plugin && field_matches(&f.schema, &query))
                             || field_label(component.id, &f.schema.name)
                                 .is_some_and(|s| s.to_lowercase().contains(&query))
                             || f.schema
@@ -494,9 +498,9 @@ impl EditorApp<'_> {
                             }
                         });
                     }
-                    if let Some(plugin) = plugins::Source::find(&self.state, component.id) {
-                        if let Some(open) = plugin.link(ui, &self.state, entity) {
-                            self.plugin_details = Some(open);
+                    if let Some(plugin) = Source::find(&self.state, component.id) {
+                        if plugin.link(ui) && !stale_release {
+                            self.plugin_details = plugin.open(&self.state, entity, self.play_trust);
                             ui.ctx().request_repaint();
                         }
                     }

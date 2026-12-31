@@ -1,5 +1,6 @@
 //! 写回窗口持有只读计划。切换页签保留预览，明确确认时只提交原来的快照。
 use super::{project::display_path, theme::*, windows::Tab, EditorApp};
+use crate::properties::describe;
 use crate::EditorState;
 use eframe::egui::{self, RichText, Ui};
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-//! Inspector 的写入事务。元数据取自项目注册表，历史与命令仍由 EditorState 和世界维护。
+//! Inspector 的反射快照与写入事务。元数据取自项目注册表，历史与命令仍由 EditorState 和世界维护。
 use crate::{ComponentRow, EditorState};
 use std::{path::PathBuf, sync::Arc};
 use xgc_base::EntityId;
@@ -8,14 +8,49 @@ use xgc_world::{
     PhysicsBody, Plan, PrefabInstance, Transform, UiInteraction, UiLayout, World,
 };
 
+pub(crate) mod compare;
 pub(crate) mod components;
 pub(crate) mod containers;
 pub(crate) mod methods;
+pub(crate) mod plugins;
 
 #[cfg(test)]
 mod structure_tests;
 #[cfg(test)]
 mod tests;
+
+/// 写回预览和属性详情使用相同的字段表示。
+pub(crate) fn describe(value: &Value) -> String {
+    let numbers = |v: &[f64]| {
+        format!(
+            "[{}]",
+            v.iter().map(f64::to_string).collect::<Vec<_>>().join(", ")
+        )
+    };
+    match value {
+        Value::String(s) if s.is_empty() => "\"\"".into(),
+        Value::String(s) => s.clone(),
+        Value::Bool(v) => v.to_string(),
+        Value::F64(v) => v.to_string(),
+        Value::I64(v) => v.to_string(),
+        Value::Entity(v) => format!("#{v}"),
+        Value::Vec2(v) => numbers(v),
+        Value::Vec3(v) => numbers(v),
+        Value::Vec4(v) | Value::Quat(v) => numbers(v),
+        Value::List(items) => format!(
+            "[{}]",
+            items.iter().map(describe).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Struct(map) | Value::Map(map) => format!(
+            "{{{}}}",
+            map.iter()
+                .map(|(key, v)| format!("{key}: {}", describe(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Value::Enum { variant, payload } => format!("{variant}({})", describe(payload)),
+    }
+}
 
 /// 选择、换世界、撤销与重做使 edit_context 失效，即使世界的修订号恰好相同。
 /// 普通命令只改变修订号。一次拖动只接纳它自己上次成功提交后的修订。

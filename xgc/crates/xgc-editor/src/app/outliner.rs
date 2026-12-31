@@ -108,6 +108,18 @@ impl EditorApp<'_> {
         }
     }
 
+    /// 层级可以选中其他实例，但不能把定位条件写入锁定对象。
+    pub(super) fn reveal_inspected_object(&mut self, id: EntityId) -> bool {
+        self.reveal_object(id);
+        if let Some(pin) = self.state.inspector_pin().filter(|pin| *pin != id) {
+            self.status = Some(format!(
+                "Selected #{id}    Inspector locked to #{pin}. Unlock to follow selection."
+            ));
+            return false;
+        }
+        true
+    }
+
     fn object_filter(&mut self, ui: &mut egui::Ui) -> Option<EntityId> {
         let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
         let focused = !self.tree.menu_open

@@ -179,6 +179,15 @@ def check_samples(cases, samples):
                r"|inspector::tests(?:::field_details)?)::[^:]+")
     if missing := {name for name in cases if re.fullmatch(pattern, name)} - checked:
         raise ValueError(f"遗漏属性面板或多选操作 {sorted(missing)}")
+    review = ("app::hierarchy_tests::runtime_fields::", "app::inspector::compare::tests::",
+              "app::inspector::tests::project_parity::project_plugins::")
+    required_review = {name for name in cases if name.startswith(review)}
+    required_review.update((
+        "app::hierarchy_tests::native_play::plugin_inspector_at_three_widths",
+        "app::hierarchy_tests::play_diagnostics::untrusted_plugin_explains_how_to_restart_without_granting_access",
+    ))
+    if missing := required_review - checked:
+        raise ValueError(f"遗漏插件或暂停对照操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

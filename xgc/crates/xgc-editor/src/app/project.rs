@@ -4,13 +4,7 @@ use eframe::egui::{self, RichText};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub(super) fn display_path(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
-        return format!(r"\\{unc}");
-    }
-    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
-}
+pub(super) use crate::scene_ops::display_path;
 
 // 同名副本可能只在中间某层目录不同。折叠共用的子目录，把分叉位置留在工程名旁。
 // 只生成显示文本，不把省略过的路径用于打开、写入或授权。

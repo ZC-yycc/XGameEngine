@@ -296,11 +296,7 @@ impl EditorApp<'_> {
             ));
             return;
         }
-        self.reveal_object(id);
-        if let Some(pin) = self.state.inspector_pin().filter(|pin| *pin != id) {
-            self.status = Some(format!(
-                "Selected #{id}    Inspector locked to #{pin}. Unlock to follow selection."
-            ));
+        if !self.reveal_inspected_object(id) {
             return;
         }
         self.field_query = slot.component_name().into();

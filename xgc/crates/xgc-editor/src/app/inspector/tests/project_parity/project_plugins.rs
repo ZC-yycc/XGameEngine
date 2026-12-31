@@ -1,38 +1,29 @@
 //! 用同一份声明驱动 Inspector 和 MCP。编辑不应依赖 DLL 能否装载。
 
-use std::fmt::Write as _;
-use std::fs;
-use std::path::{Path, PathBuf};
-
-use eframe::egui;
-use serde_json::{json, Value as Json};
-use xgc_agent::Mcp;
-use xgc_base::{sha256, EntityId};
-use xgc_reflect::{ComponentId, Value};
-use xgc_store::{
-    load_world, save_project, save_world, NativePluginDeclaration, ProjectContent, ProjectManifest,
-    ProjectSession, SceneCatalog, PROJECT_FORMAT_VERSION,
-};
-use xgc_world::{ComponentData, EntityData, WorldData};
-
 use super::{
     assert_mcp_world, click_toolbar, invoke, text_position, Inspector, INSTANCE_ID, MANIFEST,
-    PROJECT_NEXT_ID, SCENE, SCENE_NEXT_ID,
+    PROJECT_NEXT_ID, SCENE,
 };
-use crate::EditorState;
-
-const SPINNER: ComponentId = ComponentId(0x8000_0001);
-const METADATA: &str = "behaviors.json";
-const LIBRARY: &str = "behaviors.dll";
-const SCHEMA: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../examples/behaviors-plugin/plugin.json"
-));
-const AN_INVALID_LIBRARY: &[u8] = b"authoring does not require a loadable PE";
+use crate::{
+    fixtures::plugins::{
+        plugin_sources, prepend_other, write_project, AN_INVALID_LIBRARY, LIBRARY, METADATA,
+        SCHEMA, SPINNER,
+    },
+    scratch::Scratch,
+    EditorState,
+};
+use eframe::egui;
+use serde_json::{json, Value as Json};
+use std::{fs, path::PathBuf};
+use xgc_agent::Mcp;
+use xgc_base::EntityId;
+use xgc_reflect::{ComponentId, Value};
+use xgc_store::{load_world, save_project, save_world, ProjectSession};
+use xgc_world::{ComponentData, EntityData};
 
 #[test]
 fn plugin_field_documentation_and_source_keep_the_search_and_draft() {
-    let dir = Fixture::new();
+    let dir = Scratch::new();
     let root = dir.0.join("field");
     write_project(&root);
     let original = fs::read(root.join(SCENE)).unwrap();
@@ -87,7 +78,7 @@ fn plugin_field_documentation_and_source_keep_the_search_and_draft() {
 
 #[test]
 fn plugin_reason_and_long_paths_are_readable_and_copy_exactly() {
-    let dir = Fixture::new();
+    let dir = Scratch::new();
     let root = dir.0.join("paths");
     write_project(&root);
     let manifest = root.join(MANIFEST);
@@ -150,7 +141,7 @@ fn plugin_reason_and_long_paths_are_readable_and_copy_exactly() {
 
 #[test]
 fn bobber_keyboard_edit_follows_decimal_step_and_round_trips() {
-    let dir = Fixture::new();
+    let dir = Scratch::new();
     let root = dir.0.join("number");
     write_project(&root);
     let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
@@ -189,7 +180,7 @@ fn bobber_keyboard_edit_follows_decimal_step_and_round_trips() {
 
 #[test]
 fn bobber_hover_uses_declared_step_precision() {
-    let dir = Fixture::new();
+    let dir = Scratch::new();
     let root = dir.0.join("hover");
     write_project(&root);
     let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
@@ -225,30 +216,10 @@ fn bobber_hover_uses_declared_step_precision() {
 
 #[test]
 fn plugin_source_uses_owning_declaration_and_refresh_checks_the_whole_project() {
-    let dir = Fixture::new();
+    let dir = Scratch::new();
     let root = dir.0.join("owners");
     write_project(&root);
-    // 插件按清单登记，ID、名字前缀和磁盘文件名都不能用来猜来源。
-    let manifest = root.join(MANIFEST);
-    let mut project = xgc_store::load_project(&manifest).unwrap();
-    let other = String::from_utf8(SCHEMA.to_vec())
-        .unwrap()
-        .replace("behaviors-demo", "z-first")
-        .replace("21474836", "21474837")
-        .replace("behaviors.spinner", "behaviors.spin")
-        .replace("behaviors.bobber", "behaviors.float");
-    fs::write(root.join("one.json"), &other).unwrap();
-    fs::write(root.join("one.dll"), b"other").unwrap();
-    project.native_plugins.insert(
-        0,
-        NativePluginDeclaration {
-            metadata: "one.json".into(),
-            library: "one.dll".into(),
-            metadata_sha256: hex_digest(other.as_bytes()),
-            library_sha256: hex_digest(b"other"),
-        },
-    );
-    save_project(&manifest, &project).unwrap();
+    prepend_other(&root);
     let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
     ui.click_text("Plugin Details");
     let screen = ui.render(vec![]);
@@ -276,7 +247,7 @@ fn plugin_source_uses_owning_declaration_and_refresh_checks_the_whole_project() 
 
 #[test]
 fn registered_plugin_inspector_and_mcp_save_identical_scene_bytes_without_a_dll() {
-    let dirs = Fixture::new();
+    let dirs = Scratch::new();
     let editor = dirs.0.join("editor");
     let agent = dirs.0.join("agent");
     for root in [&editor, &agent] {
@@ -424,86 +395,72 @@ fn speed(ui: &Inspector) -> Value {
         .unwrap()
 }
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static INDEX: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "xgc-m6-inspector-mcp-{}-{}",
-            std::process::id(),
-            INDEX.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        Self(root)
-    }
+#[test]
+fn review_session_reopen_cannot_reuse_an_earlier_file_check() {
+    let dir = Scratch::new();
+    let root = dir.0.join("reopen");
+    write_project(&root);
+    let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
+    ui.click_text("Plugin Details");
+    text_position(&ui.render(vec![]), "Plugin files match");
+    ui.app.state = EditorState::open(&root).unwrap();
+    ui.app.state.select(Some(INSTANCE_ID));
+    fs::write(root.join(LIBRARY), b"changed after open").unwrap();
+    ui.render(vec![]);
+    assert!(
+        ui.app.plugin_details.is_none(),
+        "重开同一工程后沿用了上次的插件检查"
+    );
+    ui.click_text("Plugin Details");
+    text_position(&ui.render(vec![]), "Plugin verification failed");
+    assert!(!ui.app.state.can_undo());
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+#[test]
+fn review_session_held_plugin_link_does_not_retarget_a_reopened_object() {
+    let dir = Scratch::new();
+    let root = dir.0.join("press");
+    write_project(&root);
+    let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
+    let at = text_position(&ui.render(vec![]), "Plugin Details");
+    ui.pointer_button(at, true);
+    ui.app.state = EditorState::open(&root).unwrap();
+    ui.app.state.select(Some(INSTANCE_ID));
+    ui.pointer_button(at, false);
+    assert!(
+        ui.app.plugin_details.is_none(),
+        "旧松键打开了重开对象的插件详情"
+    );
+    assert!(!ui.app.state.can_undo());
 }
 
-fn plugin_sources(root: &Path) -> [Vec<u8>; 3] {
-    [MANIFEST, METADATA, LIBRARY].map(|path| fs::read(root.join(path)).unwrap())
-}
-
-fn hex_digest(bytes: &[u8]) -> String {
-    let mut hex = String::with_capacity(64);
-    for byte in sha256(bytes).unwrap() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    hex
-}
-
-fn write_project(root: &Path) {
-    let mut instance = EntityData::new(INSTANCE_ID);
-    instance.components.push(ComponentData {
-        component: SPINNER,
-        fields: Vec::new(),
+#[test]
+fn review_session_locating_another_instance_preserves_locked_property_search() {
+    let dir = Scratch::new();
+    let root = dir.0.join("locate");
+    write_project(&root);
+    let other = EntityId::from_raw(12);
+    let mut data = load_world(&root.join(SCENE)).unwrap();
+    let mut second = EntityData::new(other);
+    second.components.push(ComponentData {
+        component: ComponentId(0x8000_0002),
+        fields: vec![],
     });
-    save_world(
-        &root.join(SCENE),
-        &WorldData {
-            revision: 9,
-            next_id: SCENE_NEXT_ID,
-            entities: vec![instance],
-            ..WorldData::default()
-        },
-    )
-    .unwrap();
-    fs::write(root.join(METADATA), SCHEMA).unwrap();
-    fs::write(root.join(LIBRARY), AN_INVALID_LIBRARY).unwrap();
-    save_project(
-        &root.join(MANIFEST),
-        &ProjectManifest {
-            format_version: PROJECT_FORMAT_VERSION,
-            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
-            native_plugins: vec![NativePluginDeclaration {
-                metadata: METADATA.into(),
-                library: LIBRARY.into(),
-                metadata_sha256: hex_digest(SCHEMA),
-                library_sha256: hex_digest(AN_INVALID_LIBRARY),
-            }],
-            next_entity_id: PROJECT_NEXT_ID,
-            name: "只读组件目录".into(),
-            scene_catalog: SceneCatalog::from_world_paths(SCENE, [SCENE]),
-            content: ProjectContent {
-                models: "Resources".into(),
-                textures: "Resources".into(),
-                audio: "Resources".into(),
-                shaders: None,
-                prefabs: "Prefabs".into(),
-                scripts: "Scripts".into(),
-            },
-            search_paths: Vec::new(),
-            input: None,
-            render: Default::default(),
-            quality: Default::default(),
-            layers: Default::default(),
-        },
-    )
-    .unwrap();
+    data.entities.push(second);
+    save_world(&root.join(SCENE), &data).unwrap();
+    let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
+    ui.app.field_query = "speed".into();
+    ui.click_text("Lock");
+    ui.click_text("Plugin Details");
+    ui.click_text("behaviors.bobber");
+    ui.click_text("#12");
+    assert_eq!(ui.app.state.selected(), Some(other));
+    assert_eq!(ui.app.state.inspected(), Some(INSTANCE_ID));
+    assert_eq!(
+        ui.app.field_query, "speed",
+        "定位其他实例覆盖了锁定对象的搜索"
+    );
+    text_position(&ui.render(vec![]), "speed (°/s)");
+    assert!(ui.app.reveal_component.is_none());
+    assert!(!ui.app.state.can_undo());
 }

@@ -1,6 +1,5 @@
 //! 统一编辑器层级、命令按钮与矢量符号。所有尺寸均为 egui 逻辑点。
 use eframe::egui::{self, pos2, vec2, Color32 as Color, Rect, Stroke, Ui};
-use xgc_reflect::Value;
 pub const BASE: Color = Color::from_rgb(21, 23, 26);
 pub const PANEL: Color = Color::from_rgb(34, 37, 42);
 pub const BAR: Color = Color::from_rgb(43, 47, 53);
@@ -443,39 +442,6 @@ pub fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
             .inner
         })
         .inner
-}
-
-/// 写回预览和属性详情使用相同的字段表示。
-pub(super) fn describe(value: &Value) -> String {
-    let numbers = |v: &[f64]| {
-        format!(
-            "[{}]",
-            v.iter().map(f64::to_string).collect::<Vec<_>>().join(", ")
-        )
-    };
-    match value {
-        Value::String(s) if s.is_empty() => "\"\"".into(),
-        Value::String(s) => s.clone(),
-        Value::Bool(v) => v.to_string(),
-        Value::F64(v) => v.to_string(),
-        Value::I64(v) => v.to_string(),
-        Value::Entity(v) => format!("#{v}"),
-        Value::Vec2(v) => numbers(v),
-        Value::Vec3(v) => numbers(v),
-        Value::Vec4(v) | Value::Quat(v) => numbers(v),
-        Value::List(items) => format!(
-            "[{}]",
-            items.iter().map(describe).collect::<Vec<_>>().join(", ")
-        ),
-        Value::Struct(map) | Value::Map(map) => format!(
-            "{{{}}}",
-            map.iter()
-                .map(|(key, v)| format!("{key}: {}", describe(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Value::Enum { variant, payload } => format!("{variant}({})", describe(payload)),
-    }
 }
 
 pub fn warning(ui: &mut Ui, error: &str) {

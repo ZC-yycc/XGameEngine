@@ -1,6 +1,33 @@
 //! 声明序号是打开工程时确定的身份。缺项与多余许可分别报告，不能替另一项归因。
+mod imports;
+pub(crate) mod review;
 use super::{Issue, Kind, PlayLog};
-use xgc_store::{project::NativeGrantReport, ProjectSession};
+use xgc_host::native::NativePluginTrust;
+use xgc_store::{project::NativeGrantReport, NativePluginDeclaration, ProjectSession};
+
+pub(crate) struct Denial {
+    pub(crate) raw: String,
+    pub(crate) reason: String,
+    pub(crate) missing: Vec<usize>,
+}
+
+/// 详情和试玩都只核对启动者提供的授权与打开时的完整声明集。
+pub(crate) fn startup(
+    trust: NativePluginTrust<'_>,
+    declarations: &[NativePluginDeclaration],
+) -> Result<(), Denial> {
+    trust.check(declarations).map_err(|raw| {
+        let (reason, missing) = match trust.review(declarations) {
+            Ok(report) => (grant_reason(&report), report.missing),
+            Err(_) => ("Invalid plugin declaration".into(), Vec::new()),
+        };
+        Denial {
+            raw,
+            reason,
+            missing,
+        }
+    })
+}
 
 pub(crate) fn plugin_name(project: &ProjectSession, index: usize) -> &str {
     let components = project.project_components();

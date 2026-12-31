@@ -94,21 +94,11 @@ impl EditorState {
                 .blocked(self.project.as_ref(), &[], err.into());
             return Err(err.into());
         }
-        trust
-            .check(declarations)
-            .map_err(|err| format!("Native plugin trust check failed in Play. {err}"))
-            .inspect_err(|_| {
-                let report = trust.review(declarations);
-                let (indices, reason) = match &report {
-                    Ok(r) => (
-                        r.missing.as_slice(),
-                        crate::play_log::plugins::grant_reason(r),
-                    ),
-                    Err(_) => (&[][..], "Invalid plugin declaration".into()),
-                };
-                self.play_log
-                    .blocked(self.project.as_ref(), indices, reason);
-            })?;
+        crate::play_log::plugins::startup(trust, declarations).map_err(|denial| {
+            self.play_log
+                .blocked(self.project.as_ref(), &denial.missing, denial.reason);
+            format!("Native plugin trust check failed in Play. {}", denial.raw)
+        })?;
         let input = self.authored_input_map()?;
 
         let mut world = self.project.as_ref().map_or_else(World::new, |project| {

@@ -37,6 +37,8 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 暂停字段对照
 
+在仓库根目录执行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib properties::compare::`。[无窗口回归](../../crates/xgc-editor/src/properties/compare/tests.rs)核对映射、枚举和列表的路径身份，空字符串复制、未保存草稿和切场。两帧之间停止并重启试玩，即使场景代次和对象编号相同，也必须重新打开对照。
+
 沿用[游戏画幅](#游戏画幅与安全区)的工程和目录，运行下列测试。Ridge 选 Courier，暂停单步，在三档核对 `paused`、`compare`、`all`、`next` 与 `stop`。观察位置变化与运行时新增的速度，不把新增字段补成编辑默认值。锁定后换选择、搜索和复制两侧值。切场后同一编号也不能复制原场景中的值。
 
 ```powershell
@@ -409,16 +411,19 @@ Windows 实窗只操作独立副本。先无改动保存一次作为对照，选
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- project_plugins:: field_details::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- properties::plugins:: project_plugins:: field_details:: review_session_ untrusted_plugin_explains_how_to_restart_without_granting_access
 $env:XGC_EDITOR_PLUGIN_SAMPLE = (Resolve-Path projects/XGame).Path
 $env:XGC_EDITOR_PLUGIN_TRUST = (Get-Content -LiteralPath xgc/target/release/xgame-plugin-trust.txt -Raw).Trim()
 $env:XGC_PLUGIN_OUTPUT = (New-Item -ItemType Directory -Path "tmp/plugin-$([guid]::NewGuid())").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored plugin_inspector_at_three_widths
+[Environment]::SetEnvironmentVariable('XGC_EDITOR_PLUGIN_TRUST', $null, 'Process')
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out "$env:XGC_PLUGIN_OUTPUT/window"
 ```
 
+- [无窗口检查](../../crates/xgc-editor/src/properties/plugins/tests.rs)从[同一组声明](../../crates/xgc-editor/src/fixtures/plugins.rs)读取字段、同一插件的组件和当前实例。复核只更新文件状态，拒载记录保持原原因。重开后不能沿用文件检查，也不接受重开前的点击。定位另一实例只更新层级选择，保留锁定对象的搜索。
 - [检查器回归](../../crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)用两个同前缀的插件检查声明归属，替换另一插件的库后主动核对须指明出错文件，恢复文件后再核对。核查长路径和拒绝原因复制、无引用、失去选择、步长、默认值、撤销和 MCP 保存一致性。
 - [三档 GPU 测试](../../crates/xgc-editor/src/app/hierarchy_tests/native_play.rs)在 1280、1440、1920 宽各留五张图。未授权时核对 `spinner`、`field`、`source`，按 `Esc` 后两栏筛选、字段展开和位置不变。给测试窗口传入样例授权后核对 `bobber` 和 `located`，选择应由 #8 切到 #9，当前值为 0.60 m 和 0.50 Hz。全程不进 Play，逐文件比对工程内容和修改时间。
-- 实窗只在独立副本打开 `scenes/components.json`，不传授权。选 RustSpinner，点插件行空白处，重新核对、查看原因，按 `Esc` 返回。再打开并从浮动组件定位 RustBobber。此时点 Play 应提示缺少授权。各步检查测试进程模块列表中没有 `behaviors.dll`，关窗后复核场景与插件文件未变。
+- [实窗脚本](scripts/verify_plugin_review.py)从 `XGC_EDITOR_PLUGIN_SAMPLE` 复制已准备的 XGame，未设置时使用仓库样例。仅在副本打开 `scenes/components.json`，不传授权。选 RustSpinner，点插件行空白处，重新核对、查看原因，按 `Esc` 返回。再打开并从浮动组件定位 RustBobber。此时点 Play 应提示缺少授权。各步检查测试进程模块列表中没有 `behaviors.dll`，关窗后复核场景与插件文件未变。
 - 另取副本，先无改动保存以便对比。从相同入口定位 #9，点击幅度后按一次向上键，确认并打开插件详情。核对声明默认值后返回，撤销、重做、保存、重开。实际值应为 0.65 m，频率不变。整份场景只允许幅度和实体、场景版本变化。
 
 ## 粒子编辑与独立预览

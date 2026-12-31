@@ -137,3 +137,24 @@ fn runtime_fields_courier_at_three_widths() {
         assert!(!app.state.can_undo() && !app.state.is_dirty());
     }
 }
+
+#[test]
+fn review_session_compare_expires_when_play_restarts_before_a_frame() {
+    let (_tmp, mut ui) = editor("function update(ctx) set_pos(ctx,7,0,0) end");
+    let id = EntityId::from_raw(1);
+    ui.app.state.select(Some(id));
+    for label in ["Play", "Pause", "Step", "Compare"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "Read-only snapshot");
+    let generation = ui.app.state.play_scene_generation();
+    ui.app.state.stop();
+    ui.app.state.play(Default::default()).unwrap();
+    ui.app.state.pause();
+    ui.app.state.select(Some(id));
+    assert_eq!(ui.app.state.play_scene_generation(), generation);
+    let screen = ui.frame(vec![]);
+    assert!(ui.app.comparison.is_none(), "新一轮试玩接管了上次的对照");
+    text(&screen, "Compare");
+    assert!(visible_text(&screen, "Copy Play").is_none());
+}
