@@ -103,7 +103,23 @@ impl World {
         &'a self,
         mut f: impl FnMut(EntityKey, &'a A, &'a B),
     ) {
+        self.for_each2_slice::<A, B>(|keys, a, b| {
+            for ((key, a), b) in keys.iter().copied().zip(a).zip(b) {
+                f(key, a, b);
+            }
+        });
+    }
+
+    /// 按非空原型借出两列与对应实体，三者同行，顺序与 for_each2 一致。
+    /// 切片只在世界的不可变借用期间有效。结构变化后必须重新建立行号映射。
+    pub fn for_each2_slice<'a, A: Component, B: Component>(
+        &'a self,
+        mut f: impl FnMut(&'a [EntityKey], &'a [A], &'a [B]),
+    ) {
         for arch in self.archetypes.iter() {
+            if arch.entities.is_empty() {
+                continue;
+            }
             let (Some(a), Some(b)) = (arch.columns.get(&A::ID), arch.columns.get(&B::ID)) else {
                 continue;
             };
@@ -113,9 +129,9 @@ impl World {
             ) else {
                 continue;
             };
-            for ((key, a), b) in arch.entities.iter().copied().zip(a.iter()).zip(b.iter()) {
-                f(key, a, b);
-            }
+            debug_assert_eq!(arch.entities.len(), a.len());
+            debug_assert_eq!(a.len(), b.len());
+            f(&arch.entities, a, b);
         }
     }
 

@@ -54,47 +54,51 @@ impl StaticDrawCache {
             return false;
         };
         // 行序只在非变换版本变化时失效。首次移动再建映射，静态世界不常驻这张表。
-        let mut transforms = Vec::with_capacity(list.len());
-        if self.rows.is_empty() {
-            let mut ids = Vec::with_capacity(list.len());
-            world.for_each2::<MeshRenderer, GlobalTransform>(|key, mesh, transform| {
-                if !mesh.model.is_empty() {
-                    ids.push(world.entity(key).expect("原型行对应存活实体"));
-                    transforms.push(transform);
-                }
-            });
-            self.rows.extend(0..ids.len());
-            self.rows.sort_unstable_by_key(|&row| ids[row]);
-            debug_assert!(self
-                .rows
-                .iter()
-                .map(|&row| ids[row])
-                .eq(list.items.iter().map(|item| item.entity)));
-        } else {
-            world.for_each2::<MeshRenderer, GlobalTransform>(|_, mesh, transform| {
-                if !mesh.model.is_empty() {
-                    transforms.push(transform);
-                }
-            });
+        // 以后每帧只重新借用各原型的变换列，避免逐实体扫模型、构造指针表。
+        let mut transforms = Vec::with_capacity(self.non_transform.len());
+        let first = self.rows.is_empty();
+        let mut mapping = Vec::new();
+        if first {
+            mapping.reserve(list.len());
         }
-        let first = self.shapes.is_empty();
+        world.for_each2_slice::<MeshRenderer, GlobalTransform>(|keys, meshes, column| {
+            let group = transforms.len() as u32;
+            transforms.push(column);
+            if first {
+                for (row, (&key, mesh)) in keys.iter().zip(meshes).enumerate() {
+                    if !mesh.model.is_empty() {
+                        let id = world.entity(key).expect("原型行对应存活实体");
+                        mapping.push((id, (group, row as u32)));
+                    }
+                }
+            }
+        });
+        if first {
+            mapping.sort_unstable_by_key(|&(id, _)| id);
+            debug_assert!(mapping
+                .iter()
+                .map(|&(id, _)| id)
+                .eq(list.items.iter().map(|item| item.entity)));
+            self.rows.extend(mapping.into_iter().map(|(_, row)| row));
+        }
+        debug_assert_eq!(self.rows.len(), list.len());
         self.shapes.resize(list.len(), Shape::default());
         self.boxes.resize(list.len(), None);
         self.instances.resize(list.len() * INSTANCE_BYTES, 0);
         // 每块拿到不重叠的输出区间。矩阵仍写回绘制项供阴影和可见性诊断读取。
         let update = |items: &mut [crate::draw::DrawItem],
-                      rows: &[usize],
+                      rows: &[(u32, u32)],
                       boxes: &mut [Option<Bounds>],
                       shapes: &mut [Shape],
                       bytes: &mut [u8]| {
-            for ((((item, &row), bounds), shape), record) in items
+            for ((((item, &(group, row)), bounds), shape), record) in items
                 .iter_mut()
                 .zip(rows)
                 .zip(boxes)
                 .zip(shapes)
                 .zip(bytes.chunks_exact_mut(INSTANCE_BYTES))
             {
-                let tr = transforms[row];
+                let tr = &transforms[group as usize][row as usize];
                 let rotation = tr.rotation.map(f32::to_bits);
                 let scale = tr.scale.map(f32::to_bits);
                 if first || shape.rotation != rotation || shape.scale != scale {

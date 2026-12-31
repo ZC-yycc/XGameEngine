@@ -139,7 +139,8 @@ pub struct Renderer {
 struct StaticDrawCache {
     versions: Vec<u64>,
     non_transform: Vec<u64>,
-    rows: Vec<usize>,
+    // 记录匹配的非空原型序号和行号，不持有跨帧引用。
+    rows: Vec<(u32, u32)>,
     instances: Vec<u8>,
     shapes: Vec<rigid::Shape>,
     boxes: Vec<Option<crate::shot::Bounds>>,
