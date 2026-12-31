@@ -129,6 +129,21 @@ impl World {
         };
         self.transform_dirty_all = true;
         self.invalidate_transform_cache();
+        // 层级系统把父实体缺失或缺 GlobalTransform 的节点当作根。否则下一步会把它拉回旧位置。
+        let mut detached = Vec::new();
+        self.for_each::<Parent>(|key, parent| {
+            if !self
+                .key(parent.entity)
+                .is_some_and(|p| self.has::<GlobalTransform>(p))
+            {
+                detached.push(key);
+            }
+        });
+        for key in detached {
+            if let Some(root) = self.get_mut::<Transform>(key) {
+                move_point(&mut root.position);
+            }
+        }
         for arch in self.archetypes.iter_mut() {
             if !arch.columns.contains_key(&Parent::ID) {
                 if let Some(roots) = arch.columns.component_slice_mut::<Transform>() {

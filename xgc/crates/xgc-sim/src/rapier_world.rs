@@ -417,6 +417,14 @@ impl RapierWorld {
         for (_, body) in self.bodies.iter_mut() {
             body.set_translation(body.translation() + delta, false);
         }
+        // 坡面签名存的是局部原点。只平移已建碰撞体的签名，仍让实际几何编辑触发重建。
+        if let Some(signature) = &mut self.slope_signature {
+            for (_, _, bits) in signature {
+                for axis in [0, 2] {
+                    bits[axis] = (f32::from_bits(bits[axis]) + shift[axis]).to_bits();
+                }
+            }
+        }
         // 当步的查询句柄仍在外部持有，不能等下次物理步才刷新碰撞体和查询树。
         self.bodies
             .propagate_modified_body_positions_to_colliders(&mut self.colliders);
@@ -511,6 +519,29 @@ mod tests {
     use xgc_base::layer::{CollisionLayers, LayerIndex};
     use xgc_world::GlobalTransform;
     use xgc_world::{CollisionLayer, World};
+
+    #[test]
+    fn translation_keeps_slope_contact_handles_until_geometry_changes() {
+        let mut world = World::new();
+        let key = world.spawn((xgc_world::Slope {
+            rise: 2.,
+            ..Default::default()
+        },));
+        let mut physics = RapierWorld::new();
+        physics.step(&mut world, FIXED_DT);
+        let first = physics.slopes[0].collider;
+        for cell in [
+            xgc_world::WorldCell { x: -1, z: 1 },
+            xgc_world::WorldCell::ZERO,
+        ] {
+            physics.translate_frame(world.rebase_coordinates(cell));
+            physics.step(&mut world, FIXED_DT);
+            assert_eq!(physics.slopes[0].collider, first);
+        }
+        world.get_mut::<xgc_world::Slope>(key).unwrap().rise = 3.;
+        physics.step(&mut world, FIXED_DT);
+        assert_ne!(physics.slopes[0].collider, first);
+    }
 
     fn body(kind: &str) -> PhysicsBody {
         PhysicsBody {

@@ -453,6 +453,24 @@ mod tests {
     }
 
     #[test]
+    fn translation_shifts_current_and_live_particles() {
+        let (mut world, id) = world_with(ParticleConfig {
+            rate: 0.,
+            ..Default::default()
+        });
+        let mut particles = ParticleSystem::new();
+        particles.request_burst(id, 1);
+        particles.update(1. / 60., &world);
+        let before = particles.quads()[0].position;
+        let shift = world.rebase_coordinates(xgc_world::WorldCell { x: 1, z: -1 });
+        let expected = std::array::from_fn(|i| before[i] + shift[i]);
+        particles.translate_origin(shift);
+        assert_eq!(particles.quads()[0].position, expected);
+        particles.update(0., &world);
+        assert_eq!(particles.quads()[0].position, expected);
+    }
+
+    #[test]
     fn a_short_loop_consumes_all_periods_without_accumulating_roundoff() {
         let config = ParticleConfig {
             duration: 0.00001,

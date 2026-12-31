@@ -117,6 +117,44 @@ fn script_roundtrip_restores_transform_and_variables() {
 }
 
 #[test]
+fn checkpoint_recovers_the_same_neighbourhood_after_restart() {
+    let root = Assets::new(
+        "origin",
+        r#"
+        function update(ctx)
+            if has_save(ctx,"cross") then
+                assert(load_game(ctx,"cross")==nil)
+            else
+                set_pos(ctx,32,4,96)
+                assert(save_set(ctx,"visit",13)==true)
+                assert(save_game(ctx,"cross")==nil)
+            end
+        end
+    "#,
+    );
+    let cell = xgc_world::WorldCell { x: 781, z: -782 };
+    let mut first = root.runner(script_world());
+    first.rebase(cell);
+    first.step().unwrap();
+    drop(first);
+    let save = xgc_store::read_save(&root.profile().root().unwrap(), "cross").unwrap();
+    assert_eq!(save.origin, cell);
+    assert_eq!(save.vars.get("visit"), Some(&SaveValue::Number(13.)));
+    let mut resumed = root.runner(script_world());
+    resumed.step().unwrap();
+    let world = resumed.world();
+    assert_eq!(world.origin(), cell);
+    let key = world.key(EntityId::from_raw(0)).unwrap();
+    let p = world
+        .world_point(world.get::<Transform>(key).unwrap().position)
+        .unwrap();
+    assert_eq!(
+        p.relative_to(xgc_world::WorldCell::ZERO),
+        [100_000., 4., -100_000.]
+    );
+}
+
+#[test]
 fn retry_writes_the_checkpoint_from_before_a_same_step_scene_change() {
     let root = Assets::new(
         "retry",

@@ -10,6 +10,8 @@ import subprocess
 from surface_report import compare
 
 ORDER = ["absolute", "relative"]
+PAIRS = {"optimized": ["relative", "shifted"], "hierarchy": ["shifted", "tracked"],
+         "verified": ["tracked", "verified"]}
 ROUTE = [*range(2048), *range(2048, 0, -1), *[95, 96] * 100]
 
 
@@ -36,7 +38,7 @@ def stats(values):
 def verify(path):
     header, *runs = map(json.loads, path.read_text(encoding="utf8").splitlines())
     names = list(header["binaries"])
-    assert names in (ORDER, ["relative", "shifted"], ["shifted", "tracked"])
+    assert names == ORDER or names in PAIRS.values()
     assert len(set(header["binaries"].values())) == 2
     assert header["rounds"] >= 5 and len(runs) == 2 * header["rounds"]
     series = {name: [] for name in names}
@@ -89,8 +91,8 @@ if __name__ == "__main__":
     parser.add_argument("--binaries", nargs=2, type=Path)
     parser.add_argument("--rounds", type=int, default=5)
     variants = parser.add_mutually_exclusive_group()
-    variants.add_argument("--optimized", dest="names", action="store_const", const=["relative", "shifted"])
-    variants.add_argument("--hierarchy", dest="names", action="store_const", const=["shifted", "tracked"])
+    for flag, names in PAIRS.items():
+        variants.add_argument(f"--{flag}", dest="names", action="store_const", const=names)
     args = parser.parse_args()
     if args.binaries:
         capture(args.path, args.binaries, args.rounds, args.names or ORDER)

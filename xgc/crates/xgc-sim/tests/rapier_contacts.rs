@@ -108,6 +108,35 @@ fn an_overlapping_sensor_enters_once_and_keeps_the_ball_in_place() {
 }
 
 #[test]
+fn crossing_preserves_sensor_edges_when_sleeping_and_waking() {
+    let (world, sensor, ball) = pair_world(OVERLAP);
+    let mut sim = Simulation::new(world);
+    assert_eq!(advance(&mut sim, Vec::new()), directed(sensor, ball, true));
+    for _ in 0..180 {
+        assert!(advance(&mut sim, Vec::new()).is_empty());
+    }
+    let key = sim.world().key(ball).unwrap();
+    assert!(sim.world().is_physics_sleeping(key));
+    for _ in 0..100 {
+        for cell in [
+            xgc_world::WorldCell { x: 1, z: -1 },
+            xgc_world::WorldCell::ZERO,
+        ] {
+            sim.rebase(cell);
+            assert!(advance(&mut sim, Vec::new()).is_empty());
+            assert!(sim.world().is_physics_sleeping(key));
+        }
+    }
+    sim.rebase(xgc_world::WorldCell { x: 1, z: -1 });
+    sim.world_mut().queue_body_velocity(ball, [20., 0., 0.]);
+    let events = (0..8)
+        .flat_map(|_| advance(&mut sim, Vec::new()))
+        .collect::<Vec<_>>();
+    assert_eq!(events, directed(sensor, ball, false));
+    assert!(!sim.world().is_physics_sleeping(key));
+}
+
+#[test]
 fn either_layer_can_block_an_existing_overlap_without_moving_it() {
     let (world, sensor, ball) = pair_world(OVERLAP);
     let key = world.key(ball).unwrap();

@@ -305,6 +305,10 @@ fn mix_and_listener_changes_affect_playing_voices() {
     mixer.stop_clip("a/tone.wav");
     assert_eq!(mixer.voices(), 1);
     assert_eq!(mixer.mix(1), [0.0625]);
+    mixer.translate_origin([-128., 0., 128.]);
+    assert_eq!(mixer.mix(1), [0.0625]);
+    mixer.set_listener_position([-128., 0., 128.]);
+    assert_eq!(mixer.mix(1), [0.125]);
     mixer.stop_all();
     assert_eq!(mixer.mix(1), [0.0]);
     assert_eq!(mixer.voices(), 0);
