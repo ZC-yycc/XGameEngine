@@ -25,6 +25,7 @@ pub(crate) const MAX_JOINTS_BYTES: usize = MAX_JOINTS * 64;
 const MODEL_UNIFORM_BYTES: u64 = 96;
 pub(crate) const SKINNED_WGSL: &str = concat!(
     include_str!("surface_default.wgsl"),
+    include_str!("surface_select.wgsl"),
     include_str!("surface_types.wgsl"),
     include_str!("sky_common.wgsl"),
     include_str!("scene_shading.wgsl"),
@@ -416,6 +417,7 @@ pub(crate) struct SkinnedDraw<'a> {
     pub(crate) color: [f32; 4],
     pub(crate) metallic: f32,
     pub(crate) roughness: f32,
+    pub(crate) surface: [f32; 2],
 }
 
 /// 一批蒙皮 draw 的公共参数：目标、深度、清屏与否、本帧共用的一次 frame binding。
@@ -556,7 +558,12 @@ fn model_bytes_into(bytes: &mut Vec<u8>, draw: &SkinnedDraw<'_>) {
     for value in draw.color {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    for value in [draw.metallic, draw.roughness, 0.0, 0.0] {
+    for value in [
+        draw.metallic,
+        draw.roughness,
+        draw.surface[0],
+        draw.surface[1],
+    ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
 }

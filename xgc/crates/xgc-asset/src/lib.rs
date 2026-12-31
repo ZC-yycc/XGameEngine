@@ -7,6 +7,8 @@
 
 mod cook;
 pub mod localization;
+mod material;
+pub use material::{MaterialAsset, SurfaceBinding};
 mod read_path;
 
 pub use cook::{

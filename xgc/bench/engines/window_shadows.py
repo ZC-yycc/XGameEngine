@@ -1,5 +1,6 @@
 """四级实时阴影实窗，交替比较 Release 程序并逐相位核对空间及帧间误差。"""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -58,7 +59,18 @@ def totals(scores, size):
     return [sum(row[i] for row in rows if i < len(row)) for i in range(3)]
 
 
-def measure(folder, programs, count, identical, rounds, surface, long_run=False):
+def surface_digest(path):
+    if not path.is_dir():
+        return digest(path)
+    # 相对文件名和准确原文字节共同确定这组材质输入。
+    files = {p.relative_to(path).as_posix(): digest(p)
+             for p in path.rglob("*") if p.is_file()}
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False):
+    if surface_all and (surface is None or not identical or len(programs) < 2):
+        raise ValueError("同材质对照需要指定作者输入、至少两份程序并检查画面一致")
     if long_run:
         if len(programs) != 1 or rounds != 1:
             raise ValueError("长测只接受单个程序、单次进程")
@@ -67,7 +79,7 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False)
     key = f"{count}-3"
     frames = 6000 if long_run else 100
     cases = plan(count, frames)
-    shader = digest(surface) if surface else None
+    shader = surface_digest(surface) if surface else None
     paths = {p.stem: p.resolve(strict=True) for p in programs}
     hashes = {name: digest(path) for name, path in paths.items()}
     if len(set(hashes.values())) != len(programs):
@@ -82,17 +94,17 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False)
 
         record(binaries=hashes, plan=cases, identical=identical, rounds=rounds,
                surface_sha256=shader, threads=8, bodies=count, receivers=1, models=3,
-               materials=8, cascades=4, resolution=1024)
+               materials=8, cascades=4, resolution=1024, surface_all=surface_all)
         for r in range(1, rounds + 1):
             for name in (paths if r % 2 else reversed(paths)):
                 batch = folder / f"{r}-{name}"
                 PROGRAMS["xgc"] = paths[name]
-                author = surface if name == final else None
-                if author and digest(author) != shader:
+                author = surface if surface_all or name == final else None
+                if author and surface_digest(author) != shader:
                     raise ValueError("表面源码发生变化")
                 report = run(batch, "xgc", cases, 300 if long_run else 180, 8, surface=author)
                 if author:
-                    if digest(author) != shader:
+                    if surface_digest(author) != shader:
                         raise ValueError("表面源码发生变化")
                     report["compile_us"] = int((batch / f"{key}.compile").read_text())
                 if digest(paths[name]) != hashes[name] or device not in (None, report["device"]):
@@ -145,7 +157,8 @@ if __name__ == "__main__":
     length = parser.add_mutually_exclusive_group()
     length.add_argument("--rounds", type=int, default=5)
     length.add_argument("--long", action="store_true", help="单进程独立测满 6,000 帧")
-    parser.add_argument("--surface", type=Path, help="仅在末项程序加载指定的可信 WGSL 表面函数")
+    parser.add_argument("--surface", type=Path, help="末项程序加载指定的可信 WGSL 或项目材质样例目录")
+    parser.add_argument("--surface-all", action="store_true", help="所有对照程序读取相同的作者材质")
     opts = parser.parse_args()
     measure(opts.folder, opts.programs, opts.count, opts.identical,
-            1 if opts.long else opts.rounds, opts.surface, opts.long)
+            1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all)

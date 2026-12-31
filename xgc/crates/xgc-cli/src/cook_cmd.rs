@@ -40,6 +40,7 @@ fn cook(root: &Path, out: Destination<'_>) -> CommandResult {
         out.path,
         out.base_manifest,
         runtime,
+        xgc_render::validate_project_surfaces,
         |root, catalog, path| {
             read_prefab_dependencies(root, catalog, path, &search, &registry, &mut prefabs, false)
         },
@@ -298,7 +299,9 @@ fn publish_pack(
     input: PackInput<'_>,
 ) -> CommandResult {
     let failed = |err| (1, format!("烹饪失败：{err}"));
-    let target = target.map_err(failed)?;
+    let target = target
+        .map_err(failed)?
+        .with_surface_validation(xgc_render::validate_project_surfaces);
     let PackInput {
         runtime,
         mut catalog,

@@ -361,6 +361,7 @@ mod tests {
                 xgc_asset::CookRuntime {
                     game_id: Some(manifest.game_id.clone()),
                     search_paths: manifest.search_paths.clone(),
+                    shaders: manifest.content.shaders.clone(),
                     input: manifest.input.clone(),
                     render: manifest.render,
                     quality: manifest.quality,

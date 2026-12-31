@@ -2,7 +2,7 @@
 struct SkinModel {
     model: mat4x4<f32>,
     color: vec4<f32>,
-    // x = metallic，y = roughness
+    // 金属度、粗糙度、表面程序槽号、线性强度
     material: vec4<f32>,
 };
 

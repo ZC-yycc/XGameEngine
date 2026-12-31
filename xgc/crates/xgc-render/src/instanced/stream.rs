@@ -12,7 +12,12 @@ pub(crate) fn pack_instance(position: &mut [u8], basis: &mut [u8], item: &DrawIt
     for (word, v) in position.chunks_exact_mut(4).zip(&item.transform[12..]) {
         word.copy_from_slice(&v.to_le_bytes());
     }
-    let tail = [item.metallic, item.roughness, 0.0, 0.0];
+    let tail = [
+        item.metallic,
+        item.roughness,
+        item.surface[0],
+        item.surface[1],
+    ];
     let values = item.transform[..12].iter().chain(&item.color).chain(&tail);
     for (word, v) in basis.chunks_exact_mut(4).zip(values) {
         word.copy_from_slice(&v.to_le_bytes());

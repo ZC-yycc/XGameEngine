@@ -25,6 +25,7 @@ const PREVIOUS_PREFIX: &str = ".xgc-pack-previous-";
 pub(super) const MARKER: &str = ".xgc-pack-transaction";
 
 pub struct PackTarget {
+    pub(super) validate_surfaces: Option<super::SurfaceValidator>,
     pub(super) source: PathBuf,
     pub(super) output: PathBuf,
     previous: PathBuf,
@@ -33,6 +34,12 @@ pub struct PackTarget {
 }
 
 impl PackTarget {
+    /// 烹制只传递本次即将写包的原文，验证器由拥有真实着色器布局的渲染模块提供。
+    pub fn with_surface_validation(mut self, check: super::SurfaceValidator) -> Self {
+        self.validate_surfaces = Some(check);
+        self
+    }
+
     /// 先恢复上一事务，即使之后读取场景或组包出错，正式包也应可用。
     pub fn prepare(source: &Path, inputs: &[&Path], output: &Path) -> Result<Self, String> {
         Self::prepare_for(source, inputs, output, true, None)
@@ -91,6 +98,7 @@ impl PackTarget {
                 output,
                 playable,
                 delta_base: Some(Box::new(base)),
+                validate_surfaces: None,
             });
         }
         let lock = directory_exists(parent)?
@@ -111,6 +119,7 @@ impl PackTarget {
             previous,
             playable,
             delta_base: None,
+            validate_surfaces: None,
         };
         if lock.is_some() {
             let _ = target.recover_locked()?;

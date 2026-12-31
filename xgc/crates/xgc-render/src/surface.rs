@@ -8,6 +8,7 @@ use wgpu::naga::{
 
 const TYPES: &str = include_str!("surface_types.wgsl");
 const DEFAULT: &str = include_str!("surface_default.wgsl");
+const SELECT: &str = include_str!("surface_select.wgsl");
 
 pub(crate) struct SurfaceProgram {
     pub(crate) source: String,
@@ -41,7 +42,7 @@ fn discard(block: &naga::Block) -> Option<naga::Span> {
 }
 
 impl SurfaceProgram {
-    pub(crate) fn compile(label: &str, source: &str) -> Result<Self, String> {
+    fn check_function(label: &str, source: &str) -> Result<(), String> {
         let unit = format!("{source}\n{TYPES}");
         let module = parse(label, &unit)?;
         if !module.entry_points.is_empty()
@@ -76,11 +77,52 @@ impl SurfaceProgram {
                 loc.line_number, loc.line_position
             ));
         }
+        Ok(())
+    }
+
+    pub(crate) fn compile(label: &str, source: &str) -> Result<Self, String> {
+        Self::check_function(label, source)?;
+        Self::compose(label, source, SELECT)
+    }
+
+    pub(crate) fn project(sources: &[(String, String)]) -> Result<Self, String> {
+        use std::fmt::Write;
+        let mut functions = String::new();
+        let mut selector = String::from("fn xgc_select_surface(s: XgcSurface, slot: f32) -> XgcMaterial {\nswitch u32(slot) {\n");
+        let mut files = Vec::new();
+        for (index, (label, text)) in sources.iter().enumerate() {
+            Self::check_function(label, text)?;
+            let id = index + 1;
+            let name = format!("xgc_project_surface_{id}");
+            // 只重命名完整的入口标识符，保留 xgc_surface_noise 等作者辅助函数。
+            // 独立校验后再组合，文件之间不能隐式引用彼此的全局声明。
+            for token in text.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_') {
+                if let Some(tail) = token.strip_prefix("xgc_surface").filter(|tail| {
+                    tail.chars()
+                        .next()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '_')
+                }) {
+                    functions.push_str(&name);
+                    functions.push_str(tail);
+                } else {
+                    functions.push_str(token);
+                }
+            }
+            functions.push('\n');
+            writeln!(selector, "case {id}u: {{ return {name}(s); }}").unwrap();
+            files.push(label.as_str());
+        }
+        selector.push_str("default: { return s.material; }\n}\n}\n");
+        Self::compose(&files.join(" + "), &functions, &selector)
+    }
+
+    fn compose(label: &str, source: &str, selector: &str) -> Result<Self, String> {
         let compose = |builtin: &str| -> Result<String, String> {
             let body = builtin
                 .strip_prefix(DEFAULT)
+                .and_then(|rest| rest.strip_prefix(SELECT))
                 .expect("主场景着色器以默认表面函数开头");
-            let combined = format!("{source}\n{body}");
+            let combined = format!("{source}\n{selector}{body}");
             parse(label, &combined)?;
             Ok(combined)
         };
@@ -90,6 +132,11 @@ impl SurfaceProgram {
             skinned: compose(crate::skinned::SKINNED_WGSL)?,
         })
     }
+}
+
+/// 打包前以实际渲染入口检查本次即将发布的 WGSL 原文，不创建设备。
+pub fn validate_project_surfaces(sources: &[(String, String)]) -> Result<(), String> {
+    SurfaceProgram::project(sources).map(|_| ())
 }
 
 #[cfg(test)]

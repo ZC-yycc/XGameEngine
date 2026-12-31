@@ -66,6 +66,8 @@ pub struct CookRuntime {
     #[serde(deserialize_with = "Option::deserialize")]
     pub game_id: Option<xgc_base::GameId>,
     pub search_paths: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shaders: Option<String>,
     pub input: Option<String>,
     #[serde(default, skip_serializing_if = "RenderSettings::is_default")]
     pub render: RenderSettings,
@@ -91,6 +93,9 @@ impl CookRuntime {
         };
         for path in &mut self.search_paths {
             *path = normalize("search_paths", path)?;
+        }
+        if let Some(path) = &mut self.shaders {
+            *path = normalize("shaders", path)?;
         }
         if let Some(path) = &mut self.input {
             *path = normalize("input", path)?;

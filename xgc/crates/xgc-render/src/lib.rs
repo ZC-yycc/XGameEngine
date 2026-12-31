@@ -33,7 +33,6 @@ mod gpu_mesh;
 mod image;
 mod instanced;
 mod lights;
-mod material;
 mod mesh;
 mod morph;
 mod msaa;
@@ -53,6 +52,7 @@ mod sky;
 mod sky_draw;
 mod ssao;
 mod surface;
+pub use surface::validate_project_surfaces;
 mod taa;
 mod text;
 mod texture_bind;
@@ -91,7 +91,6 @@ pub use image::windows_icon;
 pub use image::ImageData;
 pub use instanced::InstancedPipeline;
 pub use lights::view_lights;
-pub use material::MaterialAsset;
 pub use mesh::{builtin_mesh, builtin_models, Mesh, SkinData};
 pub use morph::MorphTargets;
 pub use msaa::preferred_sample_count;
@@ -116,6 +115,7 @@ pub use tone::{
 };
 pub use ui_draw::cover_uv;
 pub use visibility::{InstanceVisibility, ViewVisibility, VisibilityCapture};
+pub use xgc_asset::{MaterialAsset, SurfaceBinding};
 pub use xgc_base::render_settings::{
     sanitize_exposure, BloomSettings, FxaaSettings, QualityPreset, RenderQuality, RenderSettings,
     ResolvedQuality, ShadowSettings, SkySettings, SsaoSettings, TaaSettings, ToneMapMode,

@@ -118,6 +118,7 @@ fn parses_real_material_files_and_sanitizes() {
         base_color: [f32::NAN, 2.0, -1.0, 1.0],
         metallic: f32::INFINITY,
         roughness: 5.0,
+        shader: None,
     }
     .sanitized();
     assert_eq!(sanitized.base_color[0], 1.0);

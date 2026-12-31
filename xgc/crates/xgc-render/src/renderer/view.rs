@@ -231,6 +231,9 @@ impl Renderer {
         let width = target.width();
         let height = target.height();
         self.with_prepared_list(context, world, &view, |renderer, list| {
+            renderer
+                .ensure_project_surfaces(context)
+                .map_err(GpuError::Pipeline)?;
             renderer.markers.mark("list");
             let mut lighting = renderer.frame_lighting(world, eye);
             lighting.shading = view.shading;

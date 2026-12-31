@@ -331,8 +331,70 @@ class GridTests(unittest.TestCase):
         for key, value in base[0].items():
             self.assertNotEqual(rain[0][key], value)
 
+    def test_project_material_shaders(self):
+        def first(file):
+            return json.loads((EVIDENCE / f"project-{file}.jsonl").read_text().splitlines()[0])
+
+        previous = self.stream_programs()["ordered"]
+        binaries = first("default")["binaries"] | first("tuned-default")["binaries"]
+        self.assertEqual(binaries["ordered"], previous)
+        self.assertEqual(len(set(binaries.values())), 3)
+        outputs = {}
+        for name, programs, rounds, source in [
+            ("default", ["ordered", "bound"], 20, None),
+            ("inert", ["ordered", "bound"], 20, "identity"),
+            ("combined", ["bound"], 5, "materials"),
+            ("long", ["bound"], 1, "materials"),
+            ("tuned-default", ["ordered", "tuned"], 20, None),
+            ("tuned-inert", ["ordered", "tuned"], 20, "identity"),
+            ("tuned-mixed", ["bound", "tuned"], 20, "materials"),
+            ("tuned-long", ["tuned"], 1, "materials"),
+            ("repeat-default", ["ordered", "tuned"], 20, None),
+            ("repeat-mixed", ["bound", "tuned"], 20, "materials"),
+        ]:
+            actual = self.check_shadow_windows(
+                f"project-{name}", programs, {k: binaries[k] for k in programs},
+                16128, rounds, source, frames=6000 if rounds == 1 else 100,
+                surface_all=name in ("tuned-mixed", "repeat-mixed"),
+            )
+            custom = source == "materials"
+            self.assertEqual(outputs.setdefault(custom, actual), actual)
+        before = json.loads((EVIDENCE / "span-final-mixed.jsonl").read_text().splitlines()[1])
+        self.assertEqual(before["rgba_sha256"], outputs[False][0])
+        for key, value in outputs[False][0].items():
+            self.assertNotEqual(outputs[True][0][key], value)
+
+    def test_surface_repeat_pairs(self):
+        base = EVIDENCE / "project-tuned-default.jsonl"
+        repeat = EVIDENCE / "project-repeat-default.jsonl"
+        with patch("builtins.print") as output:
+            surface_report.report(base, repeat)
+            rows = [call.args for call in output.call_args_list if "fps" in call.args]
+            self.assertEqual([(row[0], row[6]) for row in rows], [("ordered", 40), ("tuned", 40)])
+        with self.assertRaises(ValueError):
+            surface_report.report(base, base)
+        with self.assertRaises(ValueError):
+            surface_report.report(base, EVIDENCE / "project-tuned-inert.jsonl")
+
+    def material_digests(self, identity):
+        # Git 检出和复制恒等函数时的行尾可能不同。分别按两种行尾复原清单。
+        render = EVIDENCE.parents[1] / "crates" / "xgc-render"
+        materials = render / "examples/materials"
+        for text_eol in ("\n", "\r\n"):
+            for shader_eol in ("\n", "\r\n"):
+                files = {}
+                for path in materials.rglob("*"):
+                    if not path.is_file():
+                        continue
+                    shader = path.suffix == ".wgsl"
+                    source = render / "src/surface_default.wgsl" if identity and shader else path
+                    line = shader_eol if shader else text_eol
+                    text = source.read_text(encoding="utf-8").replace("\n", line)
+                    files[path.relative_to(materials).as_posix()] = hashlib.sha256(text.encode()).hexdigest()
+                yield hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
     def check_shadow_windows(self, file, names, binaries, count=9216, rounds=5, shader=None,
-                             quality_change=False, frames=100):
+                             quality_change=False, frames=100, surface_all=False):
         path = EVIDENCE / f"{file}.jsonl"
         header, *data = map(json.loads, path.read_text().splitlines())
         self.assertEqual(header["binaries"], binaries)
@@ -343,7 +405,10 @@ class GridTests(unittest.TestCase):
         if count != 9216:
             self.assertEqual(header["identical"], not quality_change)
             self.assertEqual(header["rounds"], rounds)
-            if shader:
+            self.assertEqual(header.get("surface_all", False), surface_all)
+            if shader in ("identity", "materials"):
+                self.assertIn(header["surface_sha256"], set(self.material_digests(shader == "identity")))
+            elif shader:
                 source = EVIDENCE.parents[1] / "crates" / "xgc-render" / shader
                 # 工作树行尾由 Git 配置决定，证据保留当时实际加载的文件摘要。
                 text = source.read_text(encoding="utf-8")
@@ -383,7 +448,7 @@ class GridTests(unittest.TestCase):
             for side in names if i % 2 else names[::-1]:
                 r = next(rows)
                 self.assertEqual((r["round"], r["side"], r["draws"]), (i, side, 3))
-                if shader and side == names[-1]:
+                if shader and (surface_all or side == names[-1]):
                     self.assertGreater(r["compile_us"], 0)
                 else:
                     self.assertNotIn("compile_us", r)

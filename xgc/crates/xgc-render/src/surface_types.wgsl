@@ -11,4 +11,5 @@ struct XgcSurface {
     uv: vec2<f32>,
     to_camera: vec3<f32>,
     material: XgcMaterial,
+    strength: f32,
 }

@@ -19,12 +19,13 @@ use xgc_world::{Animator, RootMotion, RootMotionLibrary, World};
 
 use super::glb::{MeshError, ModelSource};
 use super::image::ImageData;
-use super::material::MaterialAsset;
 use super::mesh::{builtin_mesh, Mesh};
 use super::prefetch::{trace, trace_wall_ms};
 
 mod import;
+mod materials;
 pub(crate) use import::Batch;
+pub(crate) use materials::Materials;
 mod release;
 use release::TextureRelease;
 
@@ -81,7 +82,7 @@ impl ModelReader {
 pub struct MeshCache {
     pub(crate) reader: ModelReader,
     meshes: HashMap<String, CachedMesh>,
-    materials: HashMap<String, MaterialAsset>,
+    pub(crate) materials: Materials,
     budget_bytes: usize,
     bytes: usize,
     clock: u64,
@@ -109,7 +110,7 @@ impl MeshCache {
                 failure: None,
             },
             meshes: HashMap::new(),
-            materials: HashMap::new(),
+            materials: Materials::default(),
             budget_bytes: MODEL_CACHE_BUDGET_BYTES,
             bytes: 0,
             clock: 0,
@@ -249,40 +250,6 @@ impl MeshCache {
             self.evict_over_budget(Some(model));
         }
         true
-    }
-
-    /// 查看当前视口已采用的材质，不触发读盘，也不改变驻留状态。
-    pub fn cached_material(&self, reference: &str) -> Option<&MaterialAsset> {
-        self.materials.get(reference)
-    }
-
-    /// 按引用加载 `.mat`；解析不了（文件不存在 / 不是合法 RON）返回 `None`。
-    ///
-    /// 材质资产给基色加一层乘子，读不到就退回模型材质，
-    /// 不让整个实体从画面消失（`--check` 才负责把悬空引用点名）。
-    pub fn material(&mut self, reference: &str) -> Result<Option<&MaterialAsset>, MeshError> {
-        if !self.materials.contains_key(reference) {
-            let path = match self.reader.paths.resolve_direct(reference) {
-                Ok(path) => path,
-                Err(err) => match mesh_path_error(err) {
-                    // 悬空引用由体检点名，渲染仍保留模型材质。
-                    MeshError::Missing(_) => return Ok(None),
-                    err => return Err(err),
-                },
-            };
-            let Ok(bytes) = self.reader.paths.read_file(&path) else {
-                return Ok(None);
-            };
-            let Ok(text) = std::str::from_utf8(&bytes) else {
-                return Ok(None);
-            };
-            let Ok(asset) = MaterialAsset::from_ron(text) else {
-                return Ok(None);
-            };
-            self.materials
-                .insert(reference.to_string(), asset.sanitized());
-        }
-        Ok(self.cached_material(reference))
     }
 
     /// HUD 与体检、打包共用项目直达规则，解析和解码的结果由 Renderer 缓存。

@@ -186,7 +186,8 @@ impl LoadedScene {
             None
         };
         world.set_collision_layers(&manifest.layers);
-        let assets = asset_paths(Some(session.root()), &manifest.search_paths);
+        let assets = asset_paths(Some(session.root()), &manifest.search_paths)
+            .with_shader_root(manifest.content.shaders.as_deref());
         let (mut runner, meshes) = ScriptedRunner::with_assets(world, assets);
         runner.set_user_data(xgc_store::UserData::local(
             scope,

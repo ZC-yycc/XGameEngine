@@ -51,6 +51,8 @@ pub struct DrawItem {
     pub roughness: f32,
     /// 有效金属度，由 `compose_colors` 从模型材质 / `.mat` 资产解析。
     pub metallic: f32,
+    /// 表面函数槽号和强度，随材质合成结果缓存。
+    pub(crate) surface: [f32; 2],
     /// `.mat` 资产引用（空串 = 不用资产）；渲染时与模型材质因子一起乘进 `color`。
     pub material_asset: Arc<str>,
     /// 实体是否带 `render.material` 组件。
@@ -368,6 +370,7 @@ fn collect_draw_list(
                 color: material.map_or([1.0; 4], |material| material.base_color),
                 roughness: material.map_or(0.0, |material| material.roughness),
                 metallic: material.map_or(0.0, |material| material.metallic),
+                surface: [0.; 2],
                 material_asset: shared_path(paths, material.map_or("", |material| &material.asset)),
                 has_material: material.is_some(),
                 metallic_override: material.is_some_and(|material| material.metallic_override),

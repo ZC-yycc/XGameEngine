@@ -31,6 +31,11 @@ pub(crate) fn native_runtime(manifest: &ProjectManifest) -> CookRuntime {
     CookRuntime {
         game_id: Some(manifest.game_id.clone()),
         search_paths: manifest.search_paths.clone(),
+        shaders: manifest
+            .content
+            .shaders
+            .clone()
+            .filter(|s| !s.trim().is_empty()),
         input: manifest.input.clone(),
         render: manifest.render,
         quality: manifest.quality,
@@ -61,7 +66,9 @@ pub(crate) fn load_runtime(root: &Path) -> Result<(Option<CookRuntime>, AssetPat
             SearchPaths::new(&runtime.search_paths)
         });
     let catalog = xgc_asset::scan(root).map_err(|err| format!("扫描资产失败：{err}"))?;
-    Ok((runtime, AssetPaths::new(root, search, Some(catalog))))
+    let assets = AssetPaths::new(root, search, Some(catalog))
+        .with_shader_root(runtime.as_ref().and_then(|v| v.shaders.as_deref()));
+    Ok((runtime, assets))
 }
 
 /// 离线入口使用工程绑定与默认语言，避免截图受当前玩家改键影响。

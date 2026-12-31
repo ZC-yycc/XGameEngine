@@ -87,6 +87,9 @@ pub struct ViewTargets {
 }
 
 pub struct Renderer {
+    project_surfaces: usize,
+    surface_installations: u64,
+    host_surface: bool,
     markers: CpuMarkers,
     surface_revision: u64,
     pub(crate) workers: crate::workers::RenderWorkers,
@@ -184,6 +187,9 @@ impl Renderer {
     pub fn new(meshes: MeshCache) -> Self {
         Self {
             surface_revision: 0,
+            project_surfaces: 0,
+            surface_installations: 0,
+            host_surface: false,
             markers: CpuMarkers::default(),
             workers: Default::default(),
             targets: ViewTargets::default(),
@@ -637,6 +643,7 @@ impl Renderer {
                     color: item.color,
                     metallic: item.metallic,
                     roughness: item.roughness,
+                    surface: item.surface,
                 });
             }
             if !batch.is_empty() {

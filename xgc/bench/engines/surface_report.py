@@ -30,14 +30,13 @@ def long_stats(dt):
                 over_p99_blocks=sum(block["p99_us"] * 60 > 1_000_000 for block in blocks))
 
 
-def report(path):
+def load_batch(path):
     header, *rows = map(json.loads, path.read_text(encoding="utf-8").splitlines())
     rows = [row for row in rows if "round" in row]
     rounds = header["rounds"]
     names = list(header["binaries"])
     if len(rows) != rounds * len(names):
         raise ValueError("进程数与计划不符")
-    print(path.name)
     grouped = {name: [] for name in names}
     for i, row in enumerate(rows):
         r, slot = divmod(i, len(names))
@@ -47,10 +46,31 @@ def report(path):
         stats = frame_stats(row["frame_us"])
         if any(row[k] != v for k, v in stats.items()):
             raise ValueError("帧时复算不符")
-        if len(row["frame_us"]) == 6000:
-            print(name, "6000 frames", long_stats(row["frame_us"]))
         grouped[name].append(row)
+    return header, grouped
+
+
+def report(path, *repeats):
+    header, grouped = load_batch(path)
+    names = list(grouped)
+    # 复测保留每批内部的进程次序，不能拆开重配或拼接不等价的工作量。
+    devices = {row["device"] for items in grouped.values() for row in items}
+    if len({file.resolve() for file in (path, *repeats)}) != len(repeats) + 1:
+        raise ValueError("不能重复计入同一份记录")
+    for repeat in repeats:
+        other, batch = load_batch(repeat)
+        if (other != header or list(batch) != names or len(names) != 2
+                or len(devices) != 1
+                or any(row["device"] not in devices for items in batch.values() for row in items)):
+            raise ValueError("复测程序、设备或采集计划不一致")
+        for name in names:
+            grouped[name].extend(batch[name])
+    rounds = len(grouped[names[0]])
+    print(" + ".join(file.name for file in (path, *repeats)))
     for name, items in grouped.items():
+        for row in items:
+            if len(row["frame_us"]) == 6000:
+                print(name, "6000 frames", long_stats(row["frame_us"]))
         print(name, "fps", round(median(row["fps"] for row in items), 2),
               "passed", sum(row["passed"] for row in items), "/", rounds,
               "late", sum(row["late"] for row in items),
@@ -73,5 +93,10 @@ def report(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("files", type=Path, nargs="+")
-    for file in parser.parse_args().files:
-        report(file)
+    parser.add_argument("--combine", action="store_true", help="将同条件的多批双程序复测按整对汇总")
+    args = parser.parse_args()
+    if args.combine:
+        report(*args.files)
+    else:
+        for file in args.files:
+            report(file)

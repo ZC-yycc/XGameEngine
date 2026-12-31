@@ -3,14 +3,13 @@
 //! 全部在静态 / GPU 蒙皮分流**之前**做完，两条路径共享同一份逐 draw 颜色；
 //! 选择高亮放在最后**替换**颜色，不会再被资产里的零通道吞掉。
 
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
 use xgc_base::EntityId;
 
 use super::assets::{Batch, MeshCache};
 use super::draw::DrawList;
 use super::glb::MeshError;
-use super::material::MaterialAsset;
 
 /// 依次乘进 `item.color`，最后按需替换选择高亮。
 ///
@@ -34,55 +33,73 @@ pub(crate) fn compose_colors(
     meshes.import_ordered(&pending, |batch| apply_colors(batch, list, selected))
 }
 
+// 路径在抽取时按块共享。用最近四个地址命中重复项，换块或换分配后仍按内容去重。
+// 所有借用来自同一份存活的 DrawList，绝不跨帧保存地址。
+struct FrameFactors<'a, T> {
+    values: HashMap<&'a str, T>,
+    recent: [Option<(&'a str, T)>; 4],
+    cursor: usize,
+}
+
+impl<'a, T: Copy> FrameFactors<'a, T> {
+    fn new() -> Self {
+        Self {
+            values: HashMap::new(),
+            recent: [None; 4],
+            cursor: 0,
+        }
+    }
+
+    fn resolve(
+        &mut self,
+        path: &'a str,
+        load: impl FnOnce() -> Result<T, MeshError>,
+    ) -> Result<T, MeshError> {
+        for &(key, value) in self.recent.iter().flatten() {
+            if std::ptr::eq(path, key) {
+                return Ok(value);
+            }
+        }
+        let result = match self.values.entry(path) {
+            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => *entry.insert(load()?),
+        };
+        self.recent[self.cursor] = Some((path, result));
+        self.cursor = (self.cursor + 1) % self.recent.len();
+        Ok(result)
+    }
+}
+
 fn apply_colors(
     meshes: &mut Batch<'_>,
     list: &mut DrawList,
     selected: Option<EntityId>,
 ) -> Result<(), MeshError> {
-    // 50k 实例只来自 1 个模型 + 8 份 `.mat`：每项重查 `MeshCache`（命中也要两次哈希）
-    // 是重复功。按模型缓存 tint / metallic / roughness、按资产路径缓存解析结果，
-    // 数值与叠加顺序逐位不变；缓存键只在首次遇到时克隆一次。
-    type MeshFactors = ([f32; 4], f32, f32);
-    let mut mesh_cache = HashMap::<Arc<str>, Option<MeshFactors>>::new();
-    let mut material_cache = HashMap::<Arc<str>, Option<MaterialAsset>>::new();
+    let mut mesh_cache = FrameFactors::new();
+    let mut material_cache = FrameFactors::new();
     for item in &mut list.items {
         let asset = if item.material_asset.is_empty() {
             None
         } else {
-            let cached = material_cache.get(item.material_asset.as_ref()).cloned();
-            match cached {
-                Some(entry) => entry,
-                None => {
-                    let loaded = meshes.cache.material(&item.material_asset)?.cloned();
-                    material_cache.insert(item.material_asset.clone(), loaded.clone());
-                    loaded
-                }
-            }
+            material_cache.resolve(&item.material_asset, || {
+                meshes.cache.material_factors(&item.material_asset)
+            })?
         };
-        let cached_mesh = mesh_cache.get(item.model.as_ref()).copied();
-        let (tint, model_metallic, model_roughness) = match cached_mesh {
-            Some(entry) => entry.unwrap_or(([1.0; 4], 0.0, 0.45)),
-            None => {
-                let entry = match meshes.get(&item.model)? {
-                    Some(mesh) => {
-                        // `tint` 是逐分量乘法；先对白色取因子，再乘实体颜色，与直接
-                        // `mesh.tint(item.color)` 逐位相同（乘 1.0 是恒等）。
-                        let base = mesh.tint([1.0; 4]);
-                        Some((base, mesh.metallic, mesh.roughness))
-                    }
-                    None => None,
-                };
-                mesh_cache.insert(item.model.clone(), entry);
-                entry.unwrap_or(([1.0; 4], 0.0, 0.45))
-            }
-        };
+        let (tint, model_metallic, model_roughness) = mesh_cache.resolve(&item.model, || {
+            // tint 是逐分量乘法，乘白色取因子不改变原运算顺序。
+            Ok(match meshes.get(&item.model)? {
+                Some(mesh) => (mesh.tint([1.; 4]), mesh.metallic, mesh.roughness),
+                None => ([1.; 4], 0., 0.45),
+            })
+        })?;
         item.color = std::array::from_fn(|index| item.color[index] * tint[index]);
         let mut metallic = model_metallic;
         let mut roughness = model_roughness;
-        if let Some(asset) = asset {
-            item.color = std::array::from_fn(|index| item.color[index] * asset.base_color[index]);
-            metallic = asset.metallic;
-            roughness = asset.roughness;
+        if let Some((base, metal, rough, surface)) = asset {
+            item.color = std::array::from_fn(|index| item.color[index] * base[index]);
+            metallic = metal;
+            roughness = rough;
+            item.surface = surface;
         }
         if item.metallic_override {
             metallic = item.metallic;
@@ -105,6 +122,24 @@ fn apply_colors(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recent_factors_fall_through_to_content_across_paths_and_preserve_errors() {
+        let paths = (0..12).map(|i| format!("{i}.mat")).collect::<Vec<_>>();
+        let other = paths.clone();
+        let mut cache = super::FrameFactors::new();
+        for (i, path) in paths.iter().enumerate() {
+            assert_eq!(cache.resolve(path, || Ok(i)).unwrap(), i);
+        }
+        for path in [&paths, &other] {
+            for (i, key) in path.iter().enumerate() {
+                assert_eq!(cache.resolve(key, || panic!("重复读取")).unwrap(), i);
+            }
+        }
+        assert!(cache
+            .resolve("bad", || Err(super::MeshError::Io("错误".into())))
+            .is_err());
+        assert_eq!(cache.resolve("bad", || Ok(99)).unwrap(), 99);
+    }
     use std::path::Path;
 
     use xgc_world::{GlobalTransform, MeshRenderer, Transform, World};

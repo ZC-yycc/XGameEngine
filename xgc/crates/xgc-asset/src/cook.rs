@@ -21,6 +21,8 @@ pub mod game;
 mod manifest;
 mod output;
 mod publish;
+mod surfaces;
+pub type SurfaceValidator = fn(&[(String, String)]) -> Result<(), String>;
 pub mod publisher;
 
 pub use delta::apply_delta;
@@ -51,7 +53,7 @@ pub fn cook_project_with_runtime(
     keep: Option<&BTreeSet<String>>,
 ) -> Result<CookManifest, String> {
     let search = SearchPaths::new(&runtime.search_paths);
-    cook_project_with_selection(root, out, None, runtime, |root, sources| {
+    cook_project_with_selection(root, out, None, runtime, None, |root, sources| {
         dependency_closure(
             root,
             sources,
@@ -75,19 +77,27 @@ pub fn cook_project_with_prefab_dependencies(
     out: &Path,
     base_manifest: Option<&Path>,
     runtime: CookRuntime,
+    validate_surfaces: SurfaceValidator,
     mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
 ) -> Result<CookManifest, String> {
     let search = SearchPaths::new(&runtime.search_paths);
-    cook_project_with_selection(root, out, base_manifest, runtime, |root, sources| {
-        let catalog = source_catalog(sources);
-        dependency_closure(
-            root,
-            sources,
-            DependencyRoots::Assets(None),
-            &search,
-            |path| read_prefab(root, &catalog, path).map(Some),
-        )
-    })
+    cook_project_with_selection(
+        root,
+        out,
+        base_manifest,
+        runtime,
+        Some(validate_surfaces),
+        |root, sources| {
+            let catalog = source_catalog(sources);
+            dependency_closure(
+                root,
+                sources,
+                DependencyRoots::Assets(None),
+                &search,
+                |path| read_prefab(root, &catalog, path).map(Some),
+            )
+        },
+    )
 }
 
 fn cook_project_with_selection(
@@ -95,6 +105,7 @@ fn cook_project_with_selection(
     out: &Path,
     base_manifest: Option<&Path>,
     runtime: CookRuntime,
+    validate_surfaces: Option<SurfaceValidator>,
     select: impl FnOnce(&Path, &BTreeMap<String, PathBuf>) -> Result<SelectedSources, String>,
 ) -> Result<CookManifest, String> {
     let runtime = runtime.normalized()?;
@@ -102,9 +113,13 @@ fn cook_project_with_selection(
         return Err(format!("项目根不是目录：{}", root.display()));
     }
     let target = PackTarget::prepare_assets(root, out, base_manifest)?;
-    let files = select_sources(&target.source, &target.output, &runtime, |sources| {
-        select(&target.source, sources)
-    })?;
+    let files = select_sources(
+        &target.source,
+        &target.output,
+        &runtime,
+        validate_surfaces,
+        |sources| select(&target.source, sources),
+    )?;
     if let Some(manifest) =
         target.reuse_verified(|manifest| assets_unchanged(manifest, &runtime, &files))?
     {
@@ -150,24 +165,30 @@ pub fn pack_project(
         return Err(format!("项目根不是目录：{}", source_root.display()));
     }
     let search = SearchPaths::new(&runtime.search_paths);
-    let files = select_sources(source_root, &target.output, &runtime, |sources| {
-        let catalog = source_catalog(sources);
-        let keep = world_dependencies(source_root, &catalog)?;
-        dependency_closure(
-            source_root,
-            sources,
-            DependencyRoots::Required(&keep),
-            &search,
-            |path| {
-                let prefab = read_prefab(source_root, &catalog, path)?;
-                // 单世界打包没有 project.xgc，也要避开嵌套预制体已经发行的来源 ID。
-                if let CookContent::Playable { next_entity_id, .. } = &mut content {
-                    *next_entity_id = (*next_entity_id).max(prefab.next_entity_id);
-                }
-                Ok(Some(prefab))
-            },
-        )
-    })?;
+    let files = select_sources(
+        source_root,
+        &target.output,
+        &runtime,
+        target.validate_surfaces,
+        |sources| {
+            let catalog = source_catalog(sources);
+            let keep = world_dependencies(source_root, &catalog)?;
+            dependency_closure(
+                source_root,
+                sources,
+                DependencyRoots::Required(&keep),
+                &search,
+                |path| {
+                    let prefab = read_prefab(source_root, &catalog, path)?;
+                    // 单世界打包没有 project.xgc，也要避开嵌套预制体已经发行的来源 ID。
+                    if let CookContent::Playable { next_entity_id, .. } = &mut content {
+                        *next_entity_id = (*next_entity_id).max(prefab.next_entity_id);
+                    }
+                    Ok(Some(prefab))
+                },
+            )
+        },
+    )?;
     validate_paths(
         files
             .iter()
@@ -214,10 +235,18 @@ fn select_sources(
     source_root: &Path,
     published: &Path,
     runtime: &CookRuntime,
+    validate_surfaces: Option<SurfaceValidator>,
     select: impl FnOnce(&BTreeMap<String, PathBuf>) -> Result<SelectedSources, String>,
 ) -> Result<Vec<SourceFile>, String> {
     let mut sources = collect_sources(source_root, published)?;
     let mut files = select(&sources)?;
+    surfaces::collect(
+        source_root,
+        runtime,
+        &sources,
+        &mut files,
+        validate_surfaces,
+    )?;
     // 脚本可在运行时拼接词条。整本词典进入依赖闭包，写入的字节就是通过检查的原文。
     let catalog = crate::localization::CATALOG;
     if let Some(path) = sources.get(catalog) {

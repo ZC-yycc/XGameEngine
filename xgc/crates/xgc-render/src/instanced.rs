@@ -49,6 +49,7 @@ pub struct InstancedPipeline {
 
 pub(crate) const INSTANCED_WGSL: &str = concat!(
     include_str!("surface_default.wgsl"),
+    include_str!("surface_select.wgsl"),
     include_str!("surface_types.wgsl"),
     include_str!("sky_common.wgsl"),
     include_str!("scene_shading.wgsl"),

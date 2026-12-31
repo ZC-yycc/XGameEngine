@@ -31,8 +31,9 @@ impl SearchPaths {
 pub struct AssetPaths {
     root: PathBuf,
     search: SearchPaths,
-    catalog: Option<Arc<AssetCatalog>>,
-    manifest: Option<Arc<CookManifest>>,
+    pub(crate) catalog: Option<Arc<AssetCatalog>>,
+    pub(crate) manifest: Option<Arc<CookManifest>>,
+    pub(crate) shader_root: Option<String>,
     payload: Option<Arc<crate::game::Payload>>,
 }
 
@@ -46,9 +47,15 @@ impl AssetPaths {
             root: root.into(),
             search,
             catalog: catalog.map(Arc::new),
+            shader_root: None,
             manifest: None,
             payload: None,
         }
+    }
+
+    pub fn with_shader_root(mut self, root: Option<&str>) -> Self {
+        self.shader_root = root.filter(|s| !s.trim().is_empty()).map(str::to_owned);
+        self
     }
 
     pub(crate) fn from_package(
@@ -60,6 +67,7 @@ impl AssetPaths {
         Self {
             root,
             search: SearchPaths::new(&manifest.runtime.search_paths),
+            shader_root: manifest.runtime.shaders.clone(),
             catalog: Some(Arc::new(catalog)),
             manifest: Some(manifest),
             payload,
@@ -91,7 +99,7 @@ impl AssetPaths {
         )
     }
 
-    fn relative(&self, path: &Path) -> Result<String, String> {
+    pub(crate) fn relative(&self, path: &Path) -> Result<String, String> {
         path.strip_prefix(&self.root)
             .ok()
             .and_then(Path::to_str)

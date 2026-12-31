@@ -113,13 +113,21 @@ fn main() {
     let gpu = GpuContext::from_arc(Arc::new(device), Arc::new(queue), info, 1);
     let text = GameText::default();
     // 只由基准作者显式传入可信源码。文件读取、编译与稳态帧时分开记录。
-    let surface_shader = std::env::args_os().nth(1).map(|file| {
-        let source = fs::read_to_string(&file).expect("读取表面着色器");
+    let author = std::env::args_os().nth(1).map(PathBuf::from);
+    let project = author.as_ref().filter(|path| path.is_dir());
+    let surface_shader = author.as_ref().filter(|file| !file.is_dir()).map(|file| {
+        let source = fs::read_to_string(file).expect("读取表面着色器");
         (file, source)
     });
 
     for line in fs::read_to_string(dir.join("plan.txt")).unwrap().lines() {
-        let mut renderer = Renderer::new(MeshCache::new("."));
+        let meshes = if let Some(root) = project {
+            let assets = xgc_host::asset_paths(Some(root), &[]).with_shader_root(Some("Shaders"));
+            MeshCache::with_assets(assets)
+        } else {
+            MeshCache::new(".")
+        };
+        let mut renderer = Renderer::new(meshes);
         renderer.set_parallel_threads(threads).unwrap();
         assert_eq!(renderer.parallel_threads(), threads);
         renderer.apply_project_settings(
@@ -139,6 +147,19 @@ fn main() {
         let mixed = moving == 3;
         assert!(moving <= 3);
         let path = dir.join(format!("{n}-{moving}"));
+        if project.is_some() {
+            assert!(mixed);
+            let begin = Instant::now();
+            let refs = ["Wet.mat", "Rock.mat"];
+            assert!(renderer.preload_project_materials(&gpu, &refs).unwrap());
+            fs::write(
+                path.with_extension("compile"),
+                begin.elapsed().as_micros().to_string(),
+            )
+            .unwrap();
+            assert!(!renderer.preload_project_materials(&gpu, &refs).unwrap());
+            assert_eq!(renderer.surface_installations(), 1);
+        }
         if let Some((file, source)) = &surface_shader {
             let begin = Instant::now();
             assert!(renderer
@@ -200,11 +221,15 @@ fn main() {
                     MODELS[i % MODELS.len()],
                     Material {
                         base_color: [r, g, b, 1.0],
+                        asset: if project.is_some() {
+                            ["", "Wet.mat", "Rock.mat"][m % 3].into()
+                        } else {
+                            String::new()
+                        },
                         metallic: 0.1 * m as f32,
                         metallic_override: true,
                         roughness: 0.2 + 0.1 * m as f32,
                         roughness_override: true,
-                        ..Default::default()
                     },
                 )
             } else {
@@ -308,6 +333,9 @@ fn main() {
             assert_eq!(stats.ui_draws + stats.culled_shadow_instances, 0);
             if mixed {
                 assert_eq!(stats.draw_calls, MODELS.len());
+                if project.is_some() {
+                    assert_eq!(renderer.surface_installations(), 1);
+                }
             }
             if frame >= warm && !capture {
                 workers.push(renderer.last_view_workers());

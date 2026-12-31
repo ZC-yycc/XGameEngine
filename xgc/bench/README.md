@@ -226,6 +226,41 @@ python -B -X utf8 bench/engines/surface_report.py ../tmp/builtin/samples.jsonl .
 
 `--identical` 要求同轮次所有程序和各自重复运行的 16 张图一致。雨湿示例单测，不与恒等表面强求相等。[复算](engines/surface_report.py)按每轮两份程序的相对变化取中位，固定种子 5752，按整对有放回抽取 10,000 次，报告百分位区间。这个区间描述本机采集波动，不能消除背景负载偏差。统计安装时间不包含文件读取、下一帧等待或上屏延迟。
 
+### 项目材质实窗
+
+复现三球场景可在仓库根执行下面的命令。按[同机互斥](../../tools/README.md#同机验证互斥)选择 Window 模式，并将临时目录与用户数据指向本树。输出目录必须不存在。生成的 `SurfaceStudy` 可直接由播放器打开或用于导出。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$previousCapture = $env:XGC_PROJECT_SHADER_CAPTURE
+$env:XGC_PROJECT_SHADER_CAPTURE = "$PWD\tmp\study"
+try {
+    cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test project_shader -- --nocapture
+} finally {
+    $env:XGC_PROJECT_SHADER_CAPTURE = $previousCapture
+}
+```
+
+在 `xgc/` 按[同机互斥](../../tools/README.md#同机验证互斥)执行。用上节 Release 构建方式保留旧版 `ordered.exe` 和当前版 `tuned.exe`。首版 `bound.exe` 是优化逐帧材质查找前保留的二进制，历史结果可直接用 `surface_report.py` 从原始记录复算。重新对照时，最后两份程序都要支持项目材质。
+
+```powershell
+$kit = 'crates/xgc-render/examples/materials'
+Copy-Item -LiteralPath $kit -Destination ../tmp/neutral -Recurse
+foreach ($stem in 'Wet','Rock') {
+    Copy-Item -LiteralPath crates/xgc-render/src/surface_default.wgsl -Destination "../tmp/neutral/Shaders/$stem.wgsl"
+}
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/default ../tmp/ordered.exe ../tmp/tuned.exe --count 16128 --identical --rounds 20
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/inert ../tmp/ordered.exe ../tmp/tuned.exe --count 16128 --identical --rounds 20 --surface ../tmp/neutral
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/mixed ../tmp/bound.exe ../tmp/tuned.exe --count 16128 --identical --rounds 20 --surface $kit --surface-all
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/long ../tmp/tuned.exe --count 16128 --identical --long --surface $kit
+python -B -X utf8 bench/engines/surface_report.py (Get-ChildItem bench/evidence/project-*.jsonl).FullName
+foreach ($case in 'default','mixed') {
+    python -B -X utf8 bench/engines/surface_report.py --combine "bench/evidence/project-tuned-$case.jsonl" "bench/evidence/project-repeat-$case.jsonl"
+}
+```
+
+目录模式用 [Wet.mat 和 Rock.mat](../crates/xgc-render/examples/materials) 两份材质，八组实体依次选择内置、湿润和岩石表面，保留每组基色和金属度、粗糙度覆盖。默认只给最后一份程序传目录。恒等对照保持输出一致，`--surface-all` 则让两版读取同一套真实材质。记录整个目录摘要。安装计时从读取两份材质开始，包括读取源码、校验和同步创建管线，不含建立资产目录索引或首帧。实窗前检查重复预热不重编。
+
 ### 分段实窗与旋转阴影
 
 在 `xgc/` 用上节 Release 命令分别保存 `surface.exe`、`band.exe`、`streams.exe`、`resident.exe`。这些是不同提交的程序名，不能复制同一程序充当多组。采集遵守[同机互斥](../../tools/README.md#同机验证互斥)，实窗性能选 Measure，GPU 图像选 Window，隔离本树临时目录。下面的输出目录必须尚不存在。
