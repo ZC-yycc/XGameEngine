@@ -36,8 +36,9 @@ def stats(values):
 def verify(path):
     header, *runs = map(json.loads, path.read_text(encoding="utf8").splitlines())
     names = list(header["binaries"])
-    assert names in (ORDER, ["relative", "shifted"]) and len(set(header["binaries"].values())) == 2
-    assert len(runs) == 2 * header["rounds"]
+    assert names in (ORDER, ["relative", "shifted"], ["shifted", "tracked"])
+    assert len(set(header["binaries"].values())) == 2
+    assert header["rounds"] >= 5 and len(runs) == 2 * header["rounds"]
     series = {name: [] for name in names}
     for i, r in enumerate(runs):
         pair, slot = divmod(i, 2)
@@ -87,8 +88,10 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path)
     parser.add_argument("--binaries", nargs=2, type=Path)
     parser.add_argument("--rounds", type=int, default=5)
-    parser.add_argument("--optimized", action="store_true")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--optimized", dest="names", action="store_const", const=["relative", "shifted"])
+    variants.add_argument("--hierarchy", dest="names", action="store_const", const=["shifted", "tracked"])
     args = parser.parse_args()
     if args.binaries:
-        capture(args.path, args.binaries, args.rounds, ["relative", "shifted"] if args.optimized else ORDER)
+        capture(args.path, args.binaries, args.rounds, args.names or ORDER)
     report(args.path)

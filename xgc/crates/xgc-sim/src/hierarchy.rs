@@ -8,6 +8,8 @@ use crate::{System, SystemAccess};
 /// 按父链合成全局变换。父实体没有全局变换时按根处理，环和依赖环的实体保留原值。
 #[derive(Default)]
 pub struct HierarchySystem {
+    #[cfg(test)]
+    rebuild_count: usize,
     nodes: Vec<HierarchyNode>,
     node_ids: Vec<EntityId>,
     /// 分开缓存位置与旋转 / 缩放：稳态只移动位置时传播不必把每个节点的旋转缩放也读进缓存。
@@ -217,6 +219,10 @@ impl HierarchySystem {
     }
 
     fn rebuild_topology(&mut self) {
+        #[cfg(test)]
+        {
+            self.rebuild_count += 1;
+        }
         self.parent_first.clear();
         self.globals
             .resize(self.nodes.len(), GlobalTransform::default());
@@ -353,7 +359,8 @@ impl System for HierarchySystem {
             self.hierarchy_epoch = Some(epoch);
             rebuild
         } else if all_dirty {
-            self.gather_fast(world) || self.gather(world)
+            // 快速收集成功说明实体、父链均未变化。慢路径才返回是否需要重建。
+            !self.gather_fast(world) && self.gather(world)
         } else {
             self.gather_dirty(world, &dirty_keys);
             false
@@ -387,4 +394,42 @@ fn bits_differ4(a: [f32; 4], b: [f32; 4]) -> bool {
         | (a[2].to_bits() ^ b[2].to_bits())
         | (a[3].to_bits() ^ b[3].to_bits())
         != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bulk_motion_keeps_topology_but_reparenting_rebuilds_it() {
+        let mut world = World::new();
+        let root = world.spawn((Transform::default(), GlobalTransform::default()));
+        let other = world.spawn((Transform::default(), GlobalTransform::default()));
+        let child = world.spawn((
+            Transform {
+                position: [2., 0., 0.],
+                ..Default::default()
+            },
+            GlobalTransform::default(),
+            Parent {
+                entity: world.entity(root).unwrap(),
+            },
+        ));
+        let mut hierarchy = HierarchySystem::default();
+        hierarchy.run(&mut world, 0.);
+        assert_eq!(hierarchy.rebuild_count, 1);
+        world.for_each_mut::<Transform>(|key, t| {
+            if key == root {
+                t.position[0] = 4.;
+                t.scale[0] = 2.;
+            }
+        });
+        hierarchy.run(&mut world, 0.);
+        assert_eq!(world.get::<GlobalTransform>(child).unwrap().position[0], 8.);
+        assert_eq!(hierarchy.rebuild_count, 1, "整列移动和缩放无需重建父链");
+        world.get_mut::<Parent>(child).unwrap().entity = world.entity(other).unwrap();
+        hierarchy.run(&mut world, 0.);
+        assert_eq!(world.get::<GlobalTransform>(child).unwrap().position[0], 2.);
+        assert_eq!(hierarchy.rebuild_count, 2);
+    }
 }
