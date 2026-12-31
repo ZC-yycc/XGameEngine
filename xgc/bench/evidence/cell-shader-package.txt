@@ -1,0 +1,17 @@
+running 1 test
+test native_cooked_and_single_archive_use_identical_project_surfaces ... 项目材质纹理 0 字节
+主绘制 2 次，级联 4 级，RGBA cd4f060ca3346bcaa8e4513b4aaa74bfc8e6a36f0858dd912f01ceadb7b54755
+项目材质纹理 0 字节
+主绘制 2 次，级联 4 级，RGBA cd4f060ca3346bcaa8e4513b4aaa74bfc8e6a36f0858dd912f01ceadb7b54755
+项目材质纹理 0 字节
+主绘制 2 次，级联 4 级，RGBA cd4f060ca3346bcaa8e4513b4aaa74bfc8e6a36f0858dd912f01ceadb7b54755
+项目材质纹理 2097144 字节
+主绘制 2 次，级联 4 级，RGBA e83f78cee8043af8c10371d0ac3758735e635a6242eb3971d9036ca9f8e679a1
+项目材质纹理 2097144 字节
+主绘制 2 次，级联 4 级，RGBA e83f78cee8043af8c10371d0ac3758735e635a6242eb3971d9036ca9f8e679a1
+项目材质纹理 2097144 字节
+主绘制 2 次，级联 4 级，RGBA e83f78cee8043af8c10371d0ac3758735e635a6242eb3971d9036ca9f8e679a1
+94119 个像素因贴图与作者表面变化
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.54s

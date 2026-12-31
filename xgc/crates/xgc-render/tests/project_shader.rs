@@ -408,6 +408,47 @@ fn background_updates_publish_only_latest_complete_generation() {
 }
 
 #[test]
+fn project_uv_keeps_adjacent_cells_distinct_at_signed_limits() {
+    use xgc_world::WorldCell;
+
+    let (root, mut world) = fixture();
+    fs::write(
+        root.0.join("Shaders/Rain.wgsl"),
+        "fn xgc_surface(s: XgcSurface) -> XgcMaterial {
+            return XgcMaterial(vec3<f32>(xgc_world_uv(s, 8), 1.), 0., 1.);
+        }",
+    )
+    .unwrap();
+    let gpu = GpuContext::headless().expect("需要硬件渲染设备");
+    let mut renderer = Renderer::new(MeshCache::with_assets(paths(&root.0)));
+    let mut sample = |x, z| {
+        world.rebase_coordinates(WorldCell { x, z });
+        // 每个测点都放置同一组局部几何。避免将数十亿单元的传送距离加到顶点上。
+        world.for_each_mut::<GlobalTransform>(|key, pose| {
+            pose.position = [key.index() as f32 - 1.5, 0., -2.];
+        });
+        centers(&draw(&gpu, &mut renderer, &world))[1]
+    };
+    for (x, z) in [
+        (i32::MIN, i32::MAX),
+        (i32::MAX, i32::MIN),
+        (i32::MAX - 1, i32::MIN + 3),
+    ] {
+        let far = sample(x, z);
+        assert_eq!(far, sample(x % 8, z % 8));
+        assert_ne!(far, sample((x % 8) + 1, z % 8));
+        assert_ne!(far, sample(x % 8, (z % 8) - 1));
+        let expected = |cell: i32, metres: f64| {
+            (((f64::from(cell) + metres / 128.) / 8.).rem_euclid(1.) * 255.).round() as u8
+        };
+        assert!(far[0].abs_diff(expected(x, -0.5)) <= 1, "{far:?}");
+        assert!(far[1].abs_diff(expected(z, -2.)) <= 1, "{far:?}");
+        assert_eq!(far[2], 255);
+    }
+    assert_eq!(renderer.surface_installations(), 1);
+}
+
+#[test]
 fn material_sources_share_a_single_draw() {
     let (root, world) = fixture();
     let gpu = GpuContext::headless().expect("需要硬件渲染设备");
