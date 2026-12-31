@@ -486,7 +486,7 @@ impl SsaoSettings {
 pub struct ShadowSettings {
     /// 软阴影（PCSS）的灯光相对尺寸。
     ///
-    /// `0.0`（默认）= 硬阴影：固定 3×3 PCF，与引入 PCSS 之前逐位一致；`> 0` =
+    /// `0.0`（默认）= 硬阴影，方向光使用固定 3×3 帐篷核 PCF。`> 0` =
     /// 先在盘里找遮挡物估出半影宽度，再按宽度做软化 PCF —— 贴着遮挡物的影子硬、
     /// 离得远的影子糊，这是固定核做不到的。
     pub softness: f32,
@@ -501,7 +501,7 @@ impl ShadowSettings {
         *self == Self::default()
     }
 
-    /// 是否有任何一项开着：决定着色器走新路径还是老的硬阴影路径。
+    /// 是否开启软阴影或级间混合。
     pub fn is_enabled(&self) -> bool {
         self.softness > 0.0 || self.cascade_blend > 0.0
     }

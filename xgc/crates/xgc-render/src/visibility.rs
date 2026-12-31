@@ -26,12 +26,13 @@ struct Cluster {
 impl Cluster {
     fn build(groups: &mut Vec<Self>, boxes: impl Iterator<Item = Option<Bounds>>) {
         groups.clear();
+        let mut current: Option<Self> = None;
         for (index, bounds) in boxes.enumerate() {
             let Some(bounds) = bounds else {
                 groups.clear();
                 return;
             };
-            if let Some(last) = groups.last_mut() {
+            if let Some(last) = &mut current {
                 if last.slots.end - last.slots.start < GROUP_SIZE
                     && (0..3).all(|a| {
                         let padding = (bounds.max[a] - bounds.min[a])
@@ -40,16 +41,29 @@ impl Cluster {
                             && bounds.max[a] >= last.bounds.min[a] - padding
                     })
                 {
-                    last.bounds.union_point(bounds.min);
-                    last.bounds.union_point(bounds.max);
+                    // 两个区间都已检查有限性、上下界有序。只需各比较同侧端点一次。
+                    for a in 0..3 {
+                        if bounds.min[a] < last.bounds.min[a] {
+                            last.bounds.min[a] = bounds.min[a];
+                        }
+                        if bounds.max[a] > last.bounds.max[a] {
+                            last.bounds.max[a] = bounds.max[a];
+                        }
+                    }
                     last.slots.end += 1;
                     continue;
                 }
             }
-            groups.push(Self {
+            // 组内逐行更新局部值，到边界才写一次结果数组。
+            if let Some(done) = current.replace(Self {
                 bounds,
                 slots: index as u32..index as u32 + 1,
-            });
+            }) {
+                groups.push(done);
+            }
+        }
+        if let Some(done) = current {
+            groups.push(done);
         }
     }
 }
@@ -385,6 +399,35 @@ impl Visibility {
 mod tests {
     use super::*;
     use crate::camera::{look_at_rh, mul, orthographic_rh, perspective_rh_zo, transform_point};
+
+    #[test]
+    fn cluster_ranges_preserve_extrema_gaps_and_invalid_rows() {
+        let mut boxes = Vec::new();
+        for i in 0..70 {
+            let x = i as f32 + if i < 35 { 0.0 } else { 1024.0 };
+            let y = (i as f32).sin();
+            boxes.push(Some(Bounds {
+                min: [x, y, -x],
+                max: [x + 1., y + 1., -x + 1.],
+            }));
+        }
+        let mut groups = Vec::new();
+        Cluster::build(&mut groups, boxes.iter().copied());
+        assert_eq!(groups.len(), 4);
+        for (group, range) in groups.iter().zip([0..32, 32..35, 35..67, 67..70]) {
+            assert_eq!(group.slots, range);
+            let mut reference = Bounds::EMPTY;
+            for index in range {
+                let b = boxes[index as usize].unwrap();
+                reference.union_point(b.min);
+                reference.union_point(b.max);
+            }
+            assert_eq!(group.bounds, reference);
+        }
+        boxes[68] = None;
+        Cluster::build(&mut groups, boxes.into_iter());
+        assert!(groups.is_empty());
+    }
 
     #[test]
     fn affine_extrema_match_all_eight_corners() {

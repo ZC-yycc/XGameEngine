@@ -43,7 +43,7 @@ struct Frame {
     shadow_forward: vec4<f32>,
     // x = 阴影是否开启，y = 深度偏置，w = 级联层数
     shadow_params: vec4<f32>,
-    // x = 软阴影（PCSS）的灯光尺寸，y = 级间混合带宽；两个 0 = 与引入画质参数前逐位一致
+    // x = 软阴影（PCSS）的灯光尺寸，y = 级间混合带宽；两个 0 = 硬阴影
     shadow_soft: vec4<f32>,
     // x = 有效光源数，y = SceneShading，z / w 预留
     light_count: vec4<f32>,
@@ -109,13 +109,13 @@ fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
 
 // --- 方向光阴影 ---
 //
-// 3×3 PCF：把 9 个比较结果平均一下，边缘不那么硬。
+// 3×3 帐篷核 PCF，中心权重大于边缘，保留小投影轮廓。
 //
 // 用 `textureSampleCompareLevel` 而不是 `textureSampleCompare`：后者要走隐式导数，
 // 而它在片元主路径里，深度图没有 mip，本来也只需要 level 0。
 //
 // 软阴影（PCSS，`shadow_soft.x > 0`）与级间混合（`shadow_soft.y > 0`）都是**默认关**：
-// 关着时走下面这条 3×3 PCF + 硬级间切换的老路径，逐位一致。
+// 关着时走下面的 3×3 PCF 与硬级间切换。
 //
 // 半影估计与软化 PCF 用固定采样盘（poisson）。常量表 ⇒ 跨帧逐位确定 —— 截图
 // 确定性是硬要求（无头截图要能逐字节复现），所以这里不用任何随机数。
@@ -217,21 +217,22 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
         return vec2<f32>(sum / f32(SOFT_PCF_TAPS), 1.0);
     }
 
-    // --- 硬阴影：3×3 PCF（与引入画质参数前逐位一致）---
-    var sum = 0.0;
-    for (var dy = -1; dy <= 1; dy = dy + 1) {
-        for (var dx = -1; dx <= 1; dx = dx + 1) {
-            let offset = vec2<f32>(f32(dx), f32(dy)) * texel;
-            sum = sum + textureSampleCompareLevel(
-                shadow_tex,
-                shadow_smp,
-                uv + offset,
-                i32(cascade),
-                depth - bias,
-            );
-        }
-    }
-    return vec2<f32>(sum / 9.0, 1.0);
+    // 线性比较采样器按纹素中心插值。将每轴 1:2:1 的核平移小数 f 后，
+    // 连续四点权重为 (1-f, 2-f, 1+f, f)，两两合并成两个双线性采样位置。
+    let grid = uv * f32(textureDimensions(shadow_tex).x) - 0.5;
+    let f = fract(grid);
+    let center = floor(grid) + 0.5;
+    let a = vec2<f32>(3.0) - 2.0 * f;
+    let b = vec2<f32>(1.0) + 2.0 * f;
+    let lo = (center - (vec2<f32>(1.0) - f) / a) * texel;
+    let hi = (center + 1.0 + f / b) * texel;
+    let z = depth - bias;
+    let layer = i32(cascade);
+    let top = a.x * textureSampleCompareLevel(shadow_tex, shadow_smp, lo, layer, z)
+            + b.x * textureSampleCompareLevel(shadow_tex, shadow_smp, vec2<f32>(hi.x, lo.y), layer, z);
+    let bottom = a.x * textureSampleCompareLevel(shadow_tex, shadow_smp, vec2<f32>(lo.x, hi.y), layer, z)
+               + b.x * textureSampleCompareLevel(shadow_tex, shadow_smp, hi, layer, z);
+    return vec2<f32>((a.y * top + b.y * bottom) / 16.0, 1.0);
 }
 
 // 点光阴影按主轴深度与立方体深度图比较。

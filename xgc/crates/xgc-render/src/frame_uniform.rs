@@ -36,7 +36,7 @@ pub(crate) struct FrameLighting {
     pub(crate) sky_irradiance: Option<[[f32; 4]; 9]>,
     /// 4 级方向光级联；`None` = 这一帧没有可用阴影。
     pub(crate) shadow_cascades: Option<ShadowCascades>,
-    /// 软阴影（PCSS）的灯光尺寸；0 = 硬阴影（与引入 PCSS 之前逐位一致）。
+    /// 软阴影（PCSS）的灯光尺寸，0 表示硬阴影。
     pub(crate) shadow_softness: f32,
     /// 级间混合带宽占该级跨度的比例；0 = 两级硬接。
     pub(crate) shadow_cascade_blend: f32,
@@ -78,7 +78,7 @@ impl FrameLighting {
         self
     }
 
-    /// 挂上阴影画质参数（软阴影尺寸 + 级间混合带宽）：0 / 0 就是老路径。
+    /// 挂上阴影画质参数（软阴影尺寸与级间混合带宽）。
     pub(crate) fn with_shadow_quality(mut self, softness: f32, cascade_blend: f32) -> Self {
         self.shadow_softness = softness;
         self.shadow_cascade_blend = cascade_blend;

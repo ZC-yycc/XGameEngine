@@ -176,6 +176,18 @@ fn rigid_refresh_matches_rebuild_after_motion_and_structural_edits() {
         let list = renderer.prepared_list(world, [0.0; 3], None, None).unwrap();
         let cache = renderer.static_draw_cache.as_ref().unwrap();
         assert_eq!(!cache.rows.is_empty(), refreshed);
+        if refreshed {
+            use crate::instanced::{pack_instance, INSTANCE_BYTES};
+            for (item, bytes) in list
+                .items
+                .iter()
+                .zip(cache.instances.chunks_exact(INSTANCE_BYTES))
+            {
+                let mut expected = [0; INSTANCE_BYTES];
+                pack_instance(&mut expected, item);
+                assert_eq!(bytes, expected);
+            }
+        }
         let mut reference = Renderer::new(MeshCache::new("."));
         let expected = reference
             .prepared_list(world, [0.0; 3], None, None)
@@ -203,6 +215,15 @@ fn rigid_refresh_matches_rebuild_after_motion_and_structural_edits() {
         verify(&mut renderer, &world, true);
         assert_ne!(generation, renderer.static_generation);
     }
+    // 不能靠上帧世界盒反推局部盒。极远处的浮点间隔大于物体，移回原地后仍要精确。
+    for x in [1.0e18, 0.125, -0.0] {
+        world.get_mut::<Transform>(keys[17]).unwrap().position[0] = x;
+        assert!(world.try_write_root_globals());
+        verify(&mut renderer, &world, true);
+    }
+    world.get_mut::<Transform>(keys[8199]).unwrap().scale[1] = -0.25;
+    assert!(world.try_write_root_globals());
+    verify(&mut renderer, &world, true);
     world.get_mut::<Material>(keys[3]).unwrap().base_color[1] = 0.125;
     verify(&mut renderer, &world, false);
     renderer.set_parallel_threads(1).unwrap();

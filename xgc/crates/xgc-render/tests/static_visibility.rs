@@ -133,9 +133,17 @@ fn moving_instances_refresh_camera_and_shadow_buffers_at_fixed_view() {
     world.for_each::<MeshRenderer>(|key, _| keys.push(key));
     let mut renderer = Renderer::new(MeshCache::new("."));
     let mut frames = Vec::new();
-    for x in [100.0, -1.5, 0.0, 100.0] {
+    for (n, x) in [100.0, -1.5, 0.0, 0.0, 100.0].into_iter().enumerate() {
         // 一个实体进出视锥，另一个在视锥外移动，只有影子落入画面。
         world.get_mut::<GlobalTransform>(keys[2]).unwrap().position[0] = x;
+        // 次帧后先只平移，再改变一个可见实例的基向量。末帧恢复原状。
+        let tr = world.get_mut::<GlobalTransform>(keys[1]).unwrap();
+        tr.scale = if n == 3 { [0.25, 1.8, 0.5] } else { [1.0; 3] };
+        tr.rotation = if n == 3 {
+            [0.0, 0.0, 0.6, 0.8]
+        } else {
+            [0.0, 0.0, 0.0, 1.0]
+        };
         world
             .get_mut::<GlobalTransform>(*keys.last().unwrap())
             .unwrap()
@@ -156,7 +164,8 @@ fn moving_instances_refresh_camera_and_shadow_buffers_at_fixed_view() {
     }
     assert!(frames[0].0 > frames[1].0);
     assert!(frames[0].2 != frames[1].2 && frames[1].2 != frames[2].2);
-    assert!(frames[0] == frames[3]);
+    assert!(frames[2].2 != frames[3].2);
+    assert!(frames[0] == frames[4]);
 }
 
 #[test]
@@ -207,4 +216,64 @@ fn changing_sun_keeps_offscreen_casters_and_equal_depth_order() {
         actual[0] != no_caster[0],
         "视口外投影物必须在画面内留下阴影"
     );
+}
+
+#[test]
+fn interleaved_shadow_meshes_keep_their_own_transforms() {
+    let _serial = GPU.lock().unwrap();
+    let Ok(gpu) = GpuContext::headless() else {
+        return;
+    };
+    let texture = target(&gpu, 96);
+    let draw = |order: [usize; 5], shadows| {
+        let mut world = World::new();
+        world.spawn((
+            GlobalTransform::default(),
+            Camera {
+                active: true,
+                fov_y_deg: 60.0,
+                near: 0.1,
+                far: 24.0,
+            },
+        ));
+        world.set_environment(SceneEnvironment {
+            ambient: [0.1; 3],
+            lights: vec![SceneLight {
+                casts_shadow: shadows,
+                shadow_resolution: 512,
+                ..SceneLight::directional("sun", [0.4, -0.25, -1.0], [1.0; 3], 1.0)
+            }],
+        });
+        let mut renderer = Renderer::new(MeshCache::new("."));
+        for i in order {
+            let (model, position, scale) = [
+                ("cube", [0., 0., -9.], [18., 12., 0.2]),
+                ("sphere", [-3., -1., -6.], [1.2; 3]),
+                ("cylinder", [1., 1., -5.], [0.8, 1.9, 1.]),
+                ("cube", [-1.6, 1., -5.], [0.9, 1., 1.]),
+                ("sphere", [2.4, -1., -5.], [0.75; 3]),
+            ][i];
+            world.spawn((
+                GlobalTransform {
+                    position,
+                    scale,
+                    ..Default::default()
+                },
+                MeshRenderer {
+                    model: format!("builtin://{model}"),
+                },
+                Material::default(),
+            ));
+        }
+        let stats = renderer.render(&gpu, &texture, &world).unwrap();
+        assert_eq!((stats.draws, stats.draw_calls), (5, 3));
+        assert_eq!(
+            stats.directional_shadow_draw_calls,
+            if shadows { 12 } else { 0 }
+        );
+        gpu.read_texture_rgba8(&texture, 96, 64).unwrap()
+    };
+    let interleaved = draw([0, 1, 2, 3, 4], true);
+    assert!(interleaved == draw([0, 3, 2, 1, 4], true));
+    assert!(interleaved != draw([0, 1, 2, 3, 4], false));
 }

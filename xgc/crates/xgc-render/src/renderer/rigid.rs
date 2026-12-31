@@ -10,6 +10,28 @@ use rayon::prelude::*;
 use std::sync::Arc;
 use xgc_world::GlobalTransform;
 
+// 只缓存与位置无关的投影区间。平移始终最后相加，避免从上帧世界盒减去大坐标丢精度。
+#[derive(Clone, Copy, Default)]
+pub(super) struct Shape {
+    rotation: [u32; 4],
+    scale: [u32; 3],
+    origin: Option<Bounds>,
+}
+
+impl Shape {
+    fn translated(&self, position: [f32; 3]) -> Option<Bounds> {
+        let mut b = self.origin?;
+        for (i, offset) in position.into_iter().enumerate() {
+            b.min[i] += offset;
+            b.max[i] += offset;
+            if !b.min[i].is_finite() || !b.max[i].is_finite() {
+                return None;
+            }
+        }
+        Some(b)
+    }
+}
+
 impl StaticDrawCache {
     pub(super) fn refresh_transforms(
         &mut self,
@@ -55,22 +77,43 @@ impl StaticDrawCache {
                 }
             });
         }
+        let first = self.shapes.is_empty();
+        self.shapes.resize(list.len(), Shape::default());
         self.boxes.resize(list.len(), None);
         self.instances.resize(list.len() * INSTANCE_BYTES, 0);
-        // 每块拿到不重叠的三个输出区间。矩阵仍写回绘制项供阴影和可见性诊断读取。
+        // 每块拿到不重叠的输出区间。矩阵仍写回绘制项供阴影和可见性诊断读取。
         let update = |items: &mut [crate::draw::DrawItem],
                       rows: &[usize],
                       boxes: &mut [Option<Bounds>],
+                      shapes: &mut [Shape],
                       bytes: &mut [u8]| {
-            for (((item, &row), bounds), record) in items
+            for ((((item, &row), bounds), shape), record) in items
                 .iter_mut()
                 .zip(rows)
                 .zip(boxes)
+                .zip(shapes)
                 .zip(bytes.chunks_exact_mut(INSTANCE_BYTES))
             {
-                item.transform = model_matrix(transforms[row]);
-                *bounds = instance_bounds(&local, item.transform);
-                pack_instance(record, item);
+                let tr = transforms[row];
+                let rotation = tr.rotation.map(f32::to_bits);
+                let scale = tr.scale.map(f32::to_bits);
+                if first || shape.rotation != rotation || shape.scale != scale {
+                    item.transform = model_matrix(tr);
+                    let mut basis = item.transform;
+                    basis[12..15].fill(0.0);
+                    *shape = Shape {
+                        rotation,
+                        scale,
+                        origin: instance_bounds(&local, basis),
+                    };
+                    pack_instance(record, item);
+                } else {
+                    item.transform[12..15].copy_from_slice(&tr.position);
+                    for (word, x) in record[48..60].chunks_exact_mut(4).zip(tr.position) {
+                        word.copy_from_slice(&x.to_le_bytes());
+                    }
+                }
+                *bounds = shape.translated(tr.position);
             }
         };
         if let Some(pool) = workers.pool_for(list.len()) {
@@ -79,12 +122,13 @@ impl StaticDrawCache {
                     list.items.par_chunks_mut(CHUNK),
                     self.rows.par_chunks(CHUNK),
                     self.boxes.par_chunks_mut(CHUNK),
+                    self.shapes.par_chunks_mut(CHUNK),
                     self.instances.par_chunks_mut(CHUNK * INSTANCE_BYTES),
                 )
                     .into_par_iter()
-                    .for_each(|(items, rows, boxes, bytes)| {
+                    .for_each(|(items, rows, boxes, shapes, bytes)| {
                         workers.mark();
-                        update(items, rows, boxes, bytes);
+                        update(items, rows, boxes, shapes, bytes);
                     });
             });
         } else {
@@ -92,6 +136,7 @@ impl StaticDrawCache {
                 &mut list.items,
                 &self.rows,
                 &mut self.boxes,
+                &mut self.shapes,
                 &mut self.instances,
             );
         }

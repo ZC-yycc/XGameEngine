@@ -126,7 +126,7 @@ pub struct Renderer {
     clear_color: wgpu::Color,
     /// 画面设置里的天空节：开着时环境照明多一份天空漫反射 IBL。
     sky: SkySettings,
-    /// 画面设置里的阴影画质（软阴影 / 级间混合）：默认全 0，走老路径逐位不变。
+    /// 画面设置里的阴影画质（软阴影 / 级间混合）：默认关闭。
     shadow_settings: ShadowSettings,
     /// 画面设置里的时间抗锯齿：默认关，关着时不建历史、相机不抖动。
     taa: TaaSettings,
@@ -141,6 +141,7 @@ struct StaticDrawCache {
     non_transform: Vec<u64>,
     rows: Vec<usize>,
     instances: Vec<u8>,
+    shapes: Vec<rigid::Shape>,
     boxes: Vec<Option<crate::shot::Bounds>>,
     selected: Option<xgc_base::EntityId>,
     list: Arc<DrawList>,
@@ -345,6 +346,7 @@ impl Renderer {
                 non_transform: world.non_transform_versions::<MeshRenderer>().collect(),
                 rows: Vec::new(),
                 instances: Vec::new(),
+                shapes: Vec::new(),
                 boxes: Vec::new(),
                 selected,
                 list: Arc::clone(&list),

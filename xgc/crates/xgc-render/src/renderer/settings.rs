@@ -94,7 +94,7 @@ impl super::Renderer {
     /// 设置方向光阴影的画质（等价于`project.xgc` 的 `render.shadow`）。
     ///
     /// 软阴影（PCSS）与级间混合都是可选增强：两个 0 时着色器走 3×3 PCF + 硬级间
-    /// 切换的老路径，帧输出逐字节不变；非有限 / 负值由
+    /// 切换，与未设置时一致。非有限值和负值由
     /// [`ShadowSettings::sanitized`] 落回 0。
     pub fn set_shadow_settings(&mut self, settings: ShadowSettings) {
         self.shadow_settings = settings.sanitized();

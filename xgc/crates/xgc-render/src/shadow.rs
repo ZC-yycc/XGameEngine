@@ -351,15 +351,8 @@ impl ShadowTarget {
         let gpu_meshes = &*sources.gpu_meshes;
         let device = context.device();
         {
-            let count = items.len();
             if !cache_hit {
-                self.instance_bytes.clear();
-                self.instance_bytes.resize(count * 64, 0);
-                for (record, item) in self.instance_bytes.chunks_exact_mut(64).zip(items) {
-                    for (word, value) in record.chunks_exact_mut(4).zip(item.transform.iter()) {
-                        word.copy_from_slice(&value.to_le_bytes());
-                    }
-                }
+                pack_casters(&mut self.batches, items, &mut self.instance_bytes);
             }
             let need = self.instance_bytes.len() as u64;
             let reusable = self
@@ -510,6 +503,47 @@ impl ShadowTarget {
     }
 }
 
+/// 仅重排无形变投射体的深度数据。单网格的级联剔除索引、蒙皮调色板和形变槽位
+/// 都使用原绘制序号。多网格直通索引是 0..N，可按网格连续写入并合并区间。
+fn pack_casters(
+    batches: &mut Vec<super::shadow_skin::CasterBatch>,
+    items: &[DrawItem],
+    bytes: &mut Vec<u8>,
+) {
+    bytes.resize(items.len() * 64, 0);
+    let pack = |dst: &mut [u8], src: &[DrawItem]| {
+        for (record, item) in dst.chunks_exact_mut(64).zip(src) {
+            for (word, value) in record.chunks_exact_mut(4).zip(&item.transform) {
+                word.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+    };
+    if batches.len() < 2
+        || batches.iter().any(|batch| {
+            batch.skins_here() || items[batch.slots.start as usize].model != batch.mesh_key
+        })
+    {
+        pack(bytes, items);
+        return;
+    }
+    // 同模型内仍按实体原序写矩阵。阴影只有深度，无颜色或混合顺序依赖。
+    batches.sort_by(|a, b| a.mesh_key.cmp(&b.mesh_key));
+    let mut first = 0;
+    for batch in batches.iter_mut() {
+        let src = &items[batch.slots.start as usize..batch.slots.end as usize];
+        pack(&mut bytes[first * 64..], src);
+        batch.slots = first as u32..(first + src.len()) as u32;
+        first += src.len();
+    }
+    batches.dedup_by(|next, prev| {
+        if prev.mesh_key != next.mesh_key {
+            return false;
+        }
+        prev.slots.end = next.slots.end;
+        true
+    });
+}
+
 /// 一帧实际执行的方向光阴影阶段与提交数、点光逐面投射体数和蒙皮缓冲分配数。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ShadowStats {
@@ -520,61 +554,4 @@ pub(crate) struct ShadowStats {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::fit_directional_shadow;
-    use crate::shot::Bounds;
-    use crate::transform_point;
-
-    fn project(matrix: crate::Mat4, point: [f32; 3]) -> [f32; 3] {
-        let [x, y, z, w] = transform_point(matrix, [point[0], point[1], point[2], 1.0]);
-        [x / w, y / w, z / w]
-    }
-
-    #[test]
-    fn empty_bounds_have_no_shadow_fit() {
-        assert!(fit_directional_shadow([0.0, -1.0, 0.0], &Bounds::EMPTY).is_none());
-    }
-
-    #[test]
-    fn fit_covers_the_whole_scene() {
-        let bounds = Bounds {
-            min: [-12.0, -1.0, -12.0],
-            max: [12.0, 9.0, 12.0],
-        };
-        let matrix = fit_directional_shadow([0.45, -1.0, 0.35], &bounds).unwrap();
-        for corner in bounds.corners() {
-            let [x, y, z] = project(matrix, corner);
-            assert!(
-                x.abs() <= 1.0 && y.abs() <= 1.0 && (0.0..=1.0).contains(&z),
-                "角点 {corner:?} 落在阴影视锥外：{x} {y} {z}"
-            );
-        }
-    }
-
-    #[test]
-    fn shadow_depth_orders_by_distance_to_the_light() {
-        let bounds = Bounds {
-            min: [-5.0, -5.0, -5.0],
-            max: [5.0, 5.0, 5.0],
-        };
-        let matrix = fit_directional_shadow([0.0, -1.0, 0.0], &bounds).unwrap();
-        let top = project(matrix, [0.0, 5.0, 0.0])[2];
-        let bottom = project(matrix, [0.0, -5.0, 0.0])[2];
-        assert!(
-            top < bottom,
-            "离光源更近的点深度必须更小：{top} vs {bottom}"
-        );
-    }
-
-    #[test]
-    fn zero_direction_degrades_to_straight_down() {
-        let bounds = Bounds {
-            min: [-1.0; 3],
-            max: [1.0; 3],
-        };
-        let matrix = fit_directional_shadow([0.0, 0.0, 0.0], &bounds).unwrap();
-        let top = project(matrix, [0.0, 1.0, 0.0])[2];
-        let bottom = project(matrix, [0.0, -1.0, 0.0])[2];
-        assert!(top < bottom, "零方向退化成垂直向下：{top} vs {bottom}");
-    }
-}
+mod tests;

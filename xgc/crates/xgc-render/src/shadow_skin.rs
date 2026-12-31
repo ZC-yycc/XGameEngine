@@ -22,7 +22,7 @@ const SHADOW_SKIN_WGSL: &str = concat!(
 /// 阴影投射体只需要模型矩阵，比主场景的实例 uniform（96 B）小。
 const SHADOW_MODEL_UNIFORM_BYTES: u64 = 64;
 
-/// 连续槽号直接指向绘制列表，缺网格留下空位。GPU 蒙皮独占一个槽，
+/// 初始槽号指向绘制列表，纯刚体合批后指向重排的阴影矩阵。GPU 蒙皮独占一个槽，
 /// CPU 变形的网格键含实体 ID，均不会混进同模型的静态批次。
 pub(super) struct CasterBatch {
     pub(super) mesh_key: Arc<str>,
