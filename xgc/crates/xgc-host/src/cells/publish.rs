@@ -94,6 +94,9 @@ impl Loaded {
         for member in &mut output.members {
             if let Ok(i) = self.members.binary_search_by_key(&member.id, |m| m.id) {
                 member.base = self.members[i].base;
+                member.motion = self.members[i].motion;
+            } else {
+                member.imported = true;
             }
         }
         Ok(output)
@@ -143,12 +146,15 @@ impl CellStream {
                 }
             }
         }
+        let mut peak = self.live.values().map(Vec::len).sum::<usize>();
         let mut additions = Vec::with_capacity(incoming.len());
         let mut members = Vec::with_capacity(incoming.len());
         for (cell, raw) in incoming {
+            let original = raw.members.len();
             let loaded = raw.overlay(world, &self.catalog[&cell], &progress, &held)?;
             resident += loaded.members.len();
-            if resident > self.limits.entities {
+            peak += loaded.members.len().max(original);
+            if peak > self.limits.entities {
                 return Err(format!("分区 {cell:?} 迁移后超出实体预算"));
             }
             additions.push(loaded.prepared);
@@ -175,13 +181,17 @@ impl CellStream {
             true
         });
         self.stats.unloaded += (before - self.live.len()) as u64;
+        let transfer_shift = self.reference.relative_to(next).map(|v| v as f32);
+        self.align_reference(next);
         let mut sync = false;
         let world = sim.world_mut();
         for ((cell, mut rows), mut keys) in members.into_iter().zip(exchange.added) {
             keys.sort_unstable_by_key(|&(id, _)| id);
+            let shift = cell.relative_to(next).map(|v| v as f32);
             for (m, (id, key)) in rows.iter_mut().zip(keys) {
                 debug_assert_eq!(id, m.id);
                 m.key = key;
+                m.shift(shift);
                 if !progress.changed.is_empty() {
                     sync |= sync_pose(world, &progress, m);
                 }
@@ -189,7 +199,8 @@ impl CellStream {
             self.live.insert(cell, rows);
             self.stats.activated += 1;
         }
-        for (cell, m) in transfers {
+        for (cell, mut m) in transfers {
+            m.shift(transfer_shift);
             // 保留句柄时 Rapier 不会重新建体。位置可能刚由玩法改写，不能只平移旧碰撞体。
             sync |= sync_pose(world, &progress, &m);
             let rows = self.live.get_mut(&cell).expect("迁移目标已装入");
@@ -199,7 +210,8 @@ impl CellStream {
         if sync {
             sim.restore_body_queries();
         }
-        self.stats.peak_entities = self.stats.peak_entities.max(resident);
+        debug_assert!(resident <= peak);
+        self.stats.peak_entities = self.stats.peak_entities.max(peak);
         self.progress = progress;
         Ok(exchange.shift)
     }

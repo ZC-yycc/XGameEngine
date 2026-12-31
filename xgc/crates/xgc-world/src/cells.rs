@@ -42,7 +42,43 @@ pub struct CellExchange {
     pub append: Duration,
 }
 
+/// 对同一帧内的分区成员进行只读抽查。借用世界期间，原型列和句柄代际保持有效。
+pub struct CellPose<'a> {
+    pub id: EntityId,
+    pub local: Option<&'a Transform>,
+    pub parent: Option<EntityId>,
+}
+
 impl World {
+    /// 每个原型只查找一次组件列，之后按句柄直接定位。无需追踪每次游戏写入。
+    pub fn cell_poses<'a>(&'a self) -> impl Fn(EntityKey) -> Option<CellPose<'a>> + 'a {
+        let columns: Vec<_> = self
+            .archetypes
+            .iter()
+            .map(|arch| {
+                let local = arch
+                    .columns
+                    .get(&Transform::ID)
+                    .and_then(|c| c.as_any().downcast_ref::<Vec<Transform>>());
+                let parent = arch
+                    .columns
+                    .get(&Parent::ID)
+                    .and_then(|c| c.as_any().downcast_ref::<Vec<Parent>>());
+                (local, parent)
+            })
+            .collect();
+        move |key| {
+            let meta = self.meta(key)?;
+            let (local, parent) = columns[meta.archetype as usize];
+            let i = meta.row as usize;
+            Some(CellPose {
+                id: meta.id,
+                local: local.map(|v| &v[i]),
+                parent: parent.map(|v| v[i].entity),
+            })
+        }
+    }
+
     pub fn instance(&self) -> WorldInstance {
         self.instance.clone()
     }

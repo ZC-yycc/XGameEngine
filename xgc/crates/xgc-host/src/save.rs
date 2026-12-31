@@ -282,16 +282,12 @@ pub(super) fn capture_entity(
                 [0.0; 3],
             ),
         }
-    } else if world.has::<CharacterController>(key) {
-        // 角色由 KCC 托管，刚体是运动学体；速度真相在 ECS 的 Velocity 上。
-        (
-            world
-                .get::<Velocity>(key)
-                .map_or([0.0; 3], |velocity| velocity.linear),
-            [0.0; 3],
-        )
     } else {
-        ([0.0; 3], [0.0; 3])
+        // 运动学角色和无刚体实体的线速度均来自 ECS。
+        (
+            world.get::<Velocity>(key).map_or([0.; 3], |v| v.linear),
+            [0.; 3],
+        )
     };
     EntityState {
         id: id.raw(),

@@ -366,6 +366,66 @@ fn rebasing_a_fractional_prop_does_not_create_progress() {
 }
 
 #[test]
+fn a_velocity_without_a_body_survives_eviction_and_reset() {
+    use xgc_world::Velocity;
+    let map = Map::new("velocity");
+    let mut world = World::new();
+    world.reserve_entity_ids(1);
+    let initial = [1., 0., 0.];
+    world.spawn((Transform::default(), Velocity { linear: initial }));
+    let path = map.0.join("velocity.json");
+    let bytes = xgc_store::save_world_with_bytes(&path, &world.world_data()).unwrap();
+    let first = EntityId::from_raw(1);
+    let file = CellFile {
+        cell: A,
+        path,
+        first,
+        count: 1,
+        bytes: bytes.len() as u64,
+        digest: xgc_asset::content_digest(&bytes),
+    };
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream = CellStream::new(sim.world_mut(), [file, map.file(B, 3)], LIMIT).unwrap();
+    enter(&mut stream, &mut sim, A);
+    for speed in [initial, [3., 0., 0.], [0.; 3], initial] {
+        let key = sim.world().key(first).unwrap();
+        sim.world_mut().get_mut::<Velocity>(key).unwrap().linear = speed;
+        enter(&mut stream, &mut sim, B);
+        assert_eq!(
+            stream.saved_progress().changed.len(),
+            usize::from(speed != initial)
+        );
+        enter(&mut stream, &mut sim, A);
+        let key = sim.world().key(first).unwrap();
+        assert_eq!(sim.world().get::<Velocity>(key).unwrap().linear, speed);
+    }
+}
+
+#[test]
+fn transfers_are_counted_against_the_combined_residency_limit() {
+    let map = Map::new("budget");
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream = CellStream::new(
+        sim.world_mut(),
+        [map.file(A, 1), map.file(B, 3), map.file(C, 5)],
+        CellLimits {
+            entities: 4,
+            ..LIMIT
+        },
+    )
+    .unwrap();
+    enter(&mut stream, &mut sim, A);
+    let key = sim.world().key(EntityId::from_raw(1)).unwrap();
+    sim.world_mut().get_mut::<Transform>(key).unwrap().position[0] = 148.25;
+    enter(&mut stream, &mut sim, B);
+    assert_eq!(sim.world().len(), 4);
+    assert!(stream.request(C, [C]).unwrap_err().contains("预算"));
+    assert!(sim.world().is_alive(key));
+    assert_eq!(ray(sim.world(), 20.25), Some(1));
+    assert_eq!(stream.stats().peak_entities, 4);
+}
+
+#[test]
 fn two_process_journey() {
     if let Some(root) = std::env::var_os("XGC_CELL_TEST_ROOT") {
         let path = PathBuf::from(root);

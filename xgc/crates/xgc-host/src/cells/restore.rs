@@ -48,21 +48,28 @@ impl CellStream {
         }
         // 旧与新邻域即使重叠，也要分别为两个版本预留空间。休眠区的检查逐区释放。
         let mut bytes = 0;
-        let mut count = 0;
+        let mut count = self.live.values().map(Vec::len).sum::<usize>();
         let mut slots = 0;
-        for cell in self.live.keys().chain(wanted.iter()) {
+        for (cell, loading) in self
+            .live
+            .keys()
+            .map(|c| (c, false))
+            .chain(wanted.iter().map(|c| (c, true)))
+        {
             let f = self
                 .catalog
                 .get(cell)
                 .ok_or_else(|| format!("未登记分区 {cell:?}"))?;
             if slots >= self.limits.slots
                 || f.bytes > self.limits.source_bytes - bytes
-                || f.count > self.limits.entities - count
+                || (loading && f.count > self.limits.entities - count)
             {
                 return Err(format!("分区 {cell:?} 读档新旧邻域同时驻留超过预算"));
             }
             bytes += f.bytes;
-            count += f.count;
+            if loading {
+                count += f.count;
+            }
             slots += 1;
         }
         self.target = None;
@@ -81,7 +88,7 @@ impl CellStream {
         for &cell in dirty.difference(&wanted).chain(wanted.iter()) {
             let file = &self.catalog[&cell];
             if !wanted.contains(&cell) {
-                let old: usize = self.live.keys().map(|c| self.catalog[c].count).sum();
+                let old: usize = self.live.values().map(Vec::len).sum();
                 let used: u64 = self.live.keys().map(|c| self.catalog[c].bytes).sum();
                 if self.live.len() >= self.limits.slots
                     || file.bytes > self.limits.source_bytes - used

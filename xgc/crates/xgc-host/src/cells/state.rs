@@ -2,7 +2,7 @@
 use super::*;
 use crate::save::capture_entity;
 use xgc_world::{
-    CellSave, CellState, CharacterController, EntityData, Parent, PhysicsBody, SaveVars, Transform,
+    CellSave, CellState, CharacterController, EntityData, PhysicsBody, SaveVars, Transform,
     Velocity,
 };
 
@@ -12,7 +12,37 @@ pub(super) struct Member {
     pub key: EntityKey,
     pub base: Option<Transform>,
     pub parent: Option<EntityId>,
-    pub motion: bool,
+    pub motion: Option<[f32; 3]>,
+    pub imported: bool,
+}
+
+impl Member {
+    pub(super) fn shift(&mut self, delta: [f32; 3]) {
+        if self.parent.is_none() {
+            if let Some(base) = &mut self.base {
+                base.position[0] += delta[0];
+                base.position[2] += delta[2];
+            }
+        }
+    }
+
+    // 原文允许根跨边界摆放。只有玩法改变水平位置才重新判定归属。
+    fn destination(
+        &self,
+        w: &World,
+        cell: WorldCell,
+        pose: Option<&Transform>,
+    ) -> Result<WorldCell, String> {
+        if let (Some(p), Some(base)) = (pose, self.base) {
+            if self.imported
+                || p.position[0] != base.position[0]
+                || p.position[2] != base.position[2]
+            {
+                return Ok(w.world_point(p.position)?.cell());
+            }
+        }
+        Ok(cell)
+    }
 }
 
 /// 在工作线程准备。暂存世界的句柄只用来取原值，提交后换成常驻句柄。
@@ -24,18 +54,25 @@ pub(super) struct Loaded {
 impl Loaded {
     pub(super) fn new(prepared: PreparedCell) -> Self {
         let w = prepared.world();
+        let poses = w.cell_poses();
         let mut members: Vec<_> = w
             .entity_keys()
-            .map(|(id, key)| Member {
-                id,
-                key,
-                base: w.get::<Transform>(key).copied(),
-                parent: w.get::<Parent>(key).map(|p| p.entity),
-                motion: w.has::<PhysicsBody>(key)
-                    || w.has::<CharacterController>(key)
-                    || w.has::<Velocity>(key),
+            .map(|(id, key)| {
+                let row = poses(key).expect("暂存世界的有效实体");
+                Member {
+                    id,
+                    key,
+                    base: row.local.copied(),
+                    parent: row.parent,
+                    motion: w.get::<Velocity>(key).map(|v| v.linear).or_else(|| {
+                        (w.has::<PhysicsBody>(key) || w.has::<CharacterController>(key))
+                            .then_some([0.; 3])
+                    }),
+                    imported: false,
+                }
             })
             .collect();
+        drop(poses);
         members.sort_unstable_by_key(|m| m.id);
         Self { prepared, members }
     }
@@ -65,6 +102,17 @@ impl Progress {
 }
 
 impl CellStream {
+    // 同步经历世界每次 f32 平移，避免把往返舍入误差记成玩法改动。
+    pub(crate) fn align_reference(&mut self, next: WorldCell) {
+        if self.reference != next {
+            let shift = self.reference.relative_to(next).map(|v| v as f32);
+            for m in self.live.values_mut().flatten() {
+                m.shift(shift);
+            }
+            self.reference = next;
+        }
+    }
+
     pub(crate) fn home(&self, id: EntityId) -> Option<WorldCell> {
         let at = self.ranges.partition_point(|r| r.1 <= id.raw());
         self.ranges.get(at).filter(|r| r.0 <= id.raw()).map(|r| r.2)
@@ -94,41 +142,37 @@ impl CellStream {
             return Err("分区请求属于另一世界".into());
         }
         let mut progress = self.progress.clone();
+        let poses = w.cell_poses();
+        let shift = self.reference.relative_to(w.origin()).map(|v| v as f32);
         for (&cell, members) in &self.live {
-            let shift = cell.relative_to(w.origin()).map(|v| v as f32);
-            for member in members {
+            for mut member in members.iter().copied() {
+                if self.reference != w.origin() {
+                    member.shift(shift);
+                }
                 let Member {
                     id,
                     key,
                     parent,
                     base,
                     motion,
-                } = *member;
-                if w.entity(key) != Some(id) {
+                    imported,
+                } = member;
+                let Some(row) = poses(key).filter(|row| row.id == id) else {
                     if w.key(id).is_some() {
                         return Err(format!("分区 {cell:?} 实体 {id} 已换代"));
                     }
                     progress.delete(id);
                     continue;
-                }
-                let pose = w.get::<Transform>(key).copied();
-                if pose.is_some() != base.is_some()
-                    || parent != w.get::<Parent>(key).map(|p| p.entity)
-                {
+                };
+                let pose = row.local;
+                if pose.is_some() != base.is_some() || parent != row.parent {
                     return Err(format!("分区 {cell:?} 实体 {id} 的变换或父节点定义已更换"));
                 }
-                let mut expected = base.unwrap_or_default();
-                if parent.is_none() && base.is_some() {
-                    for axis in [0, 2] {
-                        expected.position[axis] += shift[axis];
-                    }
-                }
-                let local = pose.unwrap_or_default();
-                let same = local == expected;
+                let same = pose == base.as_ref();
                 let prior = self.progress.changed.get(&id);
                 let has_vars = vars
                     .is_some_and(|v| !v.per_entity.is_empty() && v.per_entity.contains_key(&id));
-                if same && !motion && !has_vars && parent.is_none() && prior.is_none() {
+                if same && motion.is_none() && !has_vars && parent.is_none() && prior.is_none() {
                     continue;
                 }
                 let mut state = capture_entity(w, id, key);
@@ -142,22 +186,33 @@ impl CellStream {
                             return Err(format!("分区 {cell:?} 父链成环 {id}"));
                         }
                         remaining -= 1;
-                        let pk = w.key(cursor).ok_or_else(|| {
+                        let i = members
+                            .binary_search_by_key(&cursor, |m| m.id)
+                            .map_err(|_| format!("分区 {cell:?} 没有同区父节点 {cursor}"))?;
+                        let mut root = members[i];
+                        let row = poses(root.key).ok_or_else(|| {
                             format!("分区 {cell:?} 缺少实体 {id} 的父节点 {cursor}")
                         })?;
-                        if let Some(p) = w.get::<Parent>(pk) {
-                            cursor = p.entity;
+                        if let Some(p) = row.parent {
+                            cursor = p;
                         } else {
-                            if let Some(root) = w.get::<Transform>(pk) {
-                                owner = w.world_point(root.position)?.cell();
-                            }
+                            root.shift(shift);
+                            let source = if root.imported {
+                                cell
+                            } else {
+                                self.home(cursor).unwrap_or(cell)
+                            };
+                            owner = root.destination(w, source, row.local)?;
                             break;
                         }
                     }
                 } else if let Some(pose) = pose {
-                    if !same {
-                        owner = w.world_point(pose.position)?.cell();
-                    }
+                    let source = if imported {
+                        cell
+                    } else {
+                        self.home(id).unwrap_or(cell)
+                    };
+                    owner = member.destination(w, source, Some(pose))?;
                     let delta = owner.relative_to(w.origin());
                     for axis in [0, 2] {
                         state.position[axis] =
@@ -171,10 +226,11 @@ impl CellStream {
                 }
                 let moved = !self.catalog[&owner].range().contains(&id.raw());
                 if !moved
+                    && !imported
                     && same
                     && owner == cell
                     && !has_vars
-                    && state.linear_velocity == [0.; 3]
+                    && state.linear_velocity == motion.unwrap_or([0.; 3])
                     && state.angular_velocity == [0.; 3]
                 {
                     progress.changed.remove(&id);

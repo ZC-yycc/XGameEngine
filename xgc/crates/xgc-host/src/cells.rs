@@ -82,6 +82,7 @@ pub struct CellStream {
     ranges: Vec<(u64, u64, WorldCell)>,
     fingerprint: String,
     progress: Progress,
+    reference: WorldCell,
     needed: usize,
     catalog: BTreeMap<WorldCell, Arc<CellFile>>,
     limits: CellLimits,
@@ -157,6 +158,7 @@ impl CellStream {
             ranges,
             fingerprint: xgc_asset::content_digest(&fingerprint),
             progress: Progress::default(),
+            reference: world.origin(),
             needed: 0,
             catalog,
             limits,
@@ -208,13 +210,14 @@ impl CellStream {
                 .catalog
                 .get(&cell)
                 .ok_or_else(|| format!("未登记分区 {cell:?}"))?;
+            let count = self.live.get(&cell).map_or(entry.count, Vec::len);
             if i >= self.limits.slots
                 || entry.bytes > self.limits.source_bytes - bytes
-                || entry.count > self.limits.entities - entities
+                || count > self.limits.entities - entities
             {
                 return Err("新旧分区同时驻留超过预算".into());
             }
-            entities += entry.count;
+            entities += count;
             bytes += entry.bytes;
         }
         for ticket in self.running.values() {
@@ -257,7 +260,7 @@ impl CellStream {
         {
             let f = &self.catalog[key];
             bytes += f.bytes;
-            count += f.count;
+            count += self.live.get(key).map_or(f.count, Vec::len);
             slots += 1;
         }
         while self.running.len() < self.limits.workers {

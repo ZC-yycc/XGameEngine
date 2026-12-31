@@ -188,15 +188,16 @@ fn invalid_slots_and_bad_files_are_rejected_without_side_effects() {
     assert!(matches!(err, SaveError::Parse { .. }), "{err}");
     assert!(err.to_string().contains("存档解析失败"));
 
-    fs::write(
-        dir.join("absent.sav"),
-        "(format_version:3,scene:\"\",entities:[])",
-    )
-    .unwrap();
-    assert!(matches!(
-        read_save(root.path(), "absent"),
-        Err(SaveError::Parse { .. })
-    ));
+    for raw in [
+        "(format_version:3,origin:(x:0,z:0),scene:\"\",entities:[])",
+        "(format_version:3,cells:(catalog:\"\",resident:[],removed:[],changed:[]),scene:\"\",entities:[])",
+    ] {
+        fs::write(dir.join("absent.sav"),raw).unwrap();
+        assert!(matches!(
+            read_save(root.path(), "absent"),
+            Err(SaveError::Parse { .. })
+        ));
+    }
     let mut wrong = save.clone();
     wrong.format_version = 2;
     fs::write(dir.join("wrong.sav"), ron::to_string(&wrong).unwrap()).unwrap();

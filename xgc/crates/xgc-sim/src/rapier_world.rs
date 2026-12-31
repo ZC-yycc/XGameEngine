@@ -406,7 +406,7 @@ impl crate::Simulation {
         let exchange = self.world.exchange_cells(next, remove, add)?;
         let physics = std::time::Instant::now();
         if exchange.shift != [0.; 3] {
-            backend.translate_frame(exchange.shift);
+            backend.translate_bodies(exchange.shift);
         }
         backend.refresh_cell_queries(&self.world);
         self.world.set_raycast_handle(system.provider.clone());
@@ -449,19 +449,24 @@ impl RapierWorld {
         self.ensure_slopes(world);
         self.ensure_characters(world);
         self.sync_collision_groups(world);
-        self.bodies
-            .propagate_modified_body_positions_to_colliders(&mut self.colliders);
         self.bodies_to_queries();
     }
 
     fn bodies_to_queries(&mut self) {
+        // 当步的查询句柄仍在外部持有，恢复或平移刚体后不能等下一次物理步才更新碰撞体。
+        self.bodies
+            .propagate_modified_body_positions_to_colliders(&mut self.colliders);
         self.query.update(&self.colliders);
     }
 
     fn translate_frame(&mut self, shift: [f32; 3]) {
-        if self.bodies.is_empty() {
-            return;
+        if !self.bodies.is_empty() {
+            self.translate_bodies(shift);
+            self.bodies_to_queries();
         }
+    }
+
+    fn translate_bodies(&mut self, shift: [f32; 3]) {
         let delta = Vector3::from(shift);
         for (_, body) in self.bodies.iter_mut() {
             body.set_translation(body.translation() + delta, false);
@@ -474,10 +479,6 @@ impl RapierWorld {
                 }
             }
         }
-        // 当步的查询句柄仍在外部持有，不能等下次物理步才刷新碰撞体和查询树。
-        self.bodies
-            .propagate_modified_body_positions_to_colliders(&mut self.colliders);
-        self.query.update(&self.colliders);
         // 统一平移不改变接触对，静止世界仍可跳步。Rapier 保留修改队列，下一次唤醒、
         // 创建或运动时同步宽相，沿用原有速度、睡眠和接触边沿。
     }

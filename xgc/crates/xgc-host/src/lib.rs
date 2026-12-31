@@ -214,6 +214,9 @@ impl ScriptedRunner {
     /// 固定步之间切换世界原点。调用方随后提交的局部坐标必须使用新参考系。
     pub fn rebase(&mut self, next: xgc_world::WorldCell) -> [f32; 3] {
         let shift = self.simulation.rebase(next);
+        if let Some(cells) = &mut self.cells {
+            cells.align_reference(next);
+        }
         self.translate_stages(shift);
         shift
     }

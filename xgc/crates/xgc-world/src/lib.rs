@@ -53,7 +53,7 @@ pub use animation_components::Animator;
 pub use animation_events::{AnimEvent, FiredAnimEvent};
 pub use attachment::AttachmentStamp;
 pub use body_state::{BodyMotionHandle, BodyMotionProvider, BodyMotionState, BodyRestore};
-pub use cells::{CellExchange, PreparedCell, WorldInstance};
+pub use cells::{CellExchange, CellPose, PreparedCell, WorldInstance};
 pub use character_components::{
     CharacterController, HEIGHT_DEFAULT, HEIGHT_MAX, RADIUS_DEFAULT, RADIUS_MAX, RADIUS_MIN,
     SKIN_WIDTH_DEFAULT, SKIN_WIDTH_MAX, SKIN_WIDTH_MIN, SLOPE_LIMIT_DEFAULT, SLOPE_LIMIT_MAX,
