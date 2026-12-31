@@ -50,6 +50,7 @@ pub struct InstancedPipeline {
 pub(crate) const INSTANCED_WGSL: &str = concat!(
     include_str!("surface_default.wgsl"),
     include_str!("surface_select.wgsl"),
+    include_str!("surface_input.wgsl"),
     include_str!("surface_types.wgsl"),
     include_str!("sky_common.wgsl"),
     include_str!("scene_shading.wgsl"),
@@ -79,6 +80,7 @@ impl GpuContext {
             texture_layout,
             sample_count,
             INSTANCED_WGSL,
+            false,
         )
     }
 }
@@ -91,13 +93,14 @@ impl InstancedPipeline {
         texture_layout: &wgpu::BindGroupLayout,
         sample_count: u32,
         source: &str,
+        maps: bool,
     ) -> Self {
         let start = crate::prefetch::trace_enabled().then(std::time::Instant::now);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("xgc-instanced"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        let camera_layout = create_frame_layout(device, "xgc-instanced-camera");
+        let camera_layout = create_frame_layout(device, "xgc-instanced-camera", maps);
         let instance_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("xgc-instanced-models"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -273,6 +276,7 @@ pub(crate) struct InstancedRequest<'a> {
     pub(crate) view_proj: Mat4,
     pub(crate) lighting: FrameLighting,
     pub(crate) shadow_view: &'a wgpu::TextureView,
+    pub(crate) maps: Option<&'a crate::surface_maps::GpuMaps>,
     pub(crate) shadow_sampler: &'a wgpu::Sampler,
     pub(crate) point_shadow_view: &'a wgpu::TextureView,
     /// 预过滤环境立方体 / BRDF 表 / 线性采样器（天空关时也绑着，着色端按开关跳过）。
@@ -422,6 +426,7 @@ impl RenderCache {
                 &request.lighting,
                 FrameTextures {
                     shadow: request.shadow_view,
+                    maps: request.maps,
                     shadow_sampler: request.shadow_sampler,
                     point_shadow: request.point_shadow_view,
                     env_cube: request.env_cube,

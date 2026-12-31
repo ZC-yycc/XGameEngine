@@ -64,6 +64,7 @@ impl InstanceCache {
                 textures.layout(),
                 sample_count,
                 super::INSTANCED_WGSL,
+                false,
             );
             pipeline.programs.for_mesh(&device, normals);
             pipeline
@@ -105,6 +106,7 @@ impl InstanceCache {
                     textures.layout(),
                     sample_count,
                     source,
+                    self.surface.as_ref().is_some_and(|s| s.maps),
                 )
             });
             self.install(pipeline);

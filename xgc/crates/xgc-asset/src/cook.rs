@@ -22,7 +22,7 @@ mod manifest;
 mod output;
 mod publish;
 mod surfaces;
-pub type SurfaceValidator = fn(&[(String, String)]) -> Result<(), String>;
+pub type SurfaceValidator = fn(&[(String, String)], &crate::MapCatalog) -> Result<(), String>;
 pub mod publisher;
 
 pub use delta::apply_delta;

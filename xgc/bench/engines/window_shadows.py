@@ -107,6 +107,11 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
                     if surface_digest(author) != shader:
                         raise ValueError("表面源码发生变化")
                     report["compile_us"] = int((batch / f"{key}.compile").read_text())
+                    if (maps := batch / f"{key}.maps").is_file():
+                        size, ready = map(int, maps.read_text().split())
+                        if size <= 0 or ready < report["compile_us"]:
+                            raise ValueError("贴图逻辑字节数或 GPU 等待计时异常")
+                        report.update(map_bytes=size, ready_us=ready)
                 if digest(paths[name]) != hashes[name] or device not in (None, report["device"]):
                     raise ValueError(batch)
                 device = report["device"]

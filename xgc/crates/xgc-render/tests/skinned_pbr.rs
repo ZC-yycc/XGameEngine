@@ -37,60 +37,78 @@ fn project_material_keeps_the_same_surface_on_gpu_skin_and_rigid_meshes() {
     let Ok(gpu) = GpuContext::headless() else {
         return;
     };
-    let root = write_textured_skin_gltf();
-    let assets = Path::new("examples/materials");
-    let mut rigid = world_with_skinned_quad(None);
-    let mut skinned = world_with_skinned_quad(Some(vec![identity()]));
-    for world in [&mut rigid, &mut skinned] {
-        world.spawn((
-            GlobalTransform {
-                position: [0., 0., 3.],
-                ..Default::default()
-            },
-            Camera::default(),
-        ));
+    for folder in ["examples/materials", "examples/coast"] {
+        let root = write_textured_skin_gltf();
+        let assets = Path::new(folder);
+        let mut rigid = world_with_skinned_quad(None);
+        let mut skinned = world_with_skinned_quad(Some(vec![identity()]));
+        for world in [&mut rigid, &mut skinned] {
+            world.spawn((
+                GlobalTransform {
+                    position: [0., 0., 3.],
+                    ..Default::default()
+                },
+                Camera::default(),
+            ));
+        }
+        let target = gpu
+            .create_resource(&ResourceDesc::texture2d(
+                "material-skin",
+                "rgba8unorm-srgb",
+                SIZE,
+                SIZE,
+                vec![ResourceUsage::ColorAttachment],
+            ))
+            .unwrap();
+        let texture = target.as_texture().unwrap();
+        let paths = xgc_asset::AssetPaths::new(
+            &root,
+            Default::default(),
+            Some(xgc_asset::scan(&root).unwrap()),
+        );
+        let mut original = Renderer::new(MeshCache::with_assets(paths));
+        let draw = |r: &mut Renderer, w: &World| {
+            r.render(&gpu, texture, w).unwrap();
+            gpu.read_texture_rgba8(texture, SIZE, SIZE).unwrap()
+        };
+        let base = draw(&mut original, &rigid);
+        std::fs::create_dir(root.join("Shaders")).unwrap();
+        if folder == "examples/coast" {
+            for suffix in ["Base", "Normal", "MR"] {
+                for ext in ["png", "png.meta"] {
+                    let file = format!("Copper{suffix}.{ext}");
+                    std::fs::copy(assets.join(&file), root.join(&file)).unwrap();
+                }
+            }
+        }
+        for file in ["Wet.mat", "Shaders/Wet.wgsl", "Shaders/Wet.wgsl.meta"] {
+            std::fs::copy(assets.join(file), root.join(file)).unwrap();
+        }
+        let paths = xgc_asset::AssetPaths::new(
+            &root,
+            Default::default(),
+            Some(xgc_asset::scan(&root).unwrap()),
+        )
+        .with_shader_root(Some("Shaders"));
+        let mut renderer = Renderer::new(MeshCache::with_assets(paths));
+        for world in [&mut rigid, &mut skinned] {
+            world.for_each_mut::<Material>(|_, m| m.asset = "Wet.mat".into());
+        }
+        let wet = draw(&mut renderer, &rigid);
+        assert_ne!(base, wet);
+        assert_eq!(wet, draw(&mut renderer, &skinned));
+        assert_eq!(renderer.gpu_skin_mesh_count(), 1);
+        assert_eq!(renderer.surface_installations(), 1);
+        assert_eq!(
+            renderer.project_texture_bytes(),
+            if folder == "examples/coast" {
+                1048572
+            } else {
+                0
+            }
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
-    let target = gpu
-        .create_resource(&ResourceDesc::texture2d(
-            "material-skin",
-            "rgba8unorm-srgb",
-            SIZE,
-            SIZE,
-            vec![ResourceUsage::ColorAttachment],
-        ))
-        .unwrap();
-    let texture = target.as_texture().unwrap();
-    let paths = xgc_asset::AssetPaths::new(
-        &root,
-        Default::default(),
-        Some(xgc_asset::scan(&root).unwrap()),
-    );
-    let mut original = Renderer::new(MeshCache::with_assets(paths));
-    let draw = |r: &mut Renderer, w: &World| {
-        r.render(&gpu, texture, w).unwrap();
-        gpu.read_texture_rgba8(texture, SIZE, SIZE).unwrap()
-    };
-    let base = draw(&mut original, &rigid);
-    std::fs::create_dir(root.join("Shaders")).unwrap();
-    for file in ["Wet.mat", "Shaders/Wet.wgsl", "Shaders/Wet.wgsl.meta"] {
-        std::fs::copy(assets.join(file), root.join(file)).unwrap();
-    }
-    let paths = xgc_asset::AssetPaths::new(
-        &root,
-        Default::default(),
-        Some(xgc_asset::scan(&root).unwrap()),
-    )
-    .with_shader_root(Some("Shaders"));
-    let mut renderer = Renderer::new(MeshCache::with_assets(paths));
-    for world in [&mut rigid, &mut skinned] {
-        world.for_each_mut::<Material>(|_, m| m.asset = "Wet.mat".into());
-    }
-    let wet = draw(&mut renderer, &rigid);
-    assert_ne!(base, wet);
-    assert_eq!(wet, draw(&mut renderer, &skinned));
-    assert_eq!(renderer.gpu_skin_mesh_count(), 1);
-    assert_eq!(renderer.surface_installations(), 1);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

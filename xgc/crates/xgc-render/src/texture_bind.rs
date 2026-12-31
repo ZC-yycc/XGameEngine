@@ -21,6 +21,7 @@ pub struct TextureBinding {
     sampler: Arc<wgpu::Sampler>,
     white_view: Arc<wgpu::TextureView>,
     mip_pipeline: Arc<OnceLock<wgpu::RenderPipeline>>,
+    linear_mip_pipeline: Arc<OnceLock<wgpu::RenderPipeline>>,
 }
 
 impl TextureBinding {
@@ -70,6 +71,7 @@ impl TextureBinding {
             sampler: Arc::new(sampler),
             white_view: Arc::new(white_view),
             mip_pipeline: Arc::default(),
+            linear_mip_pipeline: Arc::default(),
         }
     }
 

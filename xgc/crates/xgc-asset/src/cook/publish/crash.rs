@@ -55,7 +55,7 @@ fn recover_after_process_kill() {
             &delta,
             Some(&out.join(super::MANIFEST)),
             CookRuntime::default(),
-            |_| unreachable!("无项目着色器"),
+            |_, _| unreachable!("无项目着色器"),
             |_, _, _| unreachable!("无预制体"),
         )
         .unwrap();

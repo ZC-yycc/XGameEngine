@@ -1,0 +1,11 @@
+(
+    metallic: 1.0,
+    roughness: 1.0,
+    maps: Some((
+        albedo: Some("guid://5170ef30038f487889b7f7412b94a100"),
+        normal: Some("guid://5170ef30038f487889b7f7412b94a101"),
+        metallic_roughness: Some("guid://5170ef30038f487889b7f7412b94a102"),
+        uv_scale: 2.0,
+    )),
+    shader: Some((source: "guid://5170ef30038f487889b7f7412b94a103", strength: 0.42)),
+)

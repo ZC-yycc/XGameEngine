@@ -40,6 +40,9 @@ fn render(gpu: &GpuContext, mut runner: ScriptedRunner, cache: MeshCache) -> Vec
     assert_eq!(stats.draws, 4);
     assert_eq!(stats.draw_calls, 2);
     assert_eq!(renderer.surface_installations(), 1);
+    let bytes = renderer.project_texture_bytes();
+    println!("项目材质纹理 {bytes} 字节");
+    assert!(bytes == 0 || bytes == 2097144);
     assert!(stats.directional_shadow_passes > 0);
     let pixels = gpu.read_texture_rgba8(texture, WIDTH, HEIGHT).unwrap();
     println!(
@@ -67,7 +70,7 @@ fn package(gpu: &GpuContext, path: &Path) -> Vec<u8> {
     render(gpu, runner, cache)
 }
 
-fn make_project(source: &Path) {
+fn make_project(source: &Path, kit: &str) {
     let mut world = World::new();
     let mut env = xgc_world::SceneEnvironment::default();
     let sun = &mut env.lights[0];
@@ -129,7 +132,13 @@ fn make_project(source: &Path) {
     manifest.content.shaders = Some("Shaders".into());
     save_project(project.manifest_path(), &manifest).unwrap();
     fs::create_dir(source.join("Shaders")).unwrap();
-    let root = Path::new("../xgc-render/examples/materials");
+    let root = Path::new("../xgc-render/examples").join(kit);
+    for entry in fs::read_dir(&root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() && path.extension().is_some_and(|e| e == "png" || e == "meta") {
+            fs::copy(&path, source.join(path.file_name().unwrap())).unwrap();
+        }
+    }
     for stem in ["Wet", "Rock"] {
         for file in [
             format!("{stem}.mat"),
@@ -144,12 +153,24 @@ fn make_project(source: &Path) {
 
 #[test]
 fn native_cooked_and_single_archive_use_identical_project_surfaces() {
+    let original = compare("materials", "XGC_PROJECT_SHADER_CAPTURE");
+    let mapped = compare("coast", "XGC_PROJECT_MAP_CAPTURE");
+    let changed = original
+        .chunks_exact(4)
+        .zip(mapped.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    println!("{changed} 个像素因贴图与作者表面变化");
+    assert!(changed > 65000);
+}
+
+fn compare(kit: &str, capture: &str) -> Vec<u8> {
     let path = std::env::temp_dir().join(format!("xgc-lit-materials-{}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let tmp = Temp(path);
     let source = tmp.0.join("SurfaceStudy");
     let out = tmp.0.join("cooked");
-    make_project(&source);
+    make_project(&source, kit);
     let gpu = GpuContext::headless().expect("需要 GPU");
     let project = ProjectSession::open(&source).unwrap();
     let mut world = World::new();
@@ -176,6 +197,31 @@ fn native_cooked_and_single_archive_use_identical_project_surfaces() {
     let manifest = out.join("cook.json");
     let saved = fs::read(&manifest).unwrap();
     assert!(!out.join("Shaders/Unreferenced.wgsl").exists());
+    if kit == "coast" {
+        for stem in ["Copper", "Stone"] {
+            for role in ["Base", "Normal", "MR"] {
+                let name = format!("{stem}{role}.png");
+                assert_eq!(
+                    fs::read(source.join(&name)).unwrap(),
+                    fs::read(out.join(&name)).unwrap()
+                );
+                assert!(out.join(format!("{name}.meta")).is_file());
+            }
+        }
+        let path = source.join("StoneMR.png");
+        let original = fs::read(&path).unwrap();
+        fs::write(&path, b"invalid").unwrap();
+        let failed = pack();
+        assert!(
+            !failed.status.success()
+                && String::from_utf8_lossy(&failed.stderr).contains("StoneMR.png")
+        );
+        fs::remove_file(&path).unwrap();
+        assert!(!pack().status.success());
+        assert_eq!(saved, fs::read(&manifest).unwrap());
+        assert_eq!(original, fs::read(out.join("StoneMR.png")).unwrap());
+        fs::write(path, &original).unwrap();
+    }
     let rock = "Shaders/Rock.wgsl";
     let old = fs::read(source.join(rock)).unwrap();
     fs::write(
@@ -197,7 +243,7 @@ fn native_cooked_and_single_archive_use_identical_project_surfaces() {
     fs::write(source.join(rock), &old).unwrap();
     fs::remove_file(source.join("Shaders/Unreferenced.wgsl")).unwrap();
     #[cfg(windows)]
-    if let Some(dir) = std::env::var_os("XGC_PROJECT_SHADER_CAPTURE") {
+    if let Some(dir) = std::env::var_os(capture) {
         let dir = PathBuf::from(dir);
         fs::create_dir(&dir).unwrap();
         let file = fs::File::create_new(dir.join("surfaces.png")).unwrap();
@@ -232,8 +278,17 @@ fn native_cooked_and_single_archive_use_identical_project_surfaces() {
     let archive = tmp.0.join("Study.xgpak");
     assert!(expected == package(&gpu, &archive));
     let mut bytes = fs::read(&archive).unwrap();
-    let pos = bytes.windows(old.len()).position(|b| b == old).unwrap();
+    let damaged = if kit == "coast" {
+        fs::read(tmp.0.join("unmounted/StoneBase.png")).unwrap()
+    } else {
+        old
+    };
+    let pos = bytes
+        .windows(damaged.len())
+        .position(|b| b == damaged)
+        .unwrap();
     bytes[pos] ^= 1;
     fs::write(&archive, bytes).unwrap();
     assert!(CookedSession::open(&archive, None, None).is_err());
+    expected
 }

@@ -75,7 +75,7 @@ def report(path, *repeats):
               "passed", sum(row["passed"] for row in items), "/", rounds,
               "late", sum(row["late"] for row in items),
               "worst", max(row["worst_us"] for row in items) / 1000)
-        for field in ("p50_us", "p95_us", "p99_us", "compile_us", "other_pct", "peak_mib"):
+        for field in ("p50_us", "p95_us", "p99_us", "compile_us", "ready_us", "map_bytes", "other_pct", "peak_mib"):
             if field not in items[0]:
                 continue
             values = sorted(row[field] / (1000 if field.endswith("_us") else 1) for row in items)

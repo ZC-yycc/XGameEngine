@@ -261,6 +261,26 @@ foreach ($case in 'default','mixed') {
 
 目录模式用 [Wet.mat 和 Rock.mat](../crates/xgc-render/examples/materials) 两份材质，八组实体依次选择内置、湿润和岩石表面，保留每组基色和金属度、粗糙度覆盖。默认只给最后一份程序传目录。恒等对照保持输出一致，`--surface-all` 则让两版读取同一套真实材质。记录整个目录摘要。安装计时从读取两份材质开始，包括读取源码、校验和同步创建管线，不含建立资产目录索引或首帧。实窗前检查重复预热不重编。
 
+### 项目 PBR 贴图实窗
+
+从上节三球测试导出[海岸样板](../crates/xgc-render/examples/coast)时，在进程环境设置 `XGC_PROJECT_MAP_CAPTURE` 指向新的绝对目录。需要和无贴图版本对照时，另将 `XGC_PROJECT_SHADER_CAPTURE` 指向不同的新目录。两个目录的父级必须存在，和测试临时目录同卷。关闭测试进程后恢复环境。用 `xgc export-game` 导出其中的 `SurfaceStudy`，用同次构建的 `xgc-player` 回放原始目录和导出包。参考[材质贴图契约](../docs/modules/渲染管线.md#项目-pbr-贴图)。
+
+在 `xgc/` 执行实窗测量，保留 `11783ed` 的基准程序 `tuned.exe` 和本轮 `mapped.exe`。先遵守[同机互斥](../../tools/README.md#同机验证互斥)，选择 Measure。每组使用新目录。前两组比较内置与既有 WGSL 的开销，第三组仅在新版启用三张[中性贴图](../crates/xgc-render/examples/neutral)。三组均要求跨版本的 16 张图逐字节相同。真实材质单独计时，要求同规模短测和长测图像相同。
+
+```powershell
+$kit = 'crates/xgc-render/examples'
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/maps-builtin ../tmp/tuned.exe ../tmp/mapped.exe --count 16128 --identical --rounds 20
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/maps-surface ../tmp/tuned.exe ../tmp/mapped.exe --count 16128 --identical --rounds 20 --surface "$kit/materials" --surface-all
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/maps-neutral ../tmp/tuned.exe ../tmp/mapped.exe --count 16128 --identical --rounds 20 --surface "$kit/neutral"
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/maps-coast ../tmp/mapped.exe --count 16128 --identical --rounds 20 --surface "$kit/coast"
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/maps-long ../tmp/mapped.exe --count 16128 --identical --long --surface "$kit/coast"
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/maps-stress ../tmp/mapped.exe --count 20736 --identical --rounds 5 --surface "$kit/coast"
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/maps-stress-long ../tmp/mapped.exe --count 20736 --identical --long --surface "$kit/coast"
+python -B -X utf8 bench/engines/surface_report.py (Get-ChildItem bench/evidence/maps-*.jsonl).FullName
+```
+
+`map_bytes` 为每层各级像素数乘以 RGBA8 的四个字节。共用层只算一次。`compile_us` 到同步预热返回为止，包括文件、解码和发出 GPU 工作。`ready_us` 从同一起点到显式提交并等待设备完成。两者不能相加，均不计入稳态采样，也不能当作 GPU 着色时间。PNG 依原始字节求摘要，文本与 WGSL 各自按 Git 检出行尾复核。
+
 ### 分段实窗与旋转阴影
 
 在 `xgc/` 用上节 Release 命令分别保存 `surface.exe`、`band.exe`、`streams.exe`、`resident.exe`。这些是不同提交的程序名，不能复制同一程序充当多组。采集遵守[同机互斥](../../tools/README.md#同机验证互斥)，实窗性能选 Measure，GPU 图像选 Window，隔离本树临时目录。下面的输出目录必须尚不存在。

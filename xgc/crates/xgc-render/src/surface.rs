@@ -9,9 +9,11 @@ use wgpu::naga::{
 const TYPES: &str = include_str!("surface_types.wgsl");
 const DEFAULT: &str = include_str!("surface_default.wgsl");
 const SELECT: &str = include_str!("surface_select.wgsl");
+const INPUT: &str = include_str!("surface_input.wgsl");
 
 pub(crate) struct SurfaceProgram {
     pub(crate) source: String,
+    pub(crate) maps: bool,
     pub(crate) instanced: String,
     pub(crate) skinned: String,
 }
@@ -82,13 +84,13 @@ impl SurfaceProgram {
 
     pub(crate) fn compile(label: &str, source: &str) -> Result<Self, String> {
         Self::check_function(label, source)?;
-        Self::compose(label, source, SELECT)
+        Self::compose(label, source, SELECT, false)
     }
 
-    pub(crate) fn project(sources: &[(String, String)]) -> Result<Self, String> {
+    pub(crate) fn project(sources: &[(String, String)], maps: bool) -> Result<Self, String> {
         use std::fmt::Write;
         let mut functions = String::new();
-        let mut selector = String::from("fn xgc_select_surface(s: XgcSurface, slot: f32) -> XgcMaterial {\nswitch u32(slot) {\n");
+        let mut selector = String::from("fn xgc_select_surface(s: XgcSurface, slot: f32) -> XgcMaterial {\nswitch (u32(slot) & 65535u) {\n");
         let mut files = Vec::new();
         for (index, (label, text)) in sources.iter().enumerate() {
             Self::check_function(label, text)?;
@@ -113,21 +115,28 @@ impl SurfaceProgram {
             files.push(label.as_str());
         }
         selector.push_str("default: { return s.material; }\n}\n}\n");
-        Self::compose(&files.join(" + "), &functions, &selector)
+        Self::compose(&files.join(" + "), &functions, &selector, maps)
     }
 
-    fn compose(label: &str, source: &str, selector: &str) -> Result<Self, String> {
+    fn compose(label: &str, source: &str, selector: &str, maps: bool) -> Result<Self, String> {
+        let input = if maps {
+            crate::surface_maps::declarations() + include_str!("surface_maps.wgsl")
+        } else {
+            INPUT.to_owned()
+        };
         let compose = |builtin: &str| -> Result<String, String> {
             let body = builtin
                 .strip_prefix(DEFAULT)
                 .and_then(|rest| rest.strip_prefix(SELECT))
+                .and_then(|rest| rest.strip_prefix(INPUT))
                 .expect("主场景着色器以默认表面函数开头");
-            let combined = format!("{source}\n{selector}{body}");
+            let combined = format!("{source}\n{selector}\n{input}\n{body}");
             parse(label, &combined)?;
             Ok(combined)
         };
         Ok(Self {
             source: source.into(),
+            maps,
             instanced: compose(crate::instanced::INSTANCED_WGSL)?,
             skinned: compose(crate::skinned::SKINNED_WGSL)?,
         })
@@ -135,8 +144,12 @@ impl SurfaceProgram {
 }
 
 /// 打包前以实际渲染入口检查本次即将发布的 WGSL 原文，不创建设备。
-pub fn validate_project_surfaces(sources: &[(String, String)]) -> Result<(), String> {
-    SurfaceProgram::project(sources).map(|_| ())
+pub fn validate_project_surfaces(
+    sources: &[(String, String)],
+    maps: &xgc_asset::MapCatalog,
+) -> Result<(), String> {
+    crate::surface_maps::validate(maps)?;
+    SurfaceProgram::project(sources, !maps.rows().is_empty()).map(|_| ())
 }
 
 #[cfg(test)]

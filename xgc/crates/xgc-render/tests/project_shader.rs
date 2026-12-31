@@ -85,6 +85,15 @@ fn paths(root: &Path) -> AssetPaths {
 }
 
 fn draw(gpu: &GpuContext, renderer: &mut Renderer, world: &World) -> Vec<u8> {
+    draw_mode(gpu, renderer, world, SceneShading::BaseColor)
+}
+
+fn draw_mode(
+    gpu: &GpuContext,
+    renderer: &mut Renderer,
+    world: &World,
+    shading: SceneShading,
+) -> Vec<u8> {
     let target = gpu
         .create_resource(&ResourceDesc::texture2d(
             "project-shader",
@@ -99,10 +108,161 @@ fn draw(gpu: &GpuContext, renderer: &mut Renderer, world: &World) -> Vec<u8> {
         texture,
         (orthographic_rh(-2., 2., -0.5, 0.5, 0.1, 5.), [0.; 3]),
     );
-    view.shading = SceneShading::BaseColor;
+    view.shading = shading;
     let stats = renderer.render_view(gpu, world, view).unwrap();
     assert_eq!((stats.draws, stats.draw_calls), (4, 1));
     gpu.read_texture_rgba8(texture, 256, 64).unwrap()
+}
+
+fn png_file(root: &Path, n: u32, rgba: [u8; 4], side: u32) {
+    let image = root.join(format!("{n}.png"));
+    fs::write(
+        root.join(format!("{n}.png.meta")),
+        format!("(guid:\"{n:032x}\")"),
+    )
+    .unwrap();
+    let mut encoder = png::Encoder::new(fs::File::create(image).unwrap(), side, side);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&rgba.repeat((side * side) as usize))
+        .unwrap();
+}
+
+#[test]
+fn linear_maps_and_normal_reach_lighting_in_one_draw() {
+    let (root, world) = fixture();
+    let gpu = GpuContext::headless().expect("需要硬件渲染设备");
+    png_file(&root.0, 3, [128, 188, 255, 255], 8);
+    png_file(&root.0, 4, [255, 128, 128, 255], 4);
+    png_file(&root.0, 5, [17, 96, 196, 255], 4);
+    let text=format!("(metallic:1.0,roughness:1.0,maps:Some((albedo:Some(\"guid://{:032x}\"),normal:Some(\"guid://{:032x}\"),metallic_roughness:Some(\"guid://{:032x}\"))))",3,4,5);
+    fs::write(root.0.join("1.mat"), &text).unwrap();
+    let mut renderer = Renderer::new(MeshCache::with_assets(paths(&root.0)));
+    let render = |r: &mut Renderer, shading| centers(&draw_mode(&gpu, r, &world, shading))[1];
+    let color = render(&mut renderer, SceneShading::BaseColor);
+    println!("基色 {color:?}");
+    assert!(color[0].abs_diff(55) <= 1 && color[1].abs_diff(128) <= 1 && color[2] == 255);
+    let metal = render(&mut renderer, SceneShading::Metallic);
+    let rough = render(&mut renderer, SceneShading::Roughness);
+    let normal = render(&mut renderer, SceneShading::Normals);
+    println!("金属 {metal:?} 粗糙 {rough:?} 法线 {normal:?}");
+    assert_eq!(metal, [196; 3]);
+    assert_eq!(rough, [96; 3]);
+    assert!(normal[0] >= 254 && normal[1].abs_diff(128) <= 2 && normal[2].abs_diff(128) <= 2);
+    let installs = renderer.surface_installations();
+    // 相同文件身份下更换贴图，不能重编程序或覆盖最后可用数据。
+    fs::write(root.0.join("3.png"), b"broken").unwrap();
+    assert!(renderer
+        .reload_project_materials(&gpu)
+        .unwrap_err()
+        .contains("3.png"));
+    assert_eq!(render(&mut renderer, SceneShading::BaseColor), color);
+    png_file(&root.0, 3, [0, 255, 0, 255], 8);
+    assert!(renderer.reload_project_materials(&gpu).unwrap());
+    assert_eq!(render(&mut renderer, SceneShading::BaseColor), [0, 255, 0]);
+    assert_eq!(renderer.surface_installations(), installs);
+    fs::write(root.0.join("1.mat"), "()").unwrap();
+    assert!(renderer.reload_project_materials(&gpu).unwrap());
+    assert_eq!(render(&mut renderer, SceneShading::BaseColor), [255; 3]);
+}
+
+#[test]
+fn texture_arrays_keep_layers_and_average_minified_linear_light() {
+    let (root, mut world) = fixture();
+    let gpu = GpuContext::headless().expect("需要硬件渲染设备");
+    let side = 64;
+    // 同一个黑白棋盘在近处可见方格，缩小时线性均值必须接近 0.5。
+    png_file(&root.0, 3, [0; 4], side);
+    png_file(&root.0, 4, [255, 0, 0, 255], side);
+    png_file(&root.0, 5, [0, 255, 0, 255], side);
+    let mut data = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let c = if (x + y) % 2 == 0 { 255 } else { 0 };
+            data.extend([c, c, c, 255]);
+        }
+    }
+    {
+        let mut encoder =
+            png::Encoder::new(fs::File::create(root.0.join("3.png")).unwrap(), side, side);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&data)
+            .unwrap();
+    }
+    for (index, (id, scale)) in [(3, 0.125), (4, 1.), (5, 1.), (3, 16.)]
+        .into_iter()
+        .enumerate()
+    {
+        fs::write(
+            root.0.join(format!("{index}.mat")),
+            format!("(maps:Some((albedo:Some(\"guid://{id:032x}\"),uv_scale:{scale:?})))"),
+        )
+        .unwrap();
+    }
+    let mut renderer = Renderer::new(MeshCache::with_assets(paths(&root.0)));
+    let mut near = (255, 0);
+    let mut far = (255, 0);
+    for _ in 0..16 {
+        let pixels = draw(&gpu, &mut renderer, &world);
+        let colors = centers(&pixels);
+        assert_eq!(colors[1], [255, 0, 0]);
+        assert_eq!(colors[2], [0, 255, 0]);
+        for y in 16..48 {
+            for x in 16..48 {
+                let offset = (y * 256 + x) * 4;
+                let a = pixels[offset];
+                let b = pixels[offset + 192 * 4];
+                near = (near.0.min(a), near.1.max(a));
+                far = (far.0.min(b), far.1.max(b));
+            }
+        }
+        world.for_each_mut::<GlobalTransform>(|_, pose| pose.position[0] += 0.003);
+    }
+    println!(
+        "16 帧棋盘近景范围 {near:?} 远景范围 {far:?} 纹理字节 {}",
+        renderer.project_texture_bytes()
+    );
+    assert!(near.0 <= 20 && near.1 >= 235);
+    assert!(far.0 >= 126 && far.1 <= 130);
+    assert_eq!(renderer.project_texture_bytes(), 65540);
+    // 同一纹理用于两套 UV 密度时仍只占一层。新增错误的层不能破坏先前映射。
+    png_file(&root.0, 4, [0, 255, 0, 255], 8);
+    assert!(renderer
+        .reload_project_materials(&gpu)
+        .unwrap_err()
+        .contains("尺寸"));
+    assert_eq!(centers(&draw(&gpu, &mut renderer, &world))[1], [255, 0, 0]);
+    png_file(&root.0, 4, [0, 255, 0, 255], side);
+    assert!(renderer.reload_project_materials(&gpu).unwrap());
+    assert_eq!(centers(&draw(&gpu, &mut renderer, &world))[1], [0, 255, 0]);
+    assert_eq!(renderer.surface_installations(), 1);
+}
+
+#[test]
+fn map_bindings_are_checked_before_gpu_use() {
+    for fields in [
+        "",
+        "albedo:Some(\"../escape.png\")",
+        "normal:Some(\"guid://00\")",
+        "bad:None",
+    ] {
+        let text = format!("(maps:Some(({fields})))");
+        assert!(xgc_asset::MaterialAsset::from_ron(&text).is_err());
+    }
+    for scale in [f32::NAN, 0., -1., f32::INFINITY, 4097.] {
+        let text = format!(
+            "(maps:Some((albedo:Some(\"guid://{:032x}\"),uv_scale:{scale:?})))",
+            1
+        );
+        assert!(xgc_asset::MaterialAsset::from_ron(&text).is_err());
+    }
 }
 
 fn centers(image: &[u8]) -> [[u8; 3]; 4] {

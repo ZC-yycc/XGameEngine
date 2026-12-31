@@ -26,6 +26,7 @@ const MODEL_UNIFORM_BYTES: u64 = 96;
 pub(crate) const SKINNED_WGSL: &str = concat!(
     include_str!("surface_default.wgsl"),
     include_str!("surface_select.wgsl"),
+    include_str!("surface_input.wgsl"),
     include_str!("surface_types.wgsl"),
     include_str!("sky_common.wgsl"),
     include_str!("scene_shading.wgsl"),
@@ -288,6 +289,7 @@ impl GpuContext {
         texture_layout: &wgpu::BindGroupLayout,
         sample_count: u32,
         source: &str,
+        maps: bool,
     ) -> SkinnedPipeline {
         let shader = self
             .device()
@@ -306,7 +308,7 @@ impl GpuContext {
             },
             count: None,
         };
-        let frame_layout = create_frame_layout(self.device(), "xgc-skin-frame");
+        let frame_layout = create_frame_layout(self.device(), "xgc-skin-frame", maps);
         let joints_layout =
             self.device()
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

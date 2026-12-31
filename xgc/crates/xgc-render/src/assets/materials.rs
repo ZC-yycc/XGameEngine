@@ -11,6 +11,7 @@ pub(crate) struct Materials {
     assets: HashMap<String, (MaterialAsset, [f32; 2])>,
     slots: HashMap<String, usize>,
     pub(crate) sources: Vec<(String, String)>,
+    pub(crate) maps: xgc_asset::MapCatalog,
     order: Vec<String>,
 }
 
@@ -31,19 +32,32 @@ impl Materials {
         let bytes = paths.read_file(&path).map_err(problem)?;
         let text = std::str::from_utf8(&bytes).map_err(|e| problem(e.to_string()))?;
         let asset = MaterialAsset::from_ron(text).map_err(problem)?.sanitized();
-        let mut surface = [0.; 2];
+        let mut slot = 0;
+        let mut strength = 0.;
+        let mut pending = None;
         if let Some(binding) = &asset.shader {
-            let slot = if let Some(&id) = self.slots.get(&binding.source) {
+            strength = binding.strength;
+            slot = if let Some(&id) = self.slots.get(&binding.source) {
                 id
             } else {
+                if self.sources.len() >= 65535 {
+                    return Err(problem("材质程序超出 16 位编号".into()));
+                }
                 let source = paths.read_surface(&binding.source).map_err(problem)?;
-                self.sources.push(source);
-                let id = self.sources.len();
-                self.slots.insert(binding.source.clone(), id);
-                id
+                pending = Some((binding.source.clone(), source));
+                self.sources.len() + 1
             };
-            surface = [slot as f32, binding.strength];
         }
+        let maps = match &asset.maps {
+            Some(maps) => self.maps.register(paths, maps).map_err(problem)?,
+            None => 0,
+        };
+        if let Some((reference, source)) = pending {
+            self.sources.push(source);
+            self.slots.insert(reference, slot);
+        }
+        // 浮点精确表示 24 位无符号整数。低 16 位程序编号，高 8 位贴图表行号。
+        let surface = [(slot | (maps << 16)) as f32, strength];
         self.order.push(reference.to_owned());
         self.assets.insert(reference.to_owned(), (asset, surface));
         Ok(())
@@ -51,11 +65,14 @@ impl Materials {
 
     // 首次按需发现的代码若未通过校验，下次绘制必须重新读盘。
     // 已安装的编号保持不变，避免旧实例引用其他程序。
-    pub(crate) fn discard_uninstalled(&mut self, count: usize) {
+    pub(crate) fn discard_uninstalled(&mut self, count: usize, map_count: usize) {
+        self.maps.truncate(map_count);
         self.sources.truncate(count);
         self.slots.retain(|_, slot| *slot <= count);
-        self.assets
-            .retain(|_, (_, values)| values[0] <= count as f32);
+        self.assets.retain(|_, (_, values)| {
+            let tag = values[0] as usize;
+            tag & 0xffff <= count && tag >> 16 <= map_count
+        });
         self.order.retain(|path| self.assets.contains_key(path));
     }
 

@@ -376,15 +376,49 @@ class GridTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             surface_report.report(base, EVIDENCE / "project-tuned-inert.jsonl")
 
-    def material_digests(self, identity):
+    def test_surface_texture_arrays(self):
+        def header(file):
+            return json.loads((EVIDENCE / file).read_text().splitlines()[0])
+
+        binaries = header("maps-builtin.jsonl")["binaries"]
+        self.assertEqual(binaries["tuned"], header("project-tuned-long.jsonl")["binaries"]["tuned"])
+        self.assertNotEqual(binaries["mapped"], binaries["tuned"])
+        outputs = {}
+        for case, shader in [("builtin", None), ("surface", "materials"), ("neutral", "neutral"),
+                             ("coast", "coast"), ("long", "coast")]:
+            programs = ["mapped"] if shader == "coast" else ["tuned", "mapped"]
+            result = self.check_shadow_windows(
+                f"maps-{case}", programs, {k: binaries[k] for k in programs},
+                16128, 1 if case == "long" else 20, shader,
+                frames=6000 if case == "long" else 100, surface_all=case == "surface")
+            self.assertEqual(result[0], result[1])
+            outputs[case] = result
+        self.assertEqual(outputs["coast"], outputs["long"])
+        self.assertEqual(outputs["builtin"], outputs["neutral"])
+        stress = {"mapped": binaries["mapped"]}
+        short = self.check_shadow_windows("maps-stress", ["mapped"], stress, 20736, 5, "coast")
+        long = self.check_shadow_windows("maps-stress-long", ["mapped"], stress, 20736, 1,
+                                         "coast", frames=6000)
+        self.assertEqual(short, long)
+        for name, previous in [("builtin", "default"), ("surface", "mixed")]:
+            before = EVIDENCE / f"project-tuned-{previous}.jsonl"
+            self.assertEqual(outputs[name][0], json.loads(before.read_text().splitlines()[1])["rgba_sha256"])
+            for key, value in outputs[name][0].items():
+                self.assertNotEqual(value, outputs["coast"][0][key])
+
+    def material_digests(self, source_name):
         # Git 检出和复制恒等函数时的行尾可能不同。分别按两种行尾复原清单。
         render = EVIDENCE.parents[1] / "crates" / "xgc-render"
-        materials = render / "examples/materials"
+        identity = source_name == "identity"
+        materials = render / "examples" / ("materials" if identity else source_name)
         for text_eol in ("\n", "\r\n"):
             for shader_eol in ("\n", "\r\n"):
                 files = {}
                 for path in materials.rglob("*"):
                     if not path.is_file():
+                        continue
+                    if path.suffix == ".png":
+                        files[path.relative_to(materials).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
                         continue
                     shader = path.suffix == ".wgsl"
                     source = render / "src/surface_default.wgsl" if identity and shader else path
@@ -406,8 +440,8 @@ class GridTests(unittest.TestCase):
             self.assertEqual(header["identical"], not quality_change)
             self.assertEqual(header["rounds"], rounds)
             self.assertEqual(header.get("surface_all", False), surface_all)
-            if shader in ("identity", "materials"):
-                self.assertIn(header["surface_sha256"], set(self.material_digests(shader == "identity")))
+            if shader in ("identity", "materials", "neutral", "coast"):
+                self.assertIn(header["surface_sha256"], set(self.material_digests(shader)))
             elif shader:
                 source = EVIDENCE.parents[1] / "crates" / "xgc-render" / shader
                 # 工作树行尾由 Git 配置决定，证据保留当时实际加载的文件摘要。
@@ -452,6 +486,14 @@ class GridTests(unittest.TestCase):
                     self.assertGreater(r["compile_us"], 0)
                 else:
                     self.assertNotIn("compile_us", r)
+                if shader in ("neutral", "coast") and side == "mapped":
+                    size, layers = (4, 3) if shader == "neutral" else (256, 6)
+                    texels = sum((size >> i) ** 2 for i in range(size.bit_length()))
+                    self.assertEqual(r["map_bytes"], texels * layers * 4)
+                    self.assertGreaterEqual(r["ready_us"], r["compile_us"])
+                else:
+                    self.assertNotIn("map_bytes", r)
+                    self.assertNotIn("ready_us", r)
                 self.assertIn("threads=8", r["device"].split())
                 devices.add(r["device"])
                 dt = r["frame_us"]

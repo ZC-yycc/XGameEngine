@@ -7,6 +7,13 @@ use crate::{
 };
 
 impl Renderer {
+    /// 当前项目材质数组所有层和 mip 的逻辑字节数。不含驱动对齐、模型纹理和表缓冲。
+    pub fn project_texture_bytes(&self) -> u64 {
+        self.surface_maps
+            .as_ref()
+            .map_or(0, |maps| maps.texture_bytes)
+    }
+
     /// 成功安装整组作者管线的次数，不含内置管线或采样数改变引起的重建。
     pub fn surface_installations(&self) -> u64 {
         self.surface_installations
@@ -27,6 +34,7 @@ impl Renderer {
         let program = SurfaceProgram::compile(label, source)?;
         self.install_surface(context, label, program)?;
         self.host_surface = true;
+        self.surface_maps = None;
         self.project_surfaces = 0;
         Ok(true)
     }
@@ -50,6 +58,7 @@ impl Renderer {
             textures.layout(),
             samples,
             &program.instanced,
+            program.maps,
         );
         for normals in [false, true] {
             instances.programs.for_mesh(device, normals);
@@ -60,6 +69,7 @@ impl Renderer {
             textures.layout(),
             samples,
             &program.skinned,
+            program.maps,
         );
         if let Some(error) = pollster::block_on(device.pop_error_scope()) {
             return Err(format!("{label} 管线验证失败：{error}"));
@@ -82,6 +92,7 @@ impl Renderer {
     }
 
     fn remove_surfaces(&mut self) {
+        self.surface_maps = None;
         self.cache.instanced = InstanceCache::default();
         self.skinned = None;
         self.project_surfaces = 0;
@@ -89,22 +100,64 @@ impl Renderer {
     }
 
     pub(super) fn ensure_project_surfaces(&mut self, context: &GpuContext) -> Result<(), String> {
-        let sources = &self.meshes.materials.sources;
-        if self.host_surface || self.project_surfaces == sources.len() {
+        let count = self.surface_maps.as_ref().map_or(0, |maps| maps.count);
+        let sources_changed = self.project_surfaces != self.meshes.materials.sources.len();
+        let maps_changed = count != self.meshes.materials.maps.rows().len();
+        if self.host_surface || (!sources_changed && !maps_changed) {
             return Ok(());
         }
-        let len = sources.len();
-        let result = SurfaceProgram::project(sources)
-            .and_then(|program| self.install_surface(context, "项目材质", program));
-        if let Err(error) = result {
-            self.meshes
-                .materials
-                .discard_uninstalled(self.project_surfaces);
+        let mut next = std::mem::take(&mut self.meshes.materials);
+        let result = self.update_project(context, &next, sources_changed, maps_changed);
+        if result.is_err() {
+            next.discard_uninstalled(self.project_surfaces, count);
             self.static_draw_cache = None;
             self.prefetch_scan.invalidate();
-            return Err(error);
         }
-        self.project_surfaces = len;
+        self.meshes.materials = next;
+        result
+    }
+
+    fn update_project(
+        &mut self,
+        context: &GpuContext,
+        next: &crate::assets::Materials,
+        sources_changed: bool,
+        maps_changed: bool,
+    ) -> Result<(), String> {
+        if self.host_surface {
+            return crate::validate_project_surfaces(&next.sources, &next.maps);
+        }
+        let mapped = !next.maps.rows().is_empty();
+        let recompile = sources_changed || mapped != self.surface_maps.is_some();
+        if recompile && next.sources.is_empty() && !mapped {
+            self.remove_surfaces();
+            return Ok(());
+        }
+        let program = if recompile {
+            Some(SurfaceProgram::project(&next.sources, mapped)?)
+        } else {
+            None
+        };
+        // 新贴图与管线全部就绪才提交。数据变化不会使 WGSL 重新编译。
+        let staged = if mapped && (maps_changed || self.surface_maps.is_none()) {
+            let textures = self
+                .textures
+                .get_or_insert_with(|| TextureBinding::new(context));
+            Some(crate::surface_maps::GpuMaps::upload(
+                context, textures, &next.maps,
+            )?)
+        } else {
+            None
+        };
+        if let Some(program) = program {
+            self.install_surface(context, "项目材质", program)?;
+            self.project_surfaces = next.sources.len();
+        }
+        if !mapped {
+            self.surface_maps = None;
+        } else if let Some(maps) = staged {
+            self.surface_maps = Some(maps);
+        }
         Ok(())
     }
 
@@ -134,19 +187,10 @@ impl Renderer {
             return Ok(false);
         }
         let revision = self.surface_revision;
-        if next.sources != self.meshes.materials.sources {
-            if next.sources.is_empty() {
-                if !self.host_surface {
-                    self.remove_surfaces();
-                }
-            } else {
-                let program = SurfaceProgram::project(&next.sources)?;
-                if !self.host_surface {
-                    self.install_surface(context, "项目材质", program)?;
-                    self.project_surfaces = next.sources.len();
-                }
-            }
-        }
+        let sources_changed = next.sources != self.meshes.materials.sources
+            || self.project_surfaces != next.sources.len();
+        let maps_changed = next.maps != self.meshes.materials.maps;
+        self.update_project(context, &next, sources_changed, maps_changed)?;
         self.meshes.materials = next;
         self.static_draw_cache = None;
         self.prefetch_scan.invalidate();

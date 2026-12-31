@@ -8,7 +8,11 @@
 mod cook;
 pub mod localization;
 mod material;
+mod material_maps;
 pub use material::{MaterialAsset, SurfaceBinding};
+pub use material_maps::{
+    MapCatalog, MapImage, MapSlot, MaterialMaps, MAP_SLOTS, MAP_TABLE_BINDING, MAP_TABLE_SIZE,
+};
 mod read_path;
 
 pub use cook::{

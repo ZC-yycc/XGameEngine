@@ -29,6 +29,7 @@ pub struct MaterialAsset {
     #[serde(default = "default_roughness")]
     pub roughness: f32,
     pub shader: Option<SurfaceBinding>,
+    pub maps: Option<crate::MaterialMaps>,
 }
 
 fn white() -> [f32; 4] {
@@ -46,6 +47,7 @@ impl Default for MaterialAsset {
             metallic: 0.0,
             roughness: default_roughness(),
             shader: None,
+            maps: None,
         }
     }
 }
@@ -54,6 +56,9 @@ impl MaterialAsset {
     /// 解析 `.mat` 文本（RON）。坏文本返回错误，由调用方决定降级策略。
     pub fn from_ron(text: &str) -> Result<Self, String> {
         let asset: Self = ron::from_str(text).map_err(|error| format!("{error}"))?;
+        if let Some(maps) = &asset.maps {
+            maps.validate()?;
+        }
         if let Some(shader) = &asset.shader {
             if xgc_base::path::parse_guid_reference(&shader.source).is_none() {
                 return Err(format!(

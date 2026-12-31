@@ -1,4 +1,4 @@
-// 源和目标都是 sRGB 视图。硬件解码后在线性空间平均，再由颜色附件编码。
+// 按线性值求均值。基色由硬件解码再编码，法线和金属粗糙度直接处理数据。
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
 

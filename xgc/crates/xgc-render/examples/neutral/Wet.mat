@@ -1,0 +1,6 @@
+(maps: Some((
+        albedo: Some("guid://5170ef30038f487889b7f7412b94a200"),
+        normal: Some("guid://5170ef30038f487889b7f7412b94a201"),
+        metallic_roughness: Some("guid://5170ef30038f487889b7f7412b94a202"),
+        uv_scale: 1.0,
+    )))

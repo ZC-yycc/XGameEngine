@@ -17,7 +17,7 @@ fn asset_delta(f: &Fixture, dest: &Path) -> Result<CookManifest, String> {
         dest,
         Some(&f.output().join("cook.json")),
         CookRuntime::default(),
-        |_| unreachable!("无项目着色器"),
+        |_, _| unreachable!("无项目着色器"),
         |_, _, _| unreachable!("无预制体"),
     )
 }

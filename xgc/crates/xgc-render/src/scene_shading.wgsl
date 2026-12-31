@@ -363,8 +363,10 @@ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
     }
     // 反照率 = 基色因子 × 实体颜色 × 贴图（没贴图时采样 1×1 白纹理）。
     let base = input.color.rgb * textureSample(albedo_texture, albedo_sampler, input.uv).rgb;
-    let surface = xgc_select_surface(XgcSurface(input.world, normal, input.uv, to_camera,
+    let mapped = xgc_sample_maps(XgcSurface(input.world, normal, input.uv, to_camera,
         XgcMaterial(base, input.material.x, input.material.y), input.material.w), input.material.z);
+    normal = mapped.normal;
+    let surface = xgc_select_surface(mapped, input.material.z);
     let albedo = surface.albedo;
     let metallic = clamp(surface.metallic, 0.0, 1.0);
     let roughness = clamp(surface.roughness, MIN_ROUGHNESS, 1.0);

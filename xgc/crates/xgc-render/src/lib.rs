@@ -52,6 +52,7 @@ mod sky;
 mod sky_draw;
 mod ssao;
 mod surface;
+mod surface_maps;
 pub use surface::validate_project_surfaces;
 mod taa;
 mod text;

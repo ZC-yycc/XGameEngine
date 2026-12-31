@@ -152,11 +152,15 @@ fn main() {
             let begin = Instant::now();
             let refs = ["Wet.mat", "Rock.mat"];
             assert!(renderer.preload_project_materials(&gpu, &refs).unwrap());
-            fs::write(
-                path.with_extension("compile"),
-                begin.elapsed().as_micros().to_string(),
-            )
-            .unwrap();
+            let elapsed = begin.elapsed().as_micros();
+            let bytes = renderer.project_texture_bytes();
+            if bytes != 0 {
+                gpu.queue().submit([]);
+                let _ = gpu.device().poll(wgpu::Maintain::Wait);
+                let ready = begin.elapsed().as_micros();
+                fs::write(path.with_extension("maps"), format!("{bytes} {ready}")).unwrap();
+            }
+            fs::write(path.with_extension("compile"), elapsed.to_string()).unwrap();
             assert!(!renderer.preload_project_materials(&gpu, &refs).unwrap());
             assert_eq!(renderer.surface_installations(), 1);
         }

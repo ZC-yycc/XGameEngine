@@ -88,6 +88,7 @@ pub struct ViewTargets {
 
 pub struct Renderer {
     project_surfaces: usize,
+    surface_maps: Option<crate::surface_maps::GpuMaps>,
     surface_installations: u64,
     host_surface: bool,
     markers: CpuMarkers,
@@ -188,6 +189,7 @@ impl Renderer {
         Self {
             surface_revision: 0,
             project_surfaces: 0,
+            surface_maps: None,
             surface_installations: 0,
             host_surface: false,
             markers: CpuMarkers::default(),
@@ -537,6 +539,7 @@ impl Renderer {
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
         self.markers.upload_bytes = 0;
         let mut request = InstancedRequest {
+            maps: self.surface_maps.as_ref(),
             positions_only: self
                 .static_draw_cache
                 .as_ref()
@@ -586,6 +589,7 @@ impl Renderer {
                         textures.layout(),
                         sample_count,
                         self.cache.instanced.skinned_source(),
+                        self.surface_maps.is_some(),
                     ),
                 ));
             }
@@ -653,6 +657,7 @@ impl Renderer {
                     view_proj,
                     &lighting,
                     FrameTextures {
+                        maps: self.surface_maps.as_ref(),
                         shadow: shadow_view,
                         shadow_sampler,
                         point_shadow: point_shadow_view,
