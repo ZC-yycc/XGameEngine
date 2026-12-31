@@ -56,7 +56,7 @@ impl SceneView {
     }
 
     pub(crate) fn render(&mut self, runner: &ScriptedRunner) -> Result<(), String> {
-        render_to(&mut self.renderer, &self.context, &self.texture, runner)
+        render_to(&mut self.renderer, &self.context, &self.texture, runner).map(|_| ())
     }
 }
 
@@ -66,11 +66,10 @@ pub(crate) fn render_to(
     context: &GpuContext,
     target: &wgpu::Texture,
     runner: &ScriptedRunner,
-) -> Result<(), String> {
+) -> Result<xgc_render::RenderStats, String> {
     renderer.set_particles(runner.particle_quads().to_vec());
     renderer
         .render_game(context, target, runner.world(), runner.game_text())
-        .map(|_| ())
         .map_err(|err| format!("渲染失败：{err}"))
 }
 
@@ -95,6 +94,9 @@ pub(crate) fn write_png(
 
 #[cfg(test)]
 mod hud_bench;
+
+#[cfg(test)]
+mod town;
 
 #[cfg(test)]
 mod tests {

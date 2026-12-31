@@ -20,6 +20,8 @@ use xgc_world::{
 
 #[path = "project_cells/route.rs"]
 mod route;
+#[path = "project_cells/town.rs"]
+mod town;
 
 struct Temp(PathBuf);
 impl Drop for Temp {
@@ -176,6 +178,7 @@ fn make_project(root: &Path) {
         }
     }
     let catalog = CellCatalog {
+        materials: vec!["Rock.mat".into(), "Wet.mat".into()],
         radius: 1,
         limits: CellLimits {
             workers: 2,
@@ -342,6 +345,18 @@ fn project_and_relocated_packages_follow_the_same_anchor() {
     fs::write(&item, original).unwrap();
     let index = source.join(INDEX);
     let old = fs::read(&index).unwrap();
+    for names in [
+        vec!["Wet.mat"],
+        vec!["Rock.mat", "Wet.mat", "extra.mat"],
+        vec!["Wet.mat", "Rock.mat"],
+        vec!["Rock.mat", "Rock.mat", "Wet.mat"],
+        vec![""],
+    ] {
+        let mut catalog: CellCatalog = serde_json::from_slice(&old).unwrap();
+        catalog.materials = names.into_iter().map(str::to_owned).collect();
+        fs::write(&index, serde_json::to_vec(&catalog).unwrap()).unwrap();
+        build(false);
+    }
     for field in ["first", "path", "cell"] {
         let mut catalog: serde_json::Value = serde_json::from_slice(&old).unwrap();
         catalog["files"][2][field] = catalog["files"][1][field].clone();

@@ -95,6 +95,7 @@ fn scene_transition_checks_the_new_neighborhood_before_retiring_the_old_one() {
     let c = WorldCell { x: 2, z: 0 };
     let declare = |path: &str, files| {
         let catalog = CellCatalog {
+            materials: vec![],
             limits: LIMIT,
             radius: 0,
             files,

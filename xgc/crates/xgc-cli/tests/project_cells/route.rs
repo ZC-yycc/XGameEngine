@@ -4,7 +4,7 @@ use serde_json::json;
 use std::time::Instant;
 use xgc_reflect::{Component, Value};
 #[path = "../../../xgc-host/examples/cell_route/fixture.rs"]
-mod fixture;
+pub(super) mod fixture;
 
 fn setup(root: &Path) {
     let source = root.join("Trail");
@@ -31,6 +31,7 @@ fn setup(root: &Path) {
         serde_json::from_slice(&fs::read(cells.join("fixture.json")).unwrap()).unwrap();
     let workers = std::env::var("XGC_WORKERS").unwrap().parse().unwrap();
     let catalog = CellCatalog {
+        materials: vec![],
         radius: 1,
         limits: CellLimits {
             workers,

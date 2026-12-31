@@ -90,6 +90,7 @@ struct Ticket {
 pub struct CellStream {
     assets: Arc<AssetPaths>,
     anchor: Option<catalog::Anchor>,
+    materials: Arc<[String]>,
     owner: xgc_world::WorldInstance,
     ranges: Vec<(u64, u64, WorldCell)>,
     fingerprint: String,
@@ -180,6 +181,7 @@ impl CellStream {
         Ok(Self {
             assets,
             anchor: None,
+            materials: Arc::default(),
             owner: world.instance(),
             ranges,
             fingerprint: xgc_asset::content_digest(&fingerprint),

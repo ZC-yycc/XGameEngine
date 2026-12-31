@@ -10,6 +10,8 @@ pub struct CellCatalog {
     pub limits: CellLimits,
     /// 以单元为单位，沿水平两轴取闭区间，空缺的邻接格不产生读取。
     pub radius: u32,
+    /// 分区引用的全部非空材质路径，按原始字符串升序去重。只用于预备表面程序。
+    pub materials: Vec<String>,
     pub files: Vec<CellFile>,
 }
 
@@ -107,6 +109,11 @@ impl CellStream {
             assets.read_bounded(&path, 16 * 1024 * 1024, &mut Default::default(), || Ok(()))?;
         let catalog: CellCatalog =
             serde_json::from_slice(&bytes).map_err(|e| format!("{path}：{e}"))?;
+        if catalog.materials.iter().any(String::is_empty)
+            || catalog.materials.windows(2).any(|w| w[0] >= w[1])
+        {
+            return Err(format!("{path}：分区材质应非空、升序且不重复"));
+        }
         let index = CookedFile {
             path: path.clone(),
             size: bytes.len() as u64,
@@ -142,6 +149,7 @@ impl CellStream {
         let mut stream = Self::new(assets, world, catalog.files, catalog.limits)
             .map_err(|e| format!("{path}：{e}"))?;
         stream.anchor = Some(anchor);
+        stream.materials = catalog.materials.into();
         if !stream.catalog.contains_key(&here) {
             return Err(format!("{path}：初始分区未登记 {here:?}"));
         }
@@ -231,24 +239,45 @@ pub fn inspect_cells(
         return Ok(Vec::new());
     };
     let mut files = vec![index];
+    let mut materials = BTreeSet::new();
     for entry in stream.catalog.values() {
         let bytes =
             assets.read_bounded(&entry.path, entry.bytes, &mut Default::default(), || Ok(()))?;
         let data = entry.decode(&bytes)?;
         visit(&entry.path, &data)?;
-        world
+        let prepared = world
             .prepare_cell(entry.cell, data)
             .map_err(|e| format!("{}：{e}", entry.path))?;
+        prepared.world().for_each::<xgc_world::Material>(|_, mat| {
+            if !mat.asset.is_empty() && !materials.contains(&mat.asset) {
+                materials.insert(mat.asset.clone());
+            }
+        });
         files.push(CookedFile {
             path: entry.path.clone(),
             size: entry.bytes,
             hash: entry.digest.clone(),
         });
     }
+    let listed: BTreeSet<_> = stream.materials.iter().cloned().collect();
+    if let Some(path) = materials.symmetric_difference(&listed).next() {
+        return Err(format!(
+            "{}：目录与分区实际使用的材质不符 {path}",
+            files[0].path
+        ));
+    }
     Ok(files)
 }
 
 impl crate::ScriptedRunner {
+    /// 当前流送关卡的材质索引。身份随切场变化，运行时不为此重扫世界。
+    pub fn cell_materials(&self) -> Option<&Arc<[String]>> {
+        self.cells
+            .as_ref()
+            .map(|s| &s.materials)
+            .filter(|m| !m.is_empty())
+    }
+
     /// 项目和包共用首次固定步之前的装载。没有来源组件时不启动后台线程。
     pub fn prepare_streaming(&mut self) -> Result<(), String> {
         if self.cells_initialized {
