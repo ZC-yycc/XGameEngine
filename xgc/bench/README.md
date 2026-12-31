@@ -505,6 +505,28 @@ foreach ($disk in "hdd","ssd") {
 python -B -X utf8 bench/engines/test_grid.py
 ```
 
+### 工程和包内分区
+
+[山路计时](engines/cell_packages.py)调用 [project_cells 测试](../crates/xgc-cli/tests/project_cells/route.rs)。用同一份 16 × 16 原生世界和 9.984 km 路线，常驻中心每步移动 8 米，跨界前约 4 步预取。三种来源各用 1、2、4 个读取线程，轮换次序，五轮共 45 个独立进程。每轮 1,249 步、78 次跨界、243 次装入、234 次卸载。每次换区核对 3 × 3 邻域和地面射线命中的持久 ID。无休眠压力不代表实际游戏帧率。新建文件后由同机读取，未清除操作系统缓存。
+
+常规半米网格的地标可以在相邻原点间精确平移。保留[该组原始记录](evidence/cell-packages-grid.json)，另将地标的 X、Z 各增加 0.1 米，调整原文预算从 150 万字节至 160 万字节以容纳增加的 JSON 小数位，槽数和实体上限不变。两版运行时只比较同一份偏移后的原文。先在 `4a67491` 构建 `project_cells`，将测试程序另存至工作树的临时目录，再构建候选版。每次启动交替交换先后顺序。
+
+每条 `events` 保存零基步号、阻塞接收、捕获进度和交换、整个模拟步的纳秒数。计时在设置中心位置之后、射线之前。单步含脚本宿主和物理，排除工程启动、初始化邻域、渲染和输入命令装配。分项按最近秩计算每轮 P99，78 次交换的 P99 就是最大值。报告列出各轮分位数的中位数和最差轮提交。工作线程累计含首批读取，`read_ns` 含包锁等待和清单核验，`decode_ns` 含分区摘要、JSON 解码与原型装配。进程峰值为 Windows 启动至退出最大工作集，与驻留原文预算分开。
+
+在 `xgc/` 下使用[同机互斥](../../tools/README.md#同机验证互斥)。Cpu 阶段将 `XGC_CELL_PROJECT` 设为工程外尚不存在的绝对路径，执行 `cargo test --release --locked -p xgc-cli -p xgc-player --test project_cells -- --nocapture`，记下输出的测试程序路径。结束后取消该环境变量，执行 `cargo build --release --locked -p xgc-cli -p xgc-player --bins`。按下表分开执行。
+
+| 模式 | 命令 |
+|---|---|
+| Measure | `python -B -X utf8 bench/engines/cell_packages.py <新结果.json> --exe <project_cells测试程序> --before <另存的基线程序>` |
+| Window | `python -B -X utf8 acceptance/cell_route.py target/release <生成的工程> <新输出目录>` |
+| 复算 | `python -B -X utf8 bench/engines/cell_packages.py bench/evidence/cell-packages.json` |
+
+传入 `--before` 时，在结果旁生成同名 `.before.json`。复算会检查读取总量、跨界步和配对顺序。包工具摘要取自本次实际生成两边共用数据的 CLI。对照程序只读，不用它重新做包。
+
+两次对照分别锁定一个改动。用 `4a67491` 作为基线、`7301d01` 为候选，复算 `cell-packages.json` 得到精度成本。再以 `7301d01` 为基线、静物投影优化版为候选，复算 `cell-static.json` 得到优化收益。每次复算会同时读同目录中的 `.before.json`。图像验收另从同一工程执行两次，比较 [修正后](evidence/cell-frames.json)和[优化后](evidence/cell-static-frames.json)的十帧、轨迹、存档和开关对照，时间表见[测量记录](../../Docs/决策记录.md#场景驱动的分区与读档首帧)。
+
+[画面对照](../acceptance/cell_route.py)另用四个小分区。相同脚本驱动原生工程、目录包和移走源码与目录包后的独立导出物。用成品程序 `--verify` 验包，播放器回放 8 步加重启 2 步。要求单位四元数相机在保存、读档首帧和重启首帧得到相同像素。逐一比较轨迹、存档、GPU 和 PNG，另测替换为恒等材质函数以及关闭方向光阴影的像素差。安装测试仅改动测试程序生成的副本。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
