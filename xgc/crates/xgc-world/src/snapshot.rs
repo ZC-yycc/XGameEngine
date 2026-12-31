@@ -232,11 +232,20 @@ impl World {
     }
 
     pub(crate) fn restore_validated_entity_raw(&mut self, snapshot: EntitySnapshot) {
+        self.restore_with_scratch(snapshot, &mut Vec::new());
+    }
+
+    pub(super) fn restore_with_scratch(
+        &mut self,
+        snapshot: EntitySnapshot,
+        component_ids: &mut Vec<ComponentId>,
+    ) {
         let id = snapshot.id;
-        let has_script = snapshot.component_ids().contains(&super::Script::ID);
-        let mut component_ids: Vec<_> = snapshot.components.iter().map(|(id, _)| *id).collect();
+        component_ids.clear();
+        component_ids.extend(snapshot.components.iter().map(|(id, _)| *id));
+        let has_script = component_ids.contains(&super::Script::ID);
         component_ids.sort_by_key(|component| component.0);
-        let archetype = self.archetype_for(&component_ids);
+        let archetype = self.archetype_for(component_ids);
         let key = self.alloc_key();
         self.by_id.insert(id, key);
 

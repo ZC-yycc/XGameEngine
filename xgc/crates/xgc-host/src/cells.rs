@@ -64,6 +64,8 @@ struct Ticket {
 }
 
 pub struct CellStream {
+    owner: xgc_world::WorldInstance,
+    needed: usize,
     catalog: BTreeMap<WorldCell, Arc<CellFile>>,
     limits: CellLimits,
     live: BTreeMap<WorldCell, Live>,
@@ -124,6 +126,8 @@ impl CellStream {
         let (jobs, results) = worker::pool(world, limits.workers)?;
         world.reserve_entity_ids(end.saturating_sub(world.next_entity_id().raw()));
         Ok(Self {
+            owner: world.instance(),
+            needed: 0,
             catalog,
             limits,
             live: BTreeMap::new(),
@@ -198,6 +202,7 @@ impl CellStream {
             })
             .collect();
         self.target = Some(origin);
+        self.needed = wanted.iter().filter(|c| !self.live.contains_key(c)).count();
         self.wanted = wanted;
         self.dispatch()
     }
@@ -286,10 +291,7 @@ impl CellStream {
                 return Err(format!("分区 {cell:?} 加载失败：{e}"));
             }
         }
-        Ok(self.target.is_some()
-            && self.waiting.is_empty()
-            && self.ready.len() + self.live.keys().filter(|c| self.wanted.contains(c)).count()
-                == self.wanted.len())
+        Ok(self.target.is_some() && self.ready.len() == self.needed)
     }
 
     /// 初次进场或显式等待时使用，正常行进可先轮询。
@@ -306,6 +308,9 @@ impl CellStream {
 
     /// 只在固定步之间提交。返回 None 表示旧邻域仍有效，调用方不应驶入缺失区域。
     pub fn try_commit(&mut self, sim: &mut Simulation) -> Result<Option<[f32; 3]>, String> {
+        if !self.owner.matches(sim.world()) {
+            return Err("分区请求属于另一世界".into());
+        }
         if !self.poll()? {
             return Ok(None);
         }

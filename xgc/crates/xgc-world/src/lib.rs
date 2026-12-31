@@ -53,7 +53,7 @@ pub use animation_components::Animator;
 pub use animation_events::{AnimEvent, FiredAnimEvent};
 pub use attachment::AttachmentStamp;
 pub use body_state::{BodyMotionHandle, BodyMotionProvider, BodyMotionState, BodyRestore};
-pub use cells::PreparedCell;
+pub use cells::{PreparedCell, WorldInstance};
 pub use character_components::{
     CharacterController, HEIGHT_DEFAULT, HEIGHT_MAX, RADIUS_DEFAULT, RADIUS_MAX, RADIUS_MIN,
     SKIN_WIDTH_DEFAULT, SKIN_WIDTH_MAX, SKIN_WIDTH_MIN, SLOPE_LIMIT_DEFAULT, SLOPE_LIMIT_MAX,
@@ -381,6 +381,7 @@ pub(crate) struct EntityMeta {
 
 /// 世界：唯一写者，实体 / archetype / 列都在这里。
 pub struct World {
+    instance: WorldInstance,
     origin: WorldCell,
     metas: Vec<EntityMeta>,
     free: Vec<u32>,
@@ -446,6 +447,7 @@ impl Default for World {
 impl World {
     pub fn new() -> Self {
         let mut world = Self {
+            instance: WorldInstance::new(),
             origin: WorldCell::ZERO,
             metas: Vec::new(),
             free: Vec::new(),

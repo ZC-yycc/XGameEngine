@@ -41,6 +41,8 @@ fn main() {
         return;
     }
     let visual = args[2] == "images";
+    let paced = args[2] == "paced";
+    assert!(paced || visual || args[2] == "cpu");
     let gpu = visual.then(|| GpuContext::headless().unwrap());
     let target = gpu.as_ref().map(|gpu| {
         gpu.create_resource(&ResourceDesc::texture2d(
@@ -60,7 +62,10 @@ fn main() {
         .iter()
         .map(|r| (r.cell, r))
         .collect::<BTreeMap<_, _>>();
-    let steps = fixture::route();
+    let mut steps = fixture::route();
+    if paced {
+        steps.truncate(321);
+    }
     let mut world = World::new_in_cell(cell(steps[0]));
     let camera = world.spawn((
         Transform {
@@ -105,7 +110,15 @@ fn main() {
     let mut events = Vec::new();
     let mut hits = 0;
     let mut visited = BTreeSet::new();
+    let mut starts = Vec::new();
+    let start = Instant::now();
     for (frame, &p) in steps.iter().enumerate() {
+        // 节拍试验保留每次实际起步时间，不补删帧。休眠在计时区间之外。
+        if paced {
+            let target = start + std::time::Duration::from_secs_f64(frame as f64 / 60.);
+            std::thread::sleep(target.saturating_duration_since(Instant::now()));
+            starts.push(ns(start));
+        }
         let begin = Instant::now();
         let here = cell(p);
         let changed = frame == 0 || here != sim.world().origin();
@@ -132,7 +145,7 @@ fn main() {
             assert_eq!(stream.resident().collect::<BTreeSet<_>>(), wanted);
             live = wanted;
             events.push((frame, here.x, here.z, bytes, ready, cost));
-            // 路线已知，完成本次切换后立即发出下一组。正常步从不睡眠或人为延长预取时间。
+            // 已知路线，完成本次切换后立即发出下一组。
             if let Some(next) = targets.next() {
                 stream.request(next, near(next)).unwrap();
             }
@@ -191,6 +204,8 @@ fn main() {
     }
     println!(
         "{}",
-        json!({"stream":stream.stats(),"late":late,"source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),"frames":frames,"events":events,"images":images,"world":sim.world().state_hash()})
+        json!({"stream":stream.stats(),"late":late,"starts":starts,
+            "source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),
+            "frames":frames,"events":events,"images":images,"world":sim.world().state_hash()})
     );
 }
