@@ -354,14 +354,9 @@ impl CellStream {
         let before = self.live.len();
         self.live.retain(|c, _| self.wanted.contains(c));
         self.stats.unloaded += (before - self.live.len()) as u64;
-        for cell in added {
-            let keys = self.catalog[&cell]
-                .range()
-                .map(|raw| {
-                    let id = EntityId::from_raw(raw);
-                    (id, sim.world().key(id).expect("已挂载的分区实体"))
-                })
-                .collect();
+        for (cell, mut keys) in added.into_iter().zip(exchange.added) {
+            // 文件行序允许与连续 ID 段不同，下一次卸载仍按 ID 顺序释放槽位。
+            keys.sort_unstable_by_key(|&(id, _)| id);
             self.live.insert(cell, keys);
             self.stats.activated += 1;
         }

@@ -126,6 +126,12 @@ pub trait Column: Any + Send + Sync {
     /// 从持久字段直接追加一行。待构造的列仅在整批校验成功后才会对外可见。
     fn push_fields(&mut self, fields: &[(String, Value)]) -> Result<(), String>;
     fn swap_remove(&mut self, index: usize);
+    /// 行号按交换删除时的顺序记录，不能再排序或去重。
+    fn swap_remove_rows(&mut self, rows: &[usize]) {
+        for &row in rows {
+            self.swap_remove(row);
+        }
+    }
     fn get_field(&self, row: usize, field: &str) -> Option<Value>;
     fn hash_field_into(&self, row: usize, field: &str, hash: &mut u64);
     fn set_field(&mut self, row: usize, field: &str, value: &Value) -> Result<(), String>;
@@ -289,20 +295,6 @@ impl Archetype {
             entities: Vec::new(),
             columns: columns::Columns::new(ColumnMap::new()),
             hash_layout: std::sync::OnceLock::new(),
-        }
-    }
-
-    /// 删除一行；返回被搬到该行的实体（如果是最后一行则为 None）。
-    fn swap_remove_row(&mut self, row: usize) -> Option<EntityKey> {
-        let last = self.entities.last().copied();
-        for column in self.columns.values_mut() {
-            column.swap_remove(row);
-        }
-        self.entities.swap_remove(row);
-        if row < self.entities.len() {
-            last
-        } else {
-            None
         }
     }
 }
@@ -548,6 +540,18 @@ impl World {
     }
 
     pub(crate) fn despawn_raw(&mut self, key: EntityKey) -> Option<EntityId> {
+        self.remove_entity(key, |arch, _, row| {
+            for column in arch.columns.values_mut() {
+                column.swap_remove(row);
+            }
+        })
+    }
+
+    fn remove_entity(
+        &mut self,
+        key: EntityKey,
+        columns: impl FnOnce(&mut Archetype, usize, usize),
+    ) -> Option<EntityId> {
         let index = key.index() as usize;
         let meta = *self.metas.get(index)?;
         if !meta.alive || meta.generation != key.generation() {
@@ -555,14 +559,14 @@ impl World {
         }
 
         let row = meta.row as usize;
-        if self.archetypes[meta.archetype as usize]
-            .columns
-            .contains_key(&Script::ID)
-        {
+        let layout = meta.archetype as usize;
+        let arch = &mut self.archetypes[layout];
+        if arch.columns.contains_key(&Script::ID) {
             self.script_epoch = self.script_epoch.wrapping_add(1);
         }
-        let moved = self.archetypes[meta.archetype as usize].swap_remove_row(row);
-        if let Some(moved_key) = moved {
+        columns(arch, layout, row);
+        arch.entities.swap_remove(row);
+        if let Some(moved_key) = arch.entities.get(row) {
             self.metas[moved_key.index() as usize].row = row as u32;
         }
         self.metas[index].alive = false;

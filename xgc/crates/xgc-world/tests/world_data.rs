@@ -22,6 +22,64 @@ fn build_world(count: i32) -> World {
 }
 
 #[test]
+fn cell_removal_preserves_swap_order_and_handle_reuse() {
+    fn populate() -> World {
+        let mut w = build_world(15);
+        for i in 15..45 {
+            let name = Name {
+                value: format!("entity_{i}"),
+            };
+            if i % 2 == 0 {
+                w.spawn((name,));
+            } else {
+                w.spawn((name, Transform::default()));
+            }
+        }
+        w
+    }
+    let mut bulk = populate();
+    let mut single = populate();
+    let origin = xgc_world::WorldCell::ZERO;
+    let keys: Vec<_> = bulk.entity_keys().collect();
+    // 1、14、13 先后占用同一行，另外两个原型也同时发生交换。
+    let remove = [1, 16, 15, 14, 44, 43, 13, 20, 27, 4, 17, 8, 33, 25, 6].map(|i| keys[i]);
+    let before = bulk.world_data();
+    assert!(bulk
+        .exchange_cells(origin, &[keys[3], keys[3]], vec![])
+        .is_err());
+    let incoming = build_world(2).world_data();
+    let cells = (0..2)
+        .map(|_| single.prepare_cell(origin, incoming.clone()).unwrap())
+        .collect();
+    let mut empty = single.empty_with_same_components();
+    assert!(empty.exchange_cells(origin, &[], cells).is_err());
+    assert!(empty.is_empty());
+    assert_eq!(bulk.world_data(), before);
+
+    for &(_, key) in &remove {
+        assert!(single.despawn(key));
+    }
+    bulk.exchange_cells(origin, &remove, vec![]).unwrap();
+    assert!(bulk.exchange_cells(origin, &remove, vec![]).is_err());
+    for i in 0..remove.len() {
+        let name = Name {
+            value: format!("reuse_{i}"),
+        };
+        assert_eq!(single.spawn((name.clone(),)), bulk.spawn((name,)));
+    }
+    let order = |w: &World| {
+        let mut rows = Vec::new();
+        w.for_each::<Name>(|key, name| rows.push((key, name.value.clone())));
+        rows
+    };
+    assert_eq!(order(&bulk), order(&single));
+    assert_eq!(bulk.hierarchy_epoch(), single.hierarchy_epoch());
+    assert_eq!(bulk.revision(), single.revision());
+    assert_eq!(bulk.world_data(), single.world_data());
+    assert_eq!(bulk.state_hash(), single.state_hash());
+}
+
+#[test]
 fn world_data_roundtrip_preserves_ids_revisions_and_hash() {
     let world = build_world(100);
     let data = world.world_data();
@@ -135,7 +193,8 @@ fn bulk_restore_builds_each_component_once_before_unload() {
     let mut target = world.empty_with_same_components();
     let origin = xgc_world::WorldCell::ZERO;
     let cell = target.prepare_cell(origin, incoming).unwrap();
-    target.exchange_cells(origin, &[], vec![cell]).unwrap();
+    let exchange = target.exchange_cells(origin, &[], vec![cell]).unwrap();
+    assert_eq!(exchange.added, [target.entity_keys().collect::<Vec<_>>()]);
     let actual = target
         .entity_keys()
         .map(|(id, key)| {

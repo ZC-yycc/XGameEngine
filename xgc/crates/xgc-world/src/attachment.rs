@@ -89,11 +89,15 @@ impl World {
         let Some(entity) = self.despawn_raw(key) else {
             return false;
         };
+        self.finish_despawn(entity);
+        true
+    }
+
+    pub(super) fn finish_despawn(&mut self, entity: EntityId) {
         if let Some(index) = &mut self.attachments {
             index.live.remove(&entity);
         }
         self.bump_revision();
-        true
     }
 
     fn is_project_attachment(&self, component: ComponentId) -> bool {

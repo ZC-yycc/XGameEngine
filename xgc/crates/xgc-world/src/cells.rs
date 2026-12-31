@@ -27,6 +27,8 @@ pub struct PreparedCell {
 #[derive(Debug)]
 pub struct CellExchange {
     pub shift: [f32; 3],
+    /// 按单元及原文件行序交回新句柄，避免宿主按每个 ID 反查世界。
+    pub added: Vec<Vec<(EntityId, EntityKey)>>,
     pub validate: Duration,
     pub rebase: Duration,
     pub unload: Duration,
@@ -86,11 +88,11 @@ impl World {
         mut add: Vec<PreparedCell>,
     ) -> Result<CellExchange, String> {
         let start = Instant::now();
-        let mut ids = HashSet::with_capacity(
-            remove.len() + add.iter().map(|c| c.staged.len()).sum::<usize>(),
-        );
+        let mut ids =
+            Vec::with_capacity(remove.len() + add.iter().map(|c| c.staged.len()).sum::<usize>());
         for &(id, key) in remove {
-            if self.entity(key) != Some(id) || !ids.insert(id) {
+            ids.push(id);
+            if self.entity(key) != Some(id) {
                 return Err(format!("待卸载的实体已更换或重复 {id}"));
             }
         }
@@ -98,7 +100,8 @@ impl World {
         for cell in &mut add {
             let source = &mut cell.staged;
             for meta in &source.metas {
-                if self.key(meta.id).is_some() || !ids.insert(meta.id) {
+                ids.push(meta.id);
+                if self.key(meta.id).is_some() {
                     return Err(format!("分区 ID 已占用 {}", meta.id));
                 }
             }
@@ -123,21 +126,26 @@ impl World {
             }
             source.rebase_coordinates(origin);
         }
+        // 连续 ID 段常已排序。保留跨文件重号以及重复卸载的拒绝语义。
+        ids.sort_unstable();
+        if let Some(pair) = ids.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(format!("分区交换重复实体 {}", pair[0]));
+        }
         let changes = self.restored_batch_attachments(mounts.into_iter())?;
         drop(ids);
         let checked = Instant::now();
         let shift = self.rebase_coordinates(origin);
         let moved = Instant::now();
-        for &(_, key) in remove {
-            self.despawn(key);
-        }
+        self.unload_cells(remove);
         let removed = Instant::now();
-        for cell in add {
-            self.append_cell(*cell.staged);
-        }
+        let added = add
+            .into_iter()
+            .map(|cell| self.append_cell(*cell.staged))
+            .collect();
         self.publish_f32_attachment_changes(changes);
         Ok(CellExchange {
             shift,
+            added,
             validate: checked - start,
             rebase: moved - checked,
             unload: removed - moved,
@@ -145,7 +153,30 @@ impl World {
         })
     }
 
-    fn append_cell(&mut self, mut source: World) {
+    fn unload_cells(&mut self, remove: &[(EntityId, EntityKey)]) {
+        if remove.is_empty() {
+            return;
+        }
+        // 先依次更新实体行号和代际。后续删除可能再次指向刚被交换进来的行。
+        // 所有列按同一行号序列执行，每列只需一次动态分派。
+        let mut rows = vec![Vec::new(); self.archetypes.len()];
+        self.free.reserve(remove.len());
+        for &(_, key) in remove {
+            let id = self
+                .remove_entity(key, |_, layout, row| rows[layout].push(row))
+                .expect("交换前已验证句柄和唯一性");
+            self.finish_despawn(id);
+        }
+        for (arch, rows) in self.archetypes.iter_mut().zip(rows) {
+            if !rows.is_empty() {
+                for column in arch.columns.values_mut() {
+                    column.swap_remove_rows(&rows);
+                }
+            }
+        }
+    }
+
+    fn append_cell(&mut self, mut source: World) -> Vec<(EntityId, EntityKey)> {
         // 先整列转移，再按原文件的跨原型顺序登记实体。列追加顺序与原型内的行序相同。
         let mut layouts = Vec::with_capacity(source.archetypes.len());
         for from in source.archetypes.iter_mut() {
@@ -168,9 +199,11 @@ impl World {
         self.by_id.reserve(source.metas.len());
         self.hierarchy_epoch = self.hierarchy_epoch.wrapping_add(source.metas.len() as u64);
         self.invalidate_transform_cache();
+        let mut added = Vec::with_capacity(source.metas.len());
         for entry in source.metas {
             let key = self.alloc_key();
             self.by_id.insert(entry.id, key);
+            added.push((entry.id, key));
             let revision = self.bump_revision();
             let index = layouts[entry.archetype as usize];
             let arch = &mut self.archetypes[index as usize];
@@ -182,5 +215,6 @@ impl World {
             arch.entities.push(key);
             self.next_id = self.next_id.max(entry.id.raw() + 1);
         }
+        added
     }
 }
