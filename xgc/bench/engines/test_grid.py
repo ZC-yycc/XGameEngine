@@ -14,6 +14,8 @@ import cell_route
 import frame_phases
 import origin_route
 import run
+import save_phases
+import save_window
 import shadow_sweep
 import stability
 import surface_report
@@ -72,6 +74,97 @@ class GridTests(unittest.TestCase):
         measured["runs"][0] = measured["runs"][1]
         with self.assertRaises(AssertionError):
             list(cell_journey.samples(measured))
+
+    def test_save_worker_trials(self):
+        base, paired = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))
+                        for name in ("save-split.json", "save-worker.json")]
+        self.assertEqual(base["binaries"], paired["binaries"][:1])
+        self.assertEqual(len(paired["binaries"]), 2)
+        self.assertEqual(base["trials"][0]["slots"], paired["trials"][0]["slots"])
+        for data in (base, paired):
+            groups = save_phases.verify(data)
+            for mode in save_phases.MODES:
+                self.assertEqual(len(groups[mode][0]), 5)
+                for stats, _, _ in groups[mode][0]:
+                    self.assertEqual(stats["queue"], [0., 0., 0.])
+                    self.assertGreater(stats["sync"][0], 0)
+        for group in groups.values():
+            for stats, _, _ in group[1]:
+                self.assertGreater(stats["queue"][0], 0)
+                self.assertLess(stats["frame"][0], stats["ready"][0])
+        final = json.loads((EVIDENCE / "save-final.json").read_text(encoding="utf8"))
+        self.assertEqual(len(final["binaries"]), 2)
+        self.assertEqual(base["binaries"], final["binaries"][:1])
+        self.assertNotEqual(paired["binaries"][1], final["binaries"][1])
+        self.assertEqual(base["trials"][0]["slots"], final["trials"][0]["slots"])
+        for group in save_phases.verify(final).values():
+            for stats, _, _ in group[1]:
+                self.assertGreater(stats["queue"][0], 0)
+                self.assertLess(stats["frame"][0], stats["ready"][0])
+        trial = paired["trials"][1]
+        trial["slots"][0] = "0" * 64
+        with self.assertRaises(AssertionError):
+            save_phases.verify(paired)
+        trial["stages"][0][2]["write"]["sync_ns"] = 10**11
+        with self.assertRaises(AssertionError):
+            save_phases.trial_stats(trial)
+
+    def test_save_player_window(self):
+        disks = [json.loads((EVIDENCE / f"save-play-{drive}.json").read_text(encoding="utf8"))
+                 for drive in ("hdd", "ssd")]
+        self.assertEqual(disks[0]["binaries"], disks[1]["binaries"])
+        pilot = json.loads((EVIDENCE / "save-pilot.json").read_text(encoding="utf8"))
+        self.assertEqual(pilot["binary"], disks[0]["binaries"][0])
+        for raw, measured in zip(pilot["runs"], (disks[0], disks[0], disks[1], disks[1]), strict=True):
+            self.assertEqual(raw["volume"], measured["runs"][0]["volume"])
+            matches = [r for r in measured["runs"] if r["interval"] == raw["interval"]]
+            self.assertEqual(raw["digest"], matches[0]["digest"])
+            self.assertEqual(save_window.metrics(raw)["overlap"], 0)
+        self.assertEqual([r["interval"] for r in pilot["runs"]], [30, 3, 30, 3])
+        self.assertNotEqual(disks[0]["runs"][0]["volume"], disks[1]["runs"][0]["volume"])
+        for data in disks:
+            groups = save_window.verify(data)
+            for row in data["runs"]:
+                step, length, times = save_window.movement_tail(row)
+                self.assertGreater(step, 60)
+                self.assertAlmostEqual(length, sum(times.values()))
+                self.assertEqual(length, save_window.metrics(row)["movement_p99"])
+            for variants in groups.values():
+                self.assertEqual(list(map(len, variants)), [5, 5])
+                self.assertFalse(any(row["overlap"] for row in variants[0]))
+        self.assertEqual([r["digest"] for r in disks[0]["runs"]],
+                         [r["digest"] for r in disks[1]["runs"]])
+        runs = disks[0]["runs"]
+        candidate = [r for r in runs if r["program"] == 1 and r["interval"] == 3]
+        self.assertTrue(any(save_window.metrics(r)["overlap"] for r in candidate))
+        for key in ("writes", "stages"):
+            entry = runs[0][key].pop()
+            with self.assertRaises((AssertionError, ValueError)):
+                save_window.verify(disks[0])
+            runs[0][key].append(entry)
+        runs[0]["frames"][0][4] = True
+        with self.assertRaises(AssertionError):
+            save_window.verify(disks[0])
+
+    def test_save_player_package(self):
+        before, after = [json.loads((EVIDENCE / f"{name}-dawnline.json").read_text(encoding="utf8"))
+                         for name in ("cell-save", "save-worker")]
+        self.assertTrue(after["gpu"])
+        self.assertEqual(len(after["artifacts_sha256"]), 20)
+        names = list(after["artifacts_sha256"])
+        self.assertEqual(sum(k.endswith(".png") for k in names), 4)
+        self.assertEqual(sum(k.endswith(".hud.txt") for k in names), 4)
+        self.assertEqual(sum(k.endswith("/trace.txt") for k in names), 12)
+        self.assertEqual(sum(bool(r["save_sha256"]) for r in after["runs"].values()), 11)
+        for key in ("package", "runs", "artifacts_sha256"):
+            self.assertEqual(before[key], after[key])
+
+    def test_save_window_exit(self):
+        data = json.loads((EVIDENCE / "save-exit.json").read_text(encoding="utf8"))
+        self.assertEqual(set(data["files"]), {"Dawnline.exe", "Dawnline.xgpak"})
+        self.assertTrue(all(len(bytes.fromhex(d)) == 32 for d in data["files"].values()))
+        self.assertEqual(data["runs"], {language: [1, 2, 2, 3, 0]
+                                        for language in ("zh-CN", "zh-TW", "en", "ja", "ko", "ru")})
 
     def test_cell_save_game_package(self):
         a, b = [json.loads((EVIDENCE / f"{name}-dawnline.json").read_text(encoding="utf8"))

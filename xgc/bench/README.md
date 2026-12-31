@@ -476,6 +476,35 @@ python -B -X utf8 bench/engines/test_grid.py
 
 另在 Window 互斥下按上节复跑 `motion` 与[破晓航线](../acceptance/dawnline/README.md)的 `route.py --gpu`。记录分区往返帧与原生及导出游戏的回放、画面和槽位摘要。破晓航线为常驻关卡，分区目录打包须单独验收。
 
+### 写盘和实窗模拟
+
+[决策与环境](../../Docs/决策记录.md#保存回执与实窗模拟)。从 `xgc/` 运行。每一版都用自己的原生源码、锁文件和独立目标目录，在 Cpu 互斥下构建。把 Cargo 打印的测试程序分别留在本树临时目录，复核 SHA-256。Windows 桌面下按[互斥说明](../../tools/README.md#同机验证互斥)进入 Measure，检查空闲负载，保持窗口无遮挡，测试前设置 `RUST_TEST_THREADS=1`。所有输出路径都须为新文件。
+
+| 程序 | 构建命令 | 用途 |
+|---|---|---|
+| 分区宿主 | `cargo test --locked --release -p xgc-host --features window-input,window-audio --test cells --no-run` | `f6ab76b` 同步分项、`255685d` 首版写线程、本轮双快照。使用系统临时目录 |
+| 测试播放器 | `cargo test --locked --release -p xgc-player --lib --no-run` | `6391ea6` 逐步等候与本轮双快照。用结果所在卷，另加 `--temp` 使用系统临时卷 |
+
+[分区计时](engines/save_phases.py)用上节短程和 100 个槽位内容摘要，连续运行与 60 Hz 两档各五对。每次提交后显式等候并核对，`frame` 为发起保存的模拟步返回时间，`ready` 为等到文件完成替换的总时间。阶段墙钟用纳秒。用 `python -B -X utf8 bench/engines/save_phases.py <新文件> --programs <同步程序> <候选程序>` 采集，只给一个程序时测基线。
+
+[实窗计时](engines/save_window.py)用 `python -B -X utf8 bench/engines/save_window.py <新文件> --programs <逐步等候程序> <候选程序>` 采集。每进程在独立用户目录生成原生场景，256 个静物交替三种网格和八色，脚本驱动一个球体，另有相机。第 60 步首次存档，至第 360 步前每 30 或 3 步写同一槽，计 10 或 100 次。每档五对，两档顺序和程序先后均逐对反转。逐轮核对写入数、字节、最后进度、同档摘要以及提交数和计时关系。保留首写。
+
+- `frames` 为重绘开始和结束纳秒、前后模拟步、进出时有无未确认写入、是否有成功提示时间。每次重绘都须执行一次 `present`。`stages` 为交换链取帧、模拟、场景、界面和呈现各段 CPU 墙钟。`writes` 与保存顺序一一对应。
+- 统计从第 60 步所在重绘结束到首个至少完成 360 步的重绘结束。`gap` 取相邻重绘结束间隔，`movement` 只在模拟实际推进时取间隔，保留中间重复画面的耗时。它们都不能推断物理屏幕扫描间隔。`ready_min_ms`、`ready_max_ms` 还计入最后一次写完所需的等待。用最后保存步的重绘开始加取帧耗时、重绘结束减渲染及合成呈现耗时夹住快照起点，加写入回执的总耗时后，与末次重绘结束取较晚值。该区间不含程序退出和验证读取。`pending` 统计进出均有未确认写入且模拟没有前进的重绘。`overlap` 记录进出均有未确认写入并推进普通步的重绘。回执尚未领取时磁盘可能已经写完。
+- 每轮按最近秩计算 P99，另报五轮中位数、五对相对变化的中位数和按对重采样 10,000 次的 95% 区间。只有 10 次保存的轮次，保存 P99 等于最大值。不得将整段均速当作逐轮帧预算达标。
+
+复核不启动窗口，省略 `--programs` 即可。
+
+```powershell
+foreach ($name in "save-split","save-worker","save-final") {
+    python -B -X utf8 bench/engines/save_phases.py "bench/evidence/$name.json"
+}
+foreach ($disk in "hdd","ssd") {
+    python -B -X utf8 bench/engines/save_window.py "bench/evidence/save-play-$disk.json"
+}
+python -B -X utf8 bench/engines/test_grid.py
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

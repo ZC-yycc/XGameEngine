@@ -13,6 +13,7 @@
 
 - [xgc-store](xgc/crates/xgc-store/src) 读写项目与场景，[xgc-world](xgc/crates/xgc-world/src) 保存实体、组件和反射数据。
 - 编辑器 Play、播放器和无头回放共用 [xgc-host](xgc/crates/xgc-host/src) 的 `ScriptedRunner`。固定步执行计划可从 `xgc plan` 检查。脚本、原生组件和物理都通过宿主进入调度，帧末统一处理存读档和切关。
+- 实时游戏用 [帧末快照](xgc/crates/xgc-host/src/save.rs)和[会话写线程](xgc/crates/xgc-host/src/save/writer.rs)。先捕获保存请求，再读档和切场。普通步可以和写盘重叠，查槽、读档、切换用户目录与退出等待相关写入结束。最多保留两份快照。保存失败时由播放器暂停并保留未写入的快照供重试。单步和回放返回时已完成写入结算。
 - 开放世界宿主可在步间将 [`WorldPoint`](xgc/crates/xgc-world/src/coordinates.rs) 所在单元交给 `ScriptedRunner::rebase`。下一步输入、射线及相机用新邻域坐标。每个视图按上次使用的原点重投影，方向光阴影按世界光空间吸附。存档记录原点，分区档要求宿主已为目标场景登记同一目录。坐标切换本身不会改变驻留集合。
 - 按需装卸由 Rust 宿主在场景建立后用 [`open_cells`](xgc/crates/xgc-host/src/cells.rs) 登记原生文件。宿主为下一位置计算完整邻域并 `request`，后台校验并装配。移动期间用 `poll`，到达边界时在固定步之间调用 `try_commit_cells`。未就绪时保持原邻域并限制进入，出错时重发请求。成功时一次换原点、移除旧行、接收新列、刷新碰撞查询和音频、粒子坐标，再推进脚本与模拟。切换场景撤销旧请求。直接使用 `CellStream` 时，整世界替换成功后须重新建立目录与调度器。提交时按源身份记录删除、变换、刚体运动和脚本存档变量。跨单元的根带上子节点。分区存档还记录目录摘要和驻留坐标，读档时回收旧预取，核对涉及的原生文件和父链，重建成功后一次替换邻域。见[分区进度](xgc/docs/modules/模拟与物理.md#分区进度)。
 - 启动宿主把清单的 `game_id` 与运行用途交给[用户目录解析器](xgc/crates/xgc-store/src/user_data.rs)。查槽与[帧末存读](xgc/crates/xgc-host/src/save.rs)共用该目录。读档先验槽，再按需切场并应用状态，失败写入错误输出和 Play 诊断。
