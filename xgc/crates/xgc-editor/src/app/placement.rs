@@ -185,21 +185,20 @@ impl EditorApp<'_> {
             return;
         }
         let rect = response.rect;
-        let pointer = ctx.input(|i| super::clicks::release(i).or_else(|| i.pointer.interact_pos()));
-        let above = if drag {
-            response
-                .dnd_hover_payload::<AssetEntry>()
-                .is_some_and(|asset| asset.path == item.path)
+        let (pointer, above, commit) = if drag {
+            let target = super::clicks::drop_target::<AssetEntry>(response)
+                .filter(|t| t.item.path == item.path);
+            (
+                target.as_ref().map(|t| t.point),
+                target.is_some(),
+                target.is_some_and(|t| t.released),
+            )
         } else {
-            response.hovered()
-        };
-        let commit = if drag {
-            ctx.input(|i| i.pointer.primary_released())
-                && response
-                    .dnd_release_payload::<AssetEntry>()
-                    .is_some_and(|asset| asset.path == item.path)
-        } else {
-            response.clicked()
+            (
+                ctx.input(|i| super::clicks::release(i).or_else(|| i.pointer.interact_pos())),
+                response.hovered(),
+                response.clicked(),
+            )
         };
         let Some(cursor) =
             pointer.filter(|pos| !blocked && (above || commit) && rect.contains(*pos))

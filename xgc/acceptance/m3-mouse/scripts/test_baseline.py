@@ -167,6 +167,15 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏历史、试玩或双视口操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_workspace_operations(self):
+        # 同一任务的其他窗口不能替代被删的行为，连已先行核对的常驻面板也要检查。
+        for item in self.rows:
+            if item["任务编号"] not in ("UI09", "UI13", "UI14", "UI15"):
+                continue
+            with self.subTest(name=item["原测试"]):
+                with self.assertRaisesRegex(ValueError, "遗漏工作区或应用入口操作"):
+                    check_samples(self.cases, [r for r in self.rows if r is not item])
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

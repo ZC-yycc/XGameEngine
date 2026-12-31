@@ -81,45 +81,44 @@ impl EditorApp<'_> {
             }
             return;
         }
-        let game_focus = super::game::Game::keyboard_focus(ctx);
-        let blocked = self.prompt.is_some()
+        use crate::workspace_input::Shortcuts;
+        let owner = super::clicks::shortcuts(ctx);
+        if self.prompt.is_some()
             || self.windows.exporting()
-            || (!game_focus && ctx.wants_keyboard_input())
-            || ctx.memory(|m| m.any_popup_open())
             || self.tree.menu_open
-            || self.gizmo.is_some();
-        // 游戏画面已取得按键时，仍允许用原快捷键停止试玩。编辑文本、弹窗和拖动期间不抢键。
-        if !blocked {
-            if game_focus && m.shift && !m.command && !m.alt && pressed(Key::Escape) {
-                ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Escape));
-                self.game.release_focus(ctx);
-                return;
-            }
-            if m.command
-                && !(m.shift && m.alt)
-                && pressed(Key::P)
-                && (self.state.is_playing() || (!m.shift && !m.alt))
-                && ctx.input_mut(|i| i.consume_key(m, Key::P))
-            {
-                if m.shift {
-                    self.pause_or_resume();
-                } else if m.alt {
-                    if self.state.is_paused() {
-                        self.single_step();
-                    }
-                } else {
-                    self.toggle_play(ctx);
+            || self.gizmo.is_some()
+            || owner == Shortcuts::Blocked
+        {
+            return;
+        }
+        let game_focus = owner == Shortcuts::Game;
+        // 只有游戏取得键盘时才允许释放其焦点，不能穿过菜单或文本框操作。
+        if game_focus && m.shift && !m.command && !m.alt && pressed(Key::Escape) {
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Escape));
+            self.game.release_focus(ctx);
+            return;
+        }
+        if m.command
+            && !(m.shift && m.alt)
+            && pressed(Key::P)
+            && (self.state.is_playing() || (!m.shift && !m.alt))
+            && ctx.input_mut(|i| i.consume_key(m, Key::P))
+        {
+            if m.shift {
+                self.pause_or_resume();
+            } else if m.alt {
+                if self.state.is_paused() {
+                    self.single_step();
                 }
-                return;
+            } else {
+                self.toggle_play(ctx);
             }
+            return;
         }
         if game_focus {
             if pressed(Key::F11) {
                 self.immersive = !self.immersive;
             }
-            return;
-        }
-        if blocked {
             return;
         }
         if m.alt && !m.command && !m.shift && self.hud.is_none() && self.game.scene_visible {

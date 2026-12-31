@@ -178,6 +178,15 @@ fn conflicting_catalog_does_not_replace_a_drag_or_the_other_entry() {
 
 #[test]
 fn edge_scroll_reaches_the_last_index_in_one_drag() {
+    scroll_to_last(false);
+}
+
+#[test]
+fn edge_scroll_keeps_the_visible_target_when_hover_moves_after_release() {
+    scroll_to_last(true);
+}
+
+fn scroll_to_last(move_after: bool) {
     let tmp = fixture();
     let path = tmp.0.join("project.xgc");
     let mut manifest = load_project(&path).unwrap();
@@ -209,7 +218,16 @@ fn edge_scroll_reaches_the_last_index_in_one_drag() {
     }
     let end = end.expect("拖到滚动区下缘仍看不到末项");
     ui.frame(vec![egui::Event::PointerMoved(end)]);
-    ui.button(end, false);
+    if move_after {
+        let hover = egui::pos2(22., 55.);
+        ui.frame(vec![
+            super::super::gpu::pointer(end, false),
+            egui::Event::PointerMoved(hover),
+        ]);
+        assert_eq!(ui.ctx.pointer_hover_pos(), Some(hover));
+    } else {
+        ui.button(end, false);
+    }
     click(&mut ui, "Save Settings");
     let saved = load_project(&path).unwrap().scene_catalog;
     assert_eq!(saved.build_order.last().unwrap(), ENTRY);

@@ -4,13 +4,11 @@ use crate::app::theme::*;
 use crate::hierarchy::parenting::Moving;
 
 pub(super) fn dropped(ui: &egui::Ui, response: &egui::Response) -> Option<Moving> {
-    response.dnd_hover_payload::<Moving>()?;
+    let drop = crate::app::clicks::drop_target::<Moving>(response)?;
     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     ui.painter()
         .rect_stroke(response.rect.shrink(1.), 2., egui::Stroke::new(1.5, BLUE));
-    response
-        .dnd_release_payload::<Moving>()
-        .map(|item| (*item).clone())
+    drop.released.then(|| (*drop.item).clone())
 }
 
 impl EditorApp<'_> {

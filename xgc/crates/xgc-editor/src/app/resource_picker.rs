@@ -88,7 +88,8 @@ impl ResourceField<'_> {
             res.request_focus();
         }
         if ui.is_enabled() {
-            if let Some(asset) = res.dnd_hover_payload::<AssetEntry>() {
+            let target = crate::app::clicks::drop_target::<AssetEntry>(&res);
+            if let Some(asset) = target.as_ref().map(|t| &t.item) {
                 let ok = asset.kind == self.slot.kind();
                 ui.painter().rect_stroke(
                     res.rect,
@@ -101,7 +102,7 @@ impl ResourceField<'_> {
                     egui::CursorIcon::NotAllowed
                 });
             }
-            if let Some(asset) = res.dnd_release_payload::<AssetEntry>() {
+            if let Some(asset) = target.filter(|t| t.released).map(|t| t.item) {
                 self.action
                     .set(Some((self.slot, ResourceAction::Drop(asset.path.clone()))));
             } else if file && res.clicked_by(egui::PointerButton::Primary) {

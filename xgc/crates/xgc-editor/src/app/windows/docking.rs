@@ -301,23 +301,20 @@ impl EditorApp<'_> {
                 .on_hover_text(
                     "Drag onto another tab to move. Double-click to maximize or restore.",
                 );
-            response.dnd_set_drag_payload(tab);
+            if response.drag_started_by(egui::PointerButton::Primary) {
+                response.dnd_set_drag_payload(tab);
+            }
             if response.clicked() {
                 windows.groups.select(tab);
             }
             if crate::app::clicks::twice(&response, tab) {
                 windows.change = Some(Change::Zoom(Some(tab)));
             }
-            if response
-                .dnd_hover_payload::<Tab>()
-                .is_some_and(|other| *other != tab)
+            if let Some(drop) =
+                crate::app::clicks::drop_target::<Tab>(&response).filter(|drop| *drop.item != tab)
             {
                 let rect = response.rect;
-                let after = ui.input(|i| {
-                    i.pointer
-                        .hover_pos()
-                        .is_some_and(|p| p.x >= rect.center().x)
-                });
+                let after = drop.point.x >= rect.center().x;
                 let x = if after {
                     rect.right() + 1.
                 } else {
@@ -325,9 +322,9 @@ impl EditorApp<'_> {
                 };
                 ui.painter()
                     .vline(x, rect.y_range(), egui::Stroke::new(2., BLUE));
-                if let Some(source) = response.dnd_release_payload::<Tab>() {
+                if drop.released {
                     let target = windows.groups.owner(tab).unwrap();
-                    windows.change = Some(Change::Place(*source, target, Some((tab, after))));
+                    windows.change = Some(Change::Place(*drop.item, target, Some((tab, after))));
                     ui.ctx().request_repaint();
                 }
             }
@@ -444,8 +441,7 @@ impl EditorApp<'_> {
 
 pub(super) fn zoom_shortcut(ui: &Ui) -> bool {
     ui.rect_contains_pointer(ui.max_rect())
-        && !ui.ctx().wants_keyboard_input()
-        && !ui.memory(|m| m.any_popup_open())
+        && crate::app::clicks::shortcuts(ui.ctx()) == crate::workspace_input::Shortcuts::Editor
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Space))
 }
 

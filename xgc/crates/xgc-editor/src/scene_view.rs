@@ -7,6 +7,8 @@ use xgc_render::{
 };
 use xgc_world::World;
 
+#[cfg(test)]
+pub(crate) mod first_frame;
 pub(crate) mod flags;
 mod guides;
 pub(crate) mod lens;

@@ -148,7 +148,8 @@ impl EditorApp<'_> {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click());
         response.context_menu(|ui| self.create_menu(ui));
         self.tree.menu_open |= response.context_menu_opened();
-        if let Some(asset) = response.dnd_hover_payload::<AssetEntry>() {
+        let target = crate::app::clicks::drop_target::<AssetEntry>(&response);
+        if let Some(asset) = target.as_ref().map(|t| &t.item) {
             let valid = asset.kind == AssetKind::Model && self.state.project_root().is_some();
             ui.ctx().set_cursor_icon(if valid {
                 egui::CursorIcon::Copy
@@ -160,7 +161,7 @@ impl EditorApp<'_> {
                     .rect_stroke(rect.shrink(1.), 3., egui::Stroke::new(1., BLUE));
             }
         }
-        if let Some(asset) = response.dnd_release_payload::<AssetEntry>() {
+        if let Some(asset) = target.filter(|t| t.released).map(|t| t.item) {
             if asset.kind == AssetKind::Model {
                 self.add_model(Some(asset.path.clone()));
             } else {

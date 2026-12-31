@@ -138,30 +138,31 @@ impl SceneManager {
         for (i, file) in rows.into_iter().enumerate() {
             let included = i < order.len();
             let source = moving.as_ref().is_some_and(|drag| drag.scene == file.scene);
-            let row = ui
-                .push_id(&file.scene, |ui| {
-                    let stacked = ui.available_width() < 465.;
-                    let mut buttons = |ui: &mut Ui| {
-                        if let Some(action) = self.controls(ui, file, i) {
-                            edit = Some(action);
-                        }
-                    };
-                    ui.horizontal(|ui| {
-                        scene_label(ui, file, i, &self.list, source, stacked);
-                        if !stacked {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                &mut buttons,
-                            );
-                        }
-                    });
-                    if stacked {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+            let row = ui.push_id(&file.scene, |ui| {
+                let stacked = ui.available_width() < 465.;
+                let mut buttons = |ui: &mut Ui| {
+                    if let Some(action) = self.controls(ui, file, i) {
+                        edit = Some(action);
                     }
-                })
-                .response;
-            if included && moving.is_some() {
-                edit = drop_scene(ui, &row, &self.list, i).or(edit);
+                };
+                ui.horizontal(|ui| {
+                    scene_label(ui, file, i, &self.list, source, stacked);
+                    if !stacked {
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            &mut buttons,
+                        );
+                    }
+                });
+                if stacked {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+                }
+                // 松手时滚动区可能已经排到下一帧。按此场景上次显示的行命中，
+                // 用本次排版的位置画插入线，不能把同帧后续移动当成落点。
+                (included && moving.is_some()).then(|| ui.response())
+            });
+            if let Some(shown) = row.inner {
+                edit = drop_scene(ui, &shown, row.response.rect, &self.list, i).or(edit);
             }
         }
         if edit.is_some_and(|action| self.list.edit(action)) {
@@ -312,23 +313,22 @@ fn edge_scroll(ui: &Ui) {
     }
 }
 
-fn drop_scene(ui: &Ui, row: &egui::Response, list: &SceneList, i: usize) -> Option<Edit> {
-    let pointer = ui.input(|i| i.pointer.hover_pos());
-    if let Some(drag) = row.dnd_hover_payload::<Moving>() {
+fn drop_scene(
+    ui: &Ui,
+    row: &egui::Response,
+    drawn: egui::Rect,
+    list: &SceneList,
+    i: usize,
+) -> Option<Edit> {
+    if let Some(drop) = super::clicks::drop_target::<Moving>(row) {
         // 拖动始终以原顺序计算插入点。只在左键有效落下时改草稿一次。
-        let after = pointer.is_some_and(|pos| pos.y >= row.rect.center().y);
-        if let Some(edit) = list.insertion(&drag, i, after) {
-            let y = if after {
-                row.rect.bottom()
-            } else {
-                row.rect.top()
-            };
+        let after = drop.point.y >= row.rect.center().y;
+        if let Some(edit) = list.insertion(&drop.item, i, after) {
+            let y = if after { drawn.bottom() } else { drawn.top() };
             ui.painter()
-                .hline(row.rect.x_range(), y, egui::Stroke::new(2., BLUE));
+                .hline(drawn.x_range(), y, egui::Stroke::new(2., BLUE));
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            if ui.input(|i| i.pointer.primary_released())
-                && row.dnd_release_payload::<Moving>().is_some()
-            {
+            if drop.released {
                 return Some(edit);
             }
         }

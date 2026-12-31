@@ -28,6 +28,7 @@ mod scene_view;
 mod scratch;
 mod script_editor;
 mod transform_ops;
+mod workspace_input;
 pub use app::run;
 pub use assets_ops::{AssetEntry, AssetKind};
 pub use scene_ops::changes as scene_changes;
