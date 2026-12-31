@@ -201,7 +201,7 @@ def main():
     mode.add_argument("--task", help="只输出此任务的完整测试名，每行一项")
     mode.add_argument("--pending", metavar="TASK", help="只列出此任务在原操作表中尚未登记的原测试名")
     args = parser.parse_args()
-    source = Path(__file__).resolve().parents[1] / "evidence/ui02.tsv"
+    source = Path(__file__).resolve().parents[1] / "ui02.tsv"
     try:
         if args.report:
             names, skipped = report(args.report)

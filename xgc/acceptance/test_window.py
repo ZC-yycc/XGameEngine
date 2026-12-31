@@ -7,18 +7,13 @@ from statistics import median
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
-from unittest.mock import patch
 from zipfile import ZipFile
 
-from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_pairs, verify_stage_pair, verify_window_batch
-
-sys.path.insert(0, str(Path(__file__).resolve().parent / "s6/native"))
-import capture
-from patch_display import patch_display_app
-from prepare import HERE, isolate_lock
+from editor import INPUTS
 from program_image import digest
+from window import (EVIDENCE, budgets, inspect, inspect_clicks, paired_runs, verify,
+                    verify_pairs, verify_stage_pair, verify_window_batch)
 
 
 class NativeWindowTests(unittest.TestCase):
@@ -32,6 +27,38 @@ class NativeWindowTests(unittest.TestCase):
         self.assertNotEqual(altered, self.logs[group])
         with self.assertRaises(ValueError):
             inspect(altered, group)
+
+    def test_reject_relabelled_root_window(self):
+        # 只替换清单，不动十五份原始帧。旧帧不能用新的工程摘要和程序标识参加验收。
+        record = json.loads((EVIDENCE / "receipt.json").read_bytes())
+        for change in (
+            {"binary_sha256": {"act": "f" * 64}, "fixture": INPUTS},
+            {"binary_sha256": {**record["binary_sha256"], "base": record["binary_sha256"]["head"]}},
+            {"fixture": INPUTS},
+        ):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "frames.zip").write_bytes((EVIDENCE / "frames.zip").read_bytes())
+                (root / "receipt.json").write_text(json.dumps({**record, **change}), encoding="utf8")
+                with self.assertRaisesRegex(ValueError, "归档"):
+                    verify(root)
+
+    def test_reject_relabelled_clicks(self):
+        # 不能把另一组的真实程序摘要赋给这组日志。两者使用相同的城市工程。
+        with ZipFile(EVIDENCE / "display.zip") as display:
+            other = json.loads(display.read("receipt.json"))["binary_sha256"]
+        for change in ({"binary_sha256": "f" * 64, "fixture": INPUTS},
+                       {"binary_sha256": other}, {"fixture": INPUTS}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                archive = Path(tmp) / "paint.zip"
+                with ZipFile(EVIDENCE / "paint.zip") as original, ZipFile(archive, "x") as output:
+                    for name in original.namelist():
+                        data = original.read(name)
+                        if name == "receipt.json":
+                            data = json.dumps({**json.loads(data), **change})
+                        output.writestr(name, data)
+                with self.assertRaisesRegex(ValueError, "归档"):
+                    verify_window_batch(archive, "act")
 
     def test_baseline_cannot_replace_editor(self):
         with self.assertRaises(ValueError):
@@ -115,16 +142,11 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual((report["final_unavailable"], report["final_peak"]), (0, 0))
         self.assertGreater(report["first_half_output_upper"], report["second_half_output_upper"])
 
-    def test_only_display_build_replaces_the_vulkan_backend(self):
-        source = (Path(__file__).resolve().parents[1] / "Cargo.lock").read_text(encoding="utf-8")
-        for display in (True, False):
-            lock, checksums = isolate_lock(source, display)
-            self.assertEqual(set(checksums), {"egui-wgpu", "wgpu-hal"} if display else {"egui-wgpu"})
-            for package in tomllib.loads(lock)["package"]:
-                if package["name"] in ("wgpu-hal", "egui-wgpu"):
-                    self.assertEqual(package["name"] in checksums, "source" not in package)
-        with self.assertRaisesRegex(ValueError, "ash"):
-            isolate_lock(source.replace("0.38.0+1.3.281", "0.38.1"), True)
+    def test_archived_report_is_identified_as_historical(self):
+        command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).with_name("window.py"))]
+        run = subprocess.run(command, capture_output=True, encoding="utf8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.splitlines()[0], "S6 archived native evidence only")
 
     def test_display_clock_and_present_identity(self):
         with ZipFile(EVIDENCE / "display.zip") as logs:
@@ -261,22 +283,9 @@ class NativeWindowTests(unittest.TestCase):
     def reject_display_capture(self, group, reason):
         with ZipFile(EVIDENCE / f"{group}.zip") as logs:
             raw = logs.read(f"{group}-5.log")
-        pid = inspect(raw, group)[0]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            exe = root / "sample.exe"
-            exe.write_bytes(b"probe")
-            with patch.object(capture, "verify_city"), patch.object(subprocess, "Popen") as start:
-                child = start.return_value.__enter__.return_value
-                child.pid = int(pid)
-
-                def write_log(**_):
-                    start.call_args.kwargs["stdout"].write(raw)
-                    return 0
-
-                child.wait.side_effect = write_log
-                with self.assertRaisesRegex(ValueError, reason):
-                    capture.capture(exe, root, "display", root / "old.log", digest(exe))
+        inspect(raw, group)
+        with self.assertRaisesRegex(ValueError, reason):
+            inspect(raw, "immediate")
 
     def test_capture_requires_calibrated_queue_and_device(self):
         # 旧样本有队列结束时刻，但只有首像素做过校时，不能分解两者之间的延迟。
@@ -397,28 +406,9 @@ class NativeWindowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "未收到完整返回"):
                 inspect(archive.read("desk-1.log"), "act")
 
-    def test_new_capture_requires_proof_of_each_native_click(self):
-        # 旧样本的顺延计数为零，但没有保留投递时机，不能当作新入口的复验。
-        raw = self.logs["act"]
-        pid = inspect(raw, "act")[0]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            exe = root / "test.exe"
-            exe.write_bytes(b"probe")
-            log = root / "trial.log"
-            with patch.object(capture, "verify_city"), patch.object(subprocess, "Popen") as start:
-                child = start.return_value.__enter__.return_value
-                child.pid = int(pid)
-
-                def write_log(**_):
-                    start.call_args.kwargs["stdout"].write(raw)
-                    return 0
-
-                child.wait.side_effect = write_log
-                with self.assertRaisesRegex(ValueError, "点击回执"):
-                    capture.capture(exe, root, "actions", log, digest(exe))
-                start.assert_called_once()
-                self.assertEqual(log.read_bytes(), raw)
+    def test_actions_alone_cannot_prove_click_delivery(self):
+        with self.assertRaisesRegex(ValueError, "点击回执"):
+            inspect_clicks(self.logs["act"])
 
     def test_five_paint_runs_and_click_receipts(self):
         archive = EVIDENCE / "paint.zip"
@@ -436,27 +426,23 @@ class NativeWindowTests(unittest.TestCase):
             with self.subTest(record=altered), self.assertRaisesRegex(ValueError, "点击回执"):
                 inspect_clicks(raw.replace(line, altered))
 
-    def test_interruption_preserves_raw_logs_without_completing_batch(self):
-        with tempfile.TemporaryDirectory() as tmp, ZipFile(EVIDENCE / "paint.zip") as logs:
-            root = Path(tmp) / "run"
-            raw = logs.read("act-1.log")
-
-            def process(exe, city, mode, output, expected):
-                if output.name == "act-1.log":
-                    output.write_bytes(raw)
-                    return {}
-                output.write_bytes(b"incomplete")
-                raise ValueError("采集提前终止")
-
-            with patch.object(capture, "capture", side_effect=process) as launch:
-                with self.assertRaisesRegex(ValueError, "提前终止"):
-                    capture.batch(None, None, root, "unused", "actions")
-                with self.assertRaises(FileExistsError):
-                    capture.batch(None, None, root, "unused", "actions")
-                self.assertEqual(launch.call_count, 2)
-                self.assertEqual((root / "act-1.log").read_bytes(), raw)
-                self.assertEqual((root / "act-2.log").read_bytes(), b"incomplete")
-                self.assertFalse((root / "paint.zip").exists())
+    def test_incomplete_or_mismatched_process_logs_cannot_pass(self):
+        for failure, reason in (("missing", "日志缺失"), ("pid", "来源不符"), ("digest", "来源不符")):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                archive = Path(tmp) / "paint.zip"
+                with ZipFile(EVIDENCE / "paint.zip") as original, ZipFile(archive, "x") as output:
+                    receipt = json.loads(original.read("receipt.json"))
+                    for name in original.namelist():
+                        if name == "receipt.json" or (name == "act-5.log" and failure == "missing"):
+                            continue
+                        output.writestr(name, original.read(name))
+                    if failure == "pid":
+                        receipt["runs"]["act-2.log"]["pid"] += 1
+                    elif failure == "digest":
+                        receipt["runs"]["act-2.log"]["sha256"] = "0" * 64
+                    output.writestr("receipt.json", json.dumps(receipt))
+                with self.assertRaisesRegex(ValueError, reason):
+                    verify_window_batch(archive, "act")
 
 
 class ContinuityTests(unittest.TestCase):
@@ -491,30 +477,12 @@ class ContinuityTests(unittest.TestCase):
         self.assertIn("continuous unavailable=257/300", run.stdout)
         self.assertNotIn("mailbox unavailable=", run.stdout)
 
-    def test_generated_app_sets_one_readback_boundary(self):
-        # 托管机无需已有 Vulkan 设备或驱动缓存，也应当能验证生成的应用入口。
-        app = patch_display_app((HERE / "native_s6.rs").read_text(encoding="utf8"))
-        self.assertIn('Some("continuous") => 60,', app)
-        self.assertIn('Some("display" | "mailbox") => 30,', app)
-        self.assertEqual(app.count("wgpu::hal::vulkan::xgc_display::set_samples(samples);"), 1)
-        self.assertIn("if self.frames.len() == self.samples {", app)
-        self.assertIn("count: (self.samples * 2) as u32", app)
-        self.assertIn("self.samples * VIEWPORT_PASSES.len()", app)
-        hal = (HERE / "display.rs").read_text(encoding="utf8")
-        self.assertIn("resize(raw, swapchain, samples as u32)", hal)
-        self.assertIn("Vec::with_capacity(2 * samples + 3)", hal)
-        self.assertIn("assert_eq!(self.frames.len(), self.samples);", hal)
-
-    def test_collection_alternates_duration_and_never_reuses_a_directory(self):
-        with tempfile.TemporaryDirectory() as temp:
-            out = Path(temp) / "pairs"
-            with patch.object(capture, "archive") as archive, patch.object(capture, "capture") as start:
-                capture.batch(None, None, out, "unused", "continuity")
-                self.assertEqual([call.args[2] for call in start.call_args_list],
-                                 ["display", "continuous", "continuous", "display"] * 2 + ["display", "continuous"])
-                self.assertEqual(len(archive.call_args.args[2]), 10)
-                with self.assertRaises(FileExistsError):
-                    capture.batch(None, None, out, "unused", "continuity")
+    def test_continuity_and_mode_comparisons_have_five_alternating_pairs(self):
+        for alternative in ("continuous", "mailbox"):
+            runs = list(paired_runs(alternative))
+            self.assertEqual([group for _, group in runs],
+                             ["immediate", alternative, alternative, "immediate"] * 2 + ["immediate", alternative])
+            self.assertEqual(len({name for name, _ in runs}), 10)
 
 
 if __name__ == "__main__":

@@ -2,25 +2,16 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use xgc_base::EntityId;
-use xgc_store::{
-    save_project, save_world, ProjectContent, ProjectManifest, PROJECT_FORMAT_VERSION,
-};
-use xgc_world::{Camera, GlobalTransform, MeshRenderer, Name, Parent, Transform, World};
+use xgc_world::{Name, World};
 
 use super::{egui, install_fonts, EditorApp};
+use crate::city::{Fixture, DISTRICTS, ENTITIES, MESHES, SCENE};
 use crate::EditorState;
 
 mod viewport;
 
-const ENTITIES: usize = 50_000;
-const DISTRICTS: usize = 50;
-const BUILDINGS: usize = 999;
-const MESHES: usize = 2_000;
-const SCENE: &str = "scenes/city.json";
 const SCREEN: [f32; 2] = [1280.0, 720.0];
 const IDLE_SAMPLES: usize = 32;
 const ACTION_SAMPLES: usize = 10;
@@ -104,115 +95,6 @@ fn report(label: &str, samples: &[Duration]) {
 fn report_alloc(label: &str, sample: Sample) {
     let (calls, bytes) = sample.allocations.unwrap();
     println!("s6 {label} rust_test_thread_alloc_calls={calls} rust_requested_bytes={bytes}");
-}
-
-struct Fixture {
-    root: PathBuf,
-    initial_hash: u64,
-    targets: [EntityId; 2],
-}
-
-impl Fixture {
-    fn write() -> Self {
-        let mut world = World::new();
-        let mut targets = Vec::new();
-        for district in 0..DISTRICTS {
-            let root = world.spawn((
-                Name {
-                    value: format!("district-{district:03}"),
-                },
-                Transform::default(),
-            ));
-            let parent = world.entity(root).unwrap();
-            for building in 1..=BUILDINGS {
-                if district == DISTRICTS - 1 && building == BUILDINGS {
-                    break; // 最后一个位置留给相机，场景总数仍为 50,000。
-                }
-                let name = Name {
-                    value: format!("building-{district:03}-{building:03}"),
-                };
-                let parent = Parent { entity: parent };
-                if building % 25 == 3 {
-                    let column = (building - 1) / 25;
-                    world.spawn((
-                        name,
-                        parent,
-                        GlobalTransform {
-                            position: [
-                                column as f32 * 2.0 - 39.0,
-                                district as f32 * 2.0 - 49.0,
-                                0.0,
-                            ],
-                            ..Default::default()
-                        },
-                        MeshRenderer {
-                            model: "builtin://cube".into(),
-                        },
-                    ));
-                } else {
-                    let key = world.spawn((name, parent, Transform::default()));
-                    if district == 0 && building <= 2 {
-                        targets.push(world.entity(key).unwrap());
-                    }
-                }
-            }
-        }
-        world.spawn((
-            Name {
-                value: "editor-camera".into(),
-            },
-            Camera::default(),
-            GlobalTransform {
-                position: [0.0, 0.0, 105.0],
-                ..Default::default()
-            },
-        ));
-        assert_eq!(world.len(), ENTITIES);
-        assert_eq!(world.count::<Parent>(), ENTITIES - DISTRICTS - 1);
-        assert_eq!(world.count::<MeshRenderer>(), MESHES);
-
-        // PID 可能被 Windows 复用。每轮必须从独立目录写出项目，不能借用上一轮的产物。
-        let parent = std::env::var_os("XGC_S6_OUTPUT_ROOT")
-            .map_or_else(|| std::env::temp_dir().join("xgc-s6"), PathBuf::from);
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = parent.join(format!("project-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(parent).unwrap();
-        std::fs::create_dir(&root).unwrap();
-        save_world(&root.join(SCENE), &world.world_data()).unwrap();
-        save_project(
-            &root.join("project.xgc"),
-            &ProjectManifest {
-                format_version: PROJECT_FORMAT_VERSION,
-                game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
-                native_plugins: Vec::new(),
-                name: "S6 Editor City".into(),
-                next_entity_id: world.next_entity_id().raw(),
-                scene_catalog: xgc_store::SceneCatalog::from_world_paths(SCENE, [SCENE]),
-                content: ProjectContent {
-                    models: "Resources".into(),
-                    textures: "Resources".into(),
-                    audio: "Resources".into(),
-                    shaders: None,
-                    prefabs: "Prefabs".into(),
-                    scripts: "Scripts".into(),
-                },
-                search_paths: Vec::new(),
-                input: None,
-                render: Default::default(),
-                quality: Default::default(),
-                layers: Default::default(),
-            },
-        )
-        .unwrap();
-        Self {
-            root,
-            initial_hash: world.state_hash(),
-            targets: targets.try_into().unwrap(),
-        }
-    }
 }
 
 #[derive(Clone, Copy)]

@@ -8,6 +8,8 @@ mod authoring;
 #[cfg(windows)]
 mod build_ops;
 #[cfg(test)]
+mod city;
+#[cfg(test)]
 mod fixtures;
 mod game_view;
 mod gizmo;

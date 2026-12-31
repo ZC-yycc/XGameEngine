@@ -1,16 +1,37 @@
 # S6 Editor City 收据
 
+> **体裁为验收说明。** 当前可复验场景与编辑事务，实窗记录只供历史复核。新界面的实窗和性能验收按 [UI24](../m3-mouse/编辑器框架重构.md#ui24-恢复测试及实窗探针) 执行。
+
+## 五万实体编辑回归
+
+[固定工程与测试](../../crates/xgc-editor/src/city.rs)与离屏测试共用场景生成器。按[同机互斥](../../../tools/README.md#同机验证互斥)在独立树的 CPU 验证环境执行。使用全新的临时配置和临时目录，从仓库根运行下列命令。三项均须通过才能确认工程打开及编辑行为。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --nocapture city::
+if ($LASTEXITCODE) { throw 'S6 场景或编辑断言失败' }
+```
+
+- 同名对象切换或撤销后，之前的字段事务必须拒绝写入。修改第二项不能影响第一项。
+- 先直接读取新写出的场景，再用 `EditorState` 与检查器字段事务按编号修改 `core.name.value`。预热一次，交替选择 1、2 号实体各五轮。每次核对改名、重复提交、撤销、重做与恢复后的选择、世界哈希和历史。此项不验证窗口、键盘焦点或工程加载。
+- 打开工程时逐个对照 2,000 个网格的世界位置。分别核对原始场景、层级刷新、编辑打开和只读打开，均须保持 `ac57d14b6fbfaecc`。完成同样的编辑并重开，工程与场景文件的内容和修改时间都应保持不变。
+
+## 实窗恢复条件
+
+已移除按控件文字注入消息、改写绘制与交换链源码的程序及其构建和采集脚本。UI24 直接接入生产窗口，保留下列判据。
+
+- 按实体、字段路径与操作定位，验证根窗口身份、输入焦点、一次按下与一次松开、实际命中及呈现结果。每进程十轮共 60 步、50 次点击，五个独立进程。额外移动、错目标、丢帧、重复输入和错误回执均须导致验收失败。异常停止时保留原始日志，禁止复用目录补跑。
+- 核对程序与工程摘要、真实视口纹理、七个 GPU 通道、合成和实际提交。每轮只在第 30 或 60 帧末尾读回一次。保留模式与时长两组交错配对、设备与队列校时、首像素和缺测统计。不得将合成或呈现返回当作上屏。
+- 新采集使用新程序及当次工程。下列归档保留当时的程序和输入，只用于回溯差异。复核历史结果不抵扣新采集。
+
 ## 2026-12-28 中档自动验收
 
 [采集与复核脚本](../editor.py)调用[生产编辑器控件的五万实体工作流](../../crates/xgc-editor/src/app/editor_city_tests.rs)。同一份 Release 程序先跑五个计时进程，再跑五个由 [WDDM 采集器](../measure-memory.ps1)单独观测的进程。十次各自新建项目，核对 50,000 个实体、49,949 条父子关系、2,000 个绘制项及项目清单和场景的 SHA-256。场景采用原生 v7 格式，大小为 19,780,357 B，开始和完成撤销后的世界哈希均为 `ac57d14b6fbfaecc`。
 
-在 `xgc/` 下执行。前两条可在没有显卡的机器复核[入库收据](evidence/editor-20261228/)。后两条用于在带显卡的 Windows 上采集和复查新批次，需要 Python 3.11 以上、PowerShell 7、离线 Cargo 依赖、WDDM 计数器和支持时间戳的硬件适配器。使用尚不存在的输出目录，计量期间独占 GPU。
+在 `xgc/` 下离线复核[入库收据](evidence/editor-20261228/)。
 
 ```powershell
 python -B -X utf8 acceptance/test_editor.py
 python -B -X utf8 acceptance/editor.py
-python -B -X utf8 acceptance/editor.py --capture ../tmp/s6-mid
-python -B -X utf8 acceptance/editor.py ../tmp/s6-mid
 ```
 
 ### 验收口径
@@ -44,7 +65,7 @@ i7-10700、RTX 2060、Vulkan 610.88、Windows、Rust 1.98.1 MSVC Release。UI 12
 
 ## 2026-12-28 原生根窗口与编辑操作
 
-XGC 编辑器按[上屏与延迟约定](../README.md#上屏与延迟约定)请求 `AutoNoVsync`，最大在途帧数请求为 1。播放器不变。旧配置直接采用 eframe 的 `AutoVsync` 和未指定的在途帧数。[入口回归](../../crates/xgc-editor/src/app.rs)先读到 `AutoVsync` 失败，改动后通过。改前首个 30 帧进程的取图 p99 为 48.4763 ms，`present` 调用为 0.1682 ms。该进程只作定位，不计入配对。
+本次归档的 XGC 编辑器按[上屏与延迟约定](../README.md#上屏与延迟约定)请求 `AutoNoVsync`，最大在途帧数请求为 1。播放器不变。旧配置直接采用 eframe 的 `AutoVsync` 和未指定的在途帧数。[入口回归](../../crates/xgc-editor/src/app.rs)先读到 `AutoVsync` 失败，改动后通过。改前首个 30 帧进程的取图 p99 为 48.4763 ms，`present` 调用为 0.1682 ms。该进程只作定位，不计入配对。
 
 ### 同机五对
 
@@ -66,7 +87,7 @@ XGC 编辑器按[上屏与延迟约定](../README.md#上屏与延迟约定)请�
 
 ### 控件操作
 
-[实窗操作程序](native/actions.rs)在同一原生窗口单独测量，关闭时间戳查询。每进程先验证 30 帧稳态和回执，再做十轮操作，交替选择实体 1 和 2。按生产图元文字中心定位，等指针稳定 60 ms，仅向本进程根窗口发送 Win32 消息。系统补发桌面坐标时只重新悬停。按下和松开各一次，均须命中预定位置。输入走 End 与 X 的键盘消息，文本由窗口系统生成。测试程序不移动系统光标。按下与松开的坐标都从 winit 送到 egui 的事件核验。前置的选中实体 2、改名、撤销、重做、撤销由状态 API 准备，均不算入操作样本。
+实窗操作程序在同一原生窗口单独测量，关闭时间戳查询。每进程先验证 30 帧稳态和回执，再做十轮操作，交替选择实体 1 和 2。按生产图元文字中心定位，等指针稳定 60 ms，仅向本进程根窗口发送 Win32 消息。系统补发桌面坐标时只重新悬停。按下和松开各一次，均须命中预定位置。输入走 End 与 X 的键盘消息，文本由窗口系统生成。测试程序不移动系统光标。按下与松开的坐标都从 winit 送到 egui 的事件核验。前置的选中实体 2、改名、撤销、重做、撤销由状态 API 准备，均不算入操作样本。
 
 计时帧取点击或收到字符的那次生产更新和网格生成。下一帧先收齐相同 HWND 的呈现回执，再核对名字、选中实体、撤销栈、重做栈和世界哈希。输入与重做的值必须相同，撤销与最终恢复必须回到 `ac57d14b6fbfaecc`。悬停等待和核对用时均在操作帧之外。每次启动前后核验程序和项目摘要。
 
@@ -93,7 +114,7 @@ XGC 编辑器按[上屏与延迟约定](../README.md#上屏与延迟约定)请�
 
 2026-12-28 在 `7ee3d71` 上用失败记录中的坐标回放按下、松开和移动。旧入口在 egui 收到当前帧之前拆走了第三个事件，下一帧再插回队首。仅凭顺延为零的汇总也无法还原点击的投递时机。
 
-[隔离采集器](native/surface_probe.rs)现在等 winit 0.30.13 取到本进程根窗口的 `WM_PAINT`，在正常分派前用 [SendMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagew) 同步发送悬停或点击。只匹配本线程待处理的根窗口，发送前清空待办并复核进程身份。钩子返回 `false`，不吞消息、不主动发送重绘。生产编辑器、控件和重绘调度均未改动。原始输入改为只读，同一帧必须恰有一对位置正确的按下和松开。复现额外移动会立即拒绝，三个输入事件均留在原帧。
+当时的隔离采集器等 winit 0.30.13 取到本进程根窗口的 `WM_PAINT`，在正常分派前用 [SendMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagew) 同步发送悬停或点击。只匹配本线程待处理的根窗口，发送前清空待办并复核进程身份。钩子返回 `false`，不吞消息、不主动发送重绘。生产编辑器、控件和重绘调度均未改动。原始输入改为只读，同一帧必须恰有一对位置正确的按下和松开。复现额外移动会立即拒绝，三个输入事件均留在原帧。
 
 使用独立复跑的封存项目和同一份 Release 隔离程序，连续五个进程共完成 300 步。每进程 50 个 `paint_click` 回执，逐条与操作序号、根窗口句柄、坐标和随后完成呈现的编辑结果对应。50 步键盘输入均未产生点击。五轮松开后同帧追加移动均为零，关窗回调均为 `Dropped`。各类 UI p99 的五轮中位数如下，单位为毫秒。
 
@@ -101,13 +122,13 @@ XGC 编辑器按[上屏与延迟约定](../README.md#上屏与延迟约定)请�
 |---:|---:|---:|---:|---:|---:|
 | 1.9493 | 2.0468 | 1.8085 | 1.8002 | 1.7335 | 1.9430 |
 
-[五轮原始记录](evidence/window-20261228/paint.zip)保留进程号、程序及项目摘要和日志。采集时分别启动第一轮和其余四轮，未补跑。下方批量命令将同一流程串行执行。首次异常即停，保留新目录，不能补入其他轮次。本次验证限同机根窗口输入与呈现返回，未复测第二块显示器，也未测桌面实际显示时刻。[验收机内存诊断失败](../s5/README.md#2026-12-28-验收机与程序校验)，上述短时结果不用于替代健康机器上的 M5 整批验收。
+[五轮原始记录](evidence/window-20261228/paint.zip)保留进程号、程序及项目摘要和日志。采集时分别启动第一轮和其余四轮，未补跑。本次验证限同机根窗口输入与呈现返回，未复测第二块显示器，也未测桌面实际显示时刻。[验收机内存诊断失败](../s5/README.md#2026-12-28-验收机与程序校验)，上述短时结果不用于替代健康机器上的 M5 整批验收。
 
 ### 桌面首像素输出
 
 在同一台 RTX 2060（驱动 610.88）上另起五个进程，以原生根窗口 1280×720、生产视口 800×450、`AutoNoVsync → Immediate`、最大在途帧请求 1 复测。每轮预热 12 帧，再记 30 帧。[五轮原件](evidence/window-20261228/display.zip)包含程序与项目摘要、进程号、CPU / GPU 帧、呈现编号和驱动时间戳。仅测编辑态稳态窗口，未注入输入。这台机器仍有[内存诊断失败记录](../s5/README.md#2026-12-28-验收机与程序校验)，此处只复核计时路径和同机现象。
 
-[隔离构建](native/patch_display.py)只在指定 `--display` 时改写锁版 wgpu-hal 23.0.1 的副本。[测量模块](native/display.rs)在原始根窗口提交上附加 [VkPresentId2KHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentId2KHR.html)，编号为采样帧下标加一。只请求队列操作结束和首像素输出，目标时间为零。最后一个样本返回后才按顺序读取完整回报。按 [Vulkan 呈现阶段定义](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentStageFlagBitsEXT.html)，`FIRST_PIXEL_OUT` 是呈现引擎向显示硬件送出首像素的时刻。该表面不支持 `FIRST_PIXEL_VISIBLE`，无法推断面板实际发光时间。[阶段时间为零](https://docs.vulkan.org/refpages/latest/refpages/source/VkPastPresentationTimingEXT.html)只记为不可用，不能证明被替换或丢帧。
+当时仅显示计时实验使用修改过的 wgpu-hal 23.0.1 副本。测量模块在原始根窗口提交上附加 [VkPresentId2KHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentId2KHR.html)，编号为采样帧下标加一。只请求队列操作结束和首像素输出，目标时间为零。最后一个样本返回后才按顺序读取完整回报。按 [Vulkan 呈现阶段定义](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentStageFlagBitsEXT.html)，`FIRST_PIXEL_OUT` 是呈现引擎向显示硬件送出首像素的时刻。该表面不支持 `FIRST_PIXEL_VISIBLE`，无法推断面板实际发光时间。[阶段时间为零](https://docs.vulkan.org/refpages/latest/refpages/source/VkPastPresentationTimingEXT.html)只记为不可用，不能证明被替换或丢帧。
 
 两阶段各有独立的[本地时钟](https://docs.vulkan.org/refpages/latest/refpages/source/VkTimeDomainKHR.html)。仅对首像素输出做[主机校时](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetCalibratedTimestampsKHR.html)。[首次第五轮](evidence/window-20261228/sync-offset.log)的起止偏移点估计分别为 100 和 300 ns，超过原算法容差，整批终止。主机 QPC 每格 100 ns，校时调用本身横跨 6 格和 14 格。现以调用前后的 QPC 包住校时读数，加驱动最大偏差和两个主机读数的量化误差。前后偏移范围必须相交。估计耗时时按覆盖两次范围的外沿计算上下界，假定短采样期间偏移未越出此范围。[离线检查](../window.py)还要求全部 Vulkan 调用和 CPU 返回时刻能对齐到同一组 Painter 执行区间。缺回报、错序、异窗、时钟变更、只有 CPU 和 GPU 帧均拒绝。
 
@@ -134,7 +155,7 @@ XGC 编辑器按[上屏与延迟约定](../README.md#上屏与延迟约定)请�
 
 两批 45 个有效输出逐帧比较，全都满足**队列完成后等待的下界大于该帧提交至队列完成的上界**。其余 255 次首像素时间不可用。两批均未复现此前第五轮 48.41 ms 峰值。复算此前第五轮的第 27、29 帧，两次提交相隔 3.666700 ms，队列完成相隔 4.970976 ms，首像素输出相隔 16.666600 ms。末帧比前一次有效输出多等约 13 ms，其中队列完成间隔和输出间隔相差约 11.70 ms。每个间隔只在本阶段内相减，旧样本不能给出单帧的队列后绝对耗时。首像素完成前的等待还可能涉及窗口合成、驱动和刷新调度，目前无法再分。采集未改生产呈现策略，超限项继续开放。
 
-[首次分段试跑](evidence/window-20261228/stage-drift.log)只在采样两端校时，约 88 ms 内 GPU 和队列时钟相对主机分别漂移约 6 µs，固定偏移区间不相交。该次未计入两批。[采集器](native/display.rs)改为同时读取 QPC、设备、队列操作结束、首像素输出四个时钟。[设备 tick](https://docs.vulkan.org/refpages/latest/refpages/source/VkTimeDomainKHR.html)比对 GPU 合成 pass 末戳，两个[呈现阶段](https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainCalibratedTimestampInfoEXT.html)分别绑定同一条交换链。保留最后一帧预热、每次提交前后、读回前后共 63 个校时点。使用预分配缓冲，在样本外输出逐帧校时记录。校时本身会增加 CPU 工作，不能用来替代前文无插桩性能对照。
+[首次分段试跑](evidence/window-20261228/stage-drift.log)只在采样两端校时，约 88 ms 内 GPU 和队列时钟相对主机分别漂移约 6 µs，固定偏移区间不相交。该次未计入两批。采集器改为同时读取 QPC、设备、队列操作结束、首像素输出四个时钟。[设备 tick](https://docs.vulkan.org/refpages/latest/refpages/source/VkTimeDomainKHR.html)比对 GPU 合成 pass 末戳，两个[呈现阶段](https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainCalibratedTimestampInfoEXT.html)分别绑定同一条交换链。保留最后一帧预热、每次提交前后、读回前后共 63 个校时点。使用预分配缓冲，在样本外输出逐帧校时记录。校时本身会增加 CPU 工作，不能用来替代前文无插桩性能对照。
 
 [复算](../window.py)先检查有序性、各点与对应提交的关系和最短校时间隔能否分辨漂移。对 GPU 合成和队列结束，分别在各自时钟中找相邻校时点，以两端 QPC 调用范围、驱动偏差和主机量化误差限定完成时刻。首像素继续核验偏移范围，逐点复核并取覆盖所有读数的外沿。每帧先计算上下界，再汇总。新样本按两个固定刷新周期统计超限。历史样本仍只按最长实测间隔点名。
 
@@ -155,7 +176,7 @@ XGC 编辑器按[上屏与延迟约定](../README.md#上屏与延迟约定)请�
 | 复测 Immediate | 22/150 | 1.935 | 1.481 | 0.020 | 4.872 | 26.826 | 18.800 |
 | 复测 Mailbox | 23/150 | 1.919 | 1.659 | 0.059 | 4.845 | 28.448 | 18.963 |
 
-第 30 帧之后，[采集器](native/display.rs)先轮询显示回报，再提交下一帧。20 轮中每轮末帧的延迟下界都超过此前所有有效回报的上界（`final_peak`）。主统计保留全部帧，额外给出前 29 帧的上界（`nonfinal_output_upper`）。末帧缺测单列为 `final_unavailable`，不能拿上一个回报替代。历史 [display.zip](evidence/window-20261228/display.zip) 第五轮前 29 帧的上界仍达到 36.247 ms，且有四个有效样本的下界超限，单凭末帧无法解释。
+第 30 帧之后，采集器先轮询显示回报，再提交下一帧。20 轮中每轮末帧的延迟下界都超过此前所有有效回报的上界（`final_peak`）。主统计保留全部帧，额外给出前 29 帧的上界（`nonfinal_output_upper`）。末帧缺测单列为 `final_unavailable`，不能拿上一个回报替代。历史 [display.zip](evidence/window-20261228/display.zip) 第五轮前 29 帧的上界仍达到 36.247 ms，且有四个有效样本的下界超限，单凭末帧无法解释。
 
 这两批 88 次有效输出的最大上界为 32.972 ms，512 次缺测。没有复现历史超限，也无法据此判定延迟已消除。此项不包含输入到显示的全程测量。
 
@@ -184,48 +205,9 @@ B 前后半段分别收到 22 和 21 个有效时刻。五轮第 30 到 31 帧�
 
 ### 复跑
 
-[原始帧](evidence/window-20261228/frames.zip)和[摘要](evidence/window-20261228/receipt.json)随提交保存。托管机从帧号、设备时钟和操作前后状态重算。以下命令在 `xgc/` 下运行。
+[原始帧](evidence/window-20261228/frames.zip)和[摘要](evidence/window-20261228/receipt.json)随提交保存。[离线复核](../window.py)按实验组核对程序摘要和原工程，再从帧号、设备时钟和操作前后状态重算。冒用其他组的程序或当前工程均会被拒绝。以下命令在 `xgc/` 下运行。
 
 ```powershell
 python -B -X utf8 acceptance/test_window.py
 python -B -X utf8 acceptance/window.py
 ```
-
-在 64 位 Windows 上使用 100% 缩放、Vulkan 和同款测试显卡。先用项目打开测试生成独立项目。构建需要已缓存的锁版依赖，指定未占用的实验名。请在测试窗口自动关闭前保持桌面空闲。
-
-```powershell
-$env:XGC_S6_OUTPUT_ROOT = Join-Path $PWD "../tmp/s6-window-city"
-cargo test --release --locked --offline -p xgc-editor --lib -- app::editor_city_tests::editor_city_50k_project_open --exact --ignored --test-threads=1
-$city = (Get-ChildItem $env:XGC_S6_OUTPUT_ROOT -Directory -Filter "project-*" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
-python -B -X utf8 acceptance/s6/native/prepare.py --city $city --prepare sample --build
-$sample = "../tmp/xgc-s6-native/sample"
-python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/timing.log" "$sample/window.exe" timestamps
-python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/actions" "$sample/window.exe" actions --batch
-```
-
-显示计时单独构建。需设备和窗口支持 [VK_EXT_present_timing](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_present_timing.html)、呈现编号、固定刷新周期、设备时钟及两个呈现阶段本地时钟到 QPC 的校准。能力不足会中止。使用同一程序写到两个未占用的新目录，分别检查 `unavailable`、`long_outputs` 和 `long_after_queue`。离线校验通过只表示能重算原始记录。
-
-```powershell
-python -B -X utf8 acceptance/s6/native/prepare.py --display --city $city --prepare desktop --build
-$desktop = "../tmp/xgc-s6-native/desktop"
-python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/runs" "$desktop/window.exe" display --batch
-python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/repeat" "$desktop/window.exe" display --batch
-python -B -X utf8 acceptance/window.py --stage-pair "$desktop/runs/stages.zip" "$desktop/repeat/stages.zip"
-```
-
-呈现模式对照还要求同一窗口支持 Immediate 和 Mailbox。在同次开机内用上面的程序依次采集，目录须未占用。`--modes` 也可只传首批，默认复核会检查两份封存包。
-
-```powershell
-python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/pairs" "$desktop/window.exe" compare
-python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/recheck" "$desktop/window.exe" compare
-python -B -X utf8 acceptance/window.py --modes "$desktop/pairs/modes.zip" "$desktop/recheck/modes.zip"
-```
-
-连续提交对照用同一份 `--display` 程序，要求驱动支持保存 60 份计时回报。单进程试跑可使用 `continuous`，以下命令采集并复核五对。
-
-```powershell
-python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/sequence" "$desktop/window.exe" continuity
-python -B -X utf8 acceptance/window.py --continuity "$desktop/sequence/continuity.zip"
-```
-
-[生成器](native/prepare.py)校验项目和依赖摘要，在独立目录接入[原生采集](native/native_s6.rs)、[根窗口](native/surface_probe.rs)和[交换链计时](native/patch_painter.py)。生产依赖、锁文件和命令行不增加采样入口。复跑当前配置时会对照封存机器的窗口尺寸、模式和时钟周期。正式组的操作采集另行编译，生产源码与 B 相同。

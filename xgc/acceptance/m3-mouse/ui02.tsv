@@ -910,6 +910,6 @@ Script Reader	原有	UI20	长行显示和重新核对保持只读	源码与磁�
 Model Preview	原有	UI20	改变三角形提交顺序仍显示相同立方体表面	索引、深度和像素	不修改原网格	app::resource_picker::geometry::tests::indexing_order_does_not_change_visible_cube_faces	UI20 待接新入口	assets_ops::geometry::tests::indexing_order_does_not_change_visible_cube_faces，待验新入口
 Model Preview	原有	UI20	旋转无索引狐狸模型能看到不同贴图区域	顶点、纹理与投影像素	不写模型	app::resource_picker::geometry::tests::rotating_textured_fox_changes_preview_without_indices	UI20 待接新入口	assets_ops::geometry::tests::rotating_textured_fox_changes_preview_without_indices，待验新入口
 Audio Mixer	分支新增	UI20	核对实际合并后的混音块和静音电平	混音块、总线和测量结果	静音不残留旧电平	app::windows::mixer::bus_monitor_measures_combined_block_including_silence	UI20 待接新入口	待验新入口
-S6	原有	UI24	五万实体场景中选择、改名、撤销、重做并绘制视口	场景哈希、目标字段、帧与视口	最后撤销回到初始世界	app::editor_city_tests::editor_city_50k	UI24 待接新入口	原版改名断言失败，按字段定位复验单列，UI24 待复验
-S6	原有	UI24	独立生成五万实体工程，连续打开五次	清单、层级、实体数和世界哈希	每次读取与初始世界相同	app::editor_city_tests::editor_city_50k_project_open	UI24 待接新入口	UI24 待复验
+S6	原有	UI24	五万实体场景中选择、改名、撤销、重做并绘制视口	场景哈希、目标字段、帧与视口	最后撤销回到初始世界	app::editor_city_tests::editor_city_50k	反射字段事务，UI24 待接实窗与视口	city::city_50k_reflected_edits_and_history 与 city::same_name_cannot_redirect_a_pending_city_edit 通过，原版改名失败保留
+S6	原有	UI24	独立生成五万实体工程，连续打开五次	清单、层级、实体数和世界哈希	每次读取与初始世界相同	app::editor_city_tests::editor_city_50k_project_open	工程打开，待 Core 核对层级刷新	city::city_50k_project_open_preserves_saved_meshes 失败，待位置恢复后复测连续五次打开
 S6	分支新增	UI24	复制远隔网格并成组变换	五万实体、复制目标与变换	逐次撤销恢复原世界，清空编辑历史，已分配的三个编号不回收	app::editor_city_tests::scene_group_s6_detached_meshes_and_single_undo	UI24 待接新入口	依赖 Core 多选变换，UI24 待复验

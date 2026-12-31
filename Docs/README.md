@@ -7,7 +7,7 @@
 | 怎样构建、运行和交付 | [启动与一键构建](../README.md)、[工程目录](../projects/README.md)、[插件与回放](../xgc/examples/behaviors-plugin/README.md)、[工具及输出](../tools/README.md) |
 | 怎样使用编辑器和播放器 | [用户指南](../xgc/docs/user-guide.md)、[发布者签名](../xgc/docs/user-guide.md#95-发布者签名) |
 | 哪项已完成、还缺什么 | [ROADMAP](../ROADMAP.md)独占状态和证据链接，[差距分析](差距分析.md)独占优先级 |
-| 怎样接续 Editor Goal | [当前编号](../ROADMAP.md#编辑器-ui-框架重构) → [重构任务与验收](../xgc/acceptance/m3-mouse/编辑器框架重构.md) → [窗口复验](../xgc/acceptance/m3-mouse/README.md) |
+| 怎样接续 Editor Goal | [当前编号](../ROADMAP.md#编辑器-ui-框架重构) → [重构任务与验收](../xgc/acceptance/m3-mouse/编辑器框架重构.md) → [原程序与工程](../xgc/acceptance/m3-mouse/ui01.json) · [操作清单](../xgc/acceptance/m3-mouse/ui02.tsv) · [窗口复验](../xgc/acceptance/m3-mouse/README.md) |
 | 改哪个模块、守哪些约束 | [源码与回归](../xgc/AGENTS.md#按任务查源码)、[运行流程](../FLOW.md)、[决策记录](决策记录.md)、[迁移约定](架构收敛约定.md) |
 | 查询外部契约 | [脚本 API](脚本API.md)、[CLI、MCP、数据格式](../xgc/docs/reference.md)。目标构建可用 `tools/list`、`xgc plan` 和 `xgc schema` 复核 |
 | 查性能预算、验收和未通过项 | [验收入口](../xgc/acceptance/README.md)、[微基准](../xgc/bench/README.md)、[交付证据](../ROADMAP.md#验收状态) |

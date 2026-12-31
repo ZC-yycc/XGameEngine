@@ -69,6 +69,20 @@ class ProductTests(unittest.TestCase):
         if hits:
             self.fail(f"xgc-ui 接入前必须拆净旧框架，仍有 {len(hits)} 处命中：{hits[:8]}")
 
+    def test_editor_framework_s6_has_no_injected_backend(self):
+        # 宿主交接前先锁住 S6，不能再按旧窗口实现改写源码或通过环境变量启动补丁。
+        offenders = []
+        retired = re.compile(r"\b(?:eframe|egui(?:[-_]\w+)*|epaint|xgc_s6_surface|XGC_S6_WINDOW_MODE|patch_painter|patch_display_app)\b")
+        for name in self.files:
+            if not name.startswith("xgc/acceptance/s6/") and name not in {
+                "xgc/acceptance/window.py", "xgc/acceptance/test_window.py",
+            }:
+                continue
+            path = ROOT / name
+            if path.suffix in {".rs", ".py", ".ps1", ".cmd", ".toml"} and retired.search(path.read_text(encoding="utf8")):
+                offenders.append(name)
+        self.assertEqual(offenders, [], "S6 仍引用旧框架或原生采集补丁")
+
     def test_editor_framework_conflicts(self):
         clean = {
             "xgc/Cargo.toml": '[workspace]\nmembers = ["crates/xgc-ui"]',

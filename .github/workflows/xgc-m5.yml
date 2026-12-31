@@ -22,7 +22,9 @@ on:
       - "xgc/crates/xgc-render/src/instanced/cache.rs"
       - "xgc/crates/xgc-sim/tests/physics_yard*"
       - "xgc/crates/xgc-sim/tests/physics_yard/**"
+      - "xgc/crates/xgc-editor/src/city.rs"
       - "xgc/crates/xgc-editor/src/app/editor_city_tests.rs"
+      - "xgc/crates/xgc-editor/src/app/editor_city_tests/**"
       - "xgc/crates/xgc-player/src/*_load.rs"
 
 permissions:

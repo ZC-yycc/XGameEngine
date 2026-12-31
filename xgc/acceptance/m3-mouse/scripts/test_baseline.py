@@ -5,7 +5,7 @@ from pathlib import Path
 
 from list_baseline import TOTAL, check_samples, classify, task_names
 
-TABLE = Path(__file__).resolve().parents[1] / "evidence/ui02.tsv"
+TABLE = Path(__file__).resolve().parents[1] / "ui02.tsv"
 
 
 class BaselineSamples(unittest.TestCase):

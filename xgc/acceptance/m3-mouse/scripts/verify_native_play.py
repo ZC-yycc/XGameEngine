@@ -109,7 +109,7 @@ def run(args):
     grant = trust_pair(project, args.trust_file)
     source = snapshot(project)
     if args.reference:
-        receipt = json.loads((Path(__file__).resolve().parents[1] / "evidence/ui01.json").read_bytes())
+        receipt = json.loads((Path(__file__).resolve().parents[1] / "ui01.json").read_bytes())
         for exe, name in [(test, "xgc_editor.exe"), (player, "xgc-player.exe")]:
             require(sha(exe) == receipt["程序 SHA-256"][name], f"非 UI01 样本 {name}")
         tree = {path.as_posix(): data[1].hex() for path, data in source.items()}
