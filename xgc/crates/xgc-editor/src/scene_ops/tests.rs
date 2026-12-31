@@ -293,3 +293,90 @@ fn draft_guard_copy_cannot_implicitly_accept_a_conflicting_draft() {
 }
 
 mod projects;
+
+#[test]
+fn external_guard_save_checks_the_game_before_touching_identical_bytes() {
+    let (root, mut state) = draft();
+    let file = root.0.join("showcase.json");
+    let bytes = fs::read(&file).unwrap();
+    let before = state.world().world_data();
+    crate::fixtures::replace_game(&root.0);
+    assert!(
+        state.save().is_err(),
+        "同路径换了游戏，编辑器仍覆盖它的场景"
+    );
+    assert!(fs::read(&file).unwrap() == bytes);
+    assert!(state.is_dirty() && state.can_undo() && state.world().world_data() == before);
+}
+
+#[test]
+fn external_guard_scene_key_cannot_be_reassigned_before_save() {
+    let (root, mut state) = draft();
+    let file = root.0.join("project.xgc");
+    let mut manifest = load_project(&file).unwrap();
+    let list = &mut manifest.scene_catalog;
+    let entry = list.entry_scene.clone();
+    let other = list
+        .files
+        .iter()
+        .find(|f| f.scene != entry)
+        .unwrap()
+        .scene
+        .clone();
+    for row in &mut list.files {
+        if row.scene == entry {
+            row.scene = other.clone()
+        } else if row.scene == other {
+            row.scene = entry.clone()
+        }
+    }
+    xgc_store::save_project(&file, &manifest).unwrap();
+    let path = root.0.join("showcase.json");
+    let saved = fs::read(&path).unwrap();
+    assert!(
+        state.save().is_err(),
+        "同一个世界已经改挂到另一个场景，仍接受旧保存"
+    );
+    assert!(state.is_dirty() && state.can_undo() && fs::read(path).unwrap() == saved);
+}
+
+#[test]
+fn external_guard_switch_keeps_the_draft_when_the_project_was_replaced() {
+    let (root, mut state) = draft();
+    let before = state.world().world_data();
+    let mut review = Review::new(Destination::Scene("empty.json".into(), None), &state);
+    crate::fixtures::replace_game(&root.0);
+    assert!(
+        review.decide(&mut state, Choice::Discard).is_err(),
+        "旧工程的放弃决定切到了另一个游戏"
+    );
+    assert!(state.is_dirty() && state.can_undo() && state.world().world_data() == before);
+}
+
+#[test]
+fn external_guard_play_refuses_a_new_game_under_the_old_session() {
+    let (root, mut state) = draft();
+    crate::fixtures::replace_game(&root.0);
+    assert!(
+        state.play(Default::default()).is_err(),
+        "替换工程后沿用原游戏的试玩数据范围"
+    );
+    assert!(!state.is_playing() && state.can_undo());
+}
+
+#[test]
+fn external_guard_switch_uses_registered_world_names_and_preserves_path_errors() {
+    let (dir, mut state) = draft();
+    state
+        .replace_scene("./showcase.json", super::LeaveScene::Save, None)
+        .unwrap();
+    assert_eq!(state.current_scene(), Some("showcase.json"));
+    assert!(!state.is_dirty() && state.can_undo());
+    let saved = fs::read(dir.0.join("showcase.json")).unwrap();
+    let err = state.open_scene("../unregistered.json").unwrap_err();
+    assert!(err.contains("场景路径不合法"), "{err}");
+    assert!(state.can_undo() && saved == fs::read(dir.0.join("showcase.json")).unwrap());
+    state.open_scene(r".\empty.json").unwrap();
+    assert_eq!(state.current_scene(), Some("empty.json"));
+    state.save().unwrap();
+}

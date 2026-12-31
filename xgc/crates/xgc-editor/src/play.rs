@@ -99,6 +99,7 @@ impl EditorState {
                 .blocked(self.project.as_ref(), &denial.missing, denial.reason);
             format!("Native plugin trust check failed in Play. {}", denial.raw)
         })?;
+        self.check_scene_binding(None)?;
         let input = self.authored_input_map()?;
 
         let mut world = self.project.as_ref().map_or_else(World::new, |project| {

@@ -59,6 +59,7 @@ impl<'a> Source<'a> {
     }
 
     fn check_files(&self) -> Result<(), String> {
+        crate::scene_ops::project::current_manifest(self.project)?;
         self.project
             .ensure_native_plugins_unchanged()
             .map_err(|e| crate::play_log::plugins::file_failure(self.project, &e.to_string()))

@@ -144,3 +144,18 @@ pub(crate) fn tree_prefab(path: &Path, x: f32) {
     )
     .unwrap();
 }
+
+/// 模拟工程外部复制。常规保存不能修改身份，先在另一目录生成新清单再替换测试副本。
+pub(crate) fn replace_game(root: &Path) {
+    let file = root.join("project.xgc");
+    let mut project = xgc_store::load_project(&file).unwrap();
+    let temp = Scratch::new();
+    let replacement = temp.0.join("project.xgc");
+    project.game_id = xgc_base::GameId::generate().unwrap();
+    xgc_store::save_project(&replacement, &project).unwrap();
+    std::fs::copy(&replacement, &file).unwrap();
+    assert_eq!(
+        xgc_store::load_project(&file).unwrap().game_id,
+        project.game_id
+    );
+}

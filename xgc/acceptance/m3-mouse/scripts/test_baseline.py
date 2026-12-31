@@ -98,6 +98,16 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏场景草稿或工程另存操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_scene_change_or_plugin_operation(self):
+        for name in ("scene_changes_focus_clear_keeps_the_reviewed_object",
+                     "native_host_direct_imports_and_entry_at_three_widths",
+                     "native_registry_target_three_widths", "native_removal_usage_at_three_widths"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏场景变更或插件操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

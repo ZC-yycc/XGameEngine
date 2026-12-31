@@ -12,6 +12,7 @@ mod hierarchy;
 mod history;
 mod play;
 mod play_log;
+pub mod plugin_catalog;
 mod prefab_ops;
 mod properties;
 mod resource_ops;
@@ -23,6 +24,7 @@ mod scratch;
 mod transform_ops;
 pub use app::run;
 pub use assets_ops::{AssetEntry, AssetKind};
+pub use scene_ops::changes as scene_changes;
 pub use transform_ops::snap;
 
 use std::path::{Path, PathBuf};
@@ -576,6 +578,9 @@ impl EditorState {
     pub fn save(&mut self) -> Result<(), String> {
         if self.play.is_some() {
             return Err("Stop Play before saving".to_string());
+        }
+        if self.scene.is_some() {
+            self.check_scene_binding(None)?;
         }
         let file = self
             .file

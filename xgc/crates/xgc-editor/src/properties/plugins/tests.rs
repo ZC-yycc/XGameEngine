@@ -136,3 +136,31 @@ fn rejection_report_rechecks_original_files_without_changing_permission() {
     assert!(!review.current(&reopened) && details.source(&reopened).is_none());
     assert_eq!(review.report(), original);
 }
+
+#[test]
+fn external_guard_plugin_review_rejects_a_different_game_with_identical_files() {
+    let tmp = Scratch::new();
+    let root = tmp.0.join("test");
+    write_project(&root);
+    let mut state = EditorState::open(&root).unwrap();
+    state.select(Some(INSTANCE_ID));
+    let source = Source::find(&state, SPINNER.0).unwrap();
+    let mut details = source
+        .open(&state, INSTANCE_ID, Default::default())
+        .unwrap();
+    assert!(state.play(Default::default()).is_err());
+    let issue = state.play_log.entries.back().unwrap().1.clone();
+    let mut review = Review::new(&state, Default::default(), issue);
+    assert!(review.checked.is_ok() && details.files.is_ok());
+    crate::fixtures::replace_game(&root);
+    let before = plugin_sources(&root);
+    review.verify(&state);
+    details.verify(&state);
+    assert!(
+        review.checked.is_err(),
+        "启动诊断把原工程的拒载记录套到了新工程"
+    );
+    assert!(details.files.is_err(), "插件复核没有区分同址的两个工程");
+    assert_eq!(review.items[0].imports, "Direct imports unavailable");
+    assert!(plugin_sources(&root) == before);
+}

@@ -211,3 +211,42 @@ impl ProjectRequest {
         Ok(())
     }
 }
+
+/// 打开时保留的路径和插件摘要可能同时出现在另一个游戏中。只在操作边界读取现行清单。
+pub(crate) fn current_manifest(
+    project: &ProjectSession,
+) -> Result<xgc_store::ProjectManifest, &'static str> {
+    const CHANGED: &str = "Project changed on disk. Reopen it before continuing.";
+    let path = project
+        .manifest_path()
+        .canonicalize()
+        .map_err(|_| CHANGED)?;
+    if !project.matches_manifest_path(&path) {
+        return Err(CHANGED);
+    }
+    let current = xgc_store::load_project(&path).map_err(|_| CHANGED)?;
+    if current.game_id != project.manifest().game_id {
+        return Err(CHANGED);
+    }
+    Ok(current)
+}
+
+impl EditorState {
+    /// 仅比对本次涉及的场景身份。独立修改入口、调整顺序或预留实体编号不应阻止作者保存。
+    pub(crate) fn check_scene_binding(
+        &self,
+        destination: Option<&str>,
+    ) -> Result<(), &'static str> {
+        let Some(project) = &self.project else {
+            return Ok(());
+        };
+        let current = current_manifest(project)?;
+        for name in self.scene.as_deref().into_iter().chain(destination) {
+            let original = project.manifest().scene_catalog.find_world(name);
+            if original.is_none() || current.scene_catalog.find_world(name) != original {
+                return Err("Scene registration changed. Reopen the project.");
+            }
+        }
+        Ok(())
+    }
+}

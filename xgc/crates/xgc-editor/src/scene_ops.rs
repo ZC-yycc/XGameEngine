@@ -4,6 +4,7 @@
 
 use crate::{EditorState, SceneFile};
 pub(crate) mod catalog;
+pub mod changes;
 pub(crate) mod copy;
 pub(crate) mod draft;
 pub(crate) mod form;
@@ -61,6 +62,18 @@ impl EditorState {
         if self.is_dirty() && choice == LeaveScene::RequireClean {
             return Err("Save pending changes before switching scenes".to_string());
         }
+        let session = self
+            .project
+            .as_ref()
+            .ok_or_else(|| "Scene switching requires a project".to_string())?;
+        // 先由会话校验路径和登记，保留非法路径的具体原因。比较身份与记住当前场景都用清单里的规范名。
+        session
+            .scene_path(scene)
+            .map_err(|err| format!("Cannot read scene. {err}"))?;
+        let world_name =
+            xgc_base::path::normalize_project_relative(scene).map_err(|_| "Invalid scene path.")?;
+        let scene = world_name.as_str();
+        self.check_scene_binding(Some(scene))?;
         // 再次打开当前登记场景时，预读磁盘得到的是保存前的旧值。验证定位后保留本次编辑世界和历史。
         if choice == LeaveScene::Save && self.current_scene() == Some(scene) {
             if let Some(row) = focus {
@@ -68,10 +81,6 @@ impl EditorState {
             }
             return self.save();
         }
-        let session = self
-            .project
-            .as_ref()
-            .ok_or_else(|| "Scene switching requires a project".to_string())?;
         let (path, data, bytes) = session
             .load_scene_for_authoring(scene)
             .map_err(|err| format!("Cannot read scene. {err}"))?;
@@ -91,7 +100,7 @@ impl EditorState {
         self.scene_context = Default::default();
         self.world = world;
         self.file = Some(SceneFile { path, bytes });
-        self.scene = Some(scene.to_string());
+        self.scene = Some(world_name);
         self.select(None);
         self.inspector_pin = None;
         self.undo.clear();

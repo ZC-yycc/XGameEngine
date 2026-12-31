@@ -1,4 +1,5 @@
 //! 离开草稿的决定只作用于发起审核的编辑世界。试玩可以继续推进，不能把模拟值写回场景。
+use super::changes::{authored, normalize};
 use super::{project::ProjectRequest, LeaveScene};
 use crate::{authoring::SceneToken, resource_ops::Usage, EditorState};
 use std::{
@@ -6,8 +7,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use xgc_reflect::Component;
-use xgc_world::{ComponentData, GlobalTransform, Parent, Transform, World};
 
 #[derive(Default)]
 pub(crate) struct Summary {
@@ -26,37 +25,14 @@ impl Summary {
                 ..Default::default()
             };
         };
-        let Ok(saved) = xgc_store::decode_world_json(&file.bytes) else {
+        let Some(saved) = normalize(state, &file.bytes) else {
             return Self::default();
         };
-        // 按当前注册表加载文件快照，避免把反射字段的默认值算成作者修改。
-        let mut base = state.project.as_ref().map_or_else(World::new, |session| {
-            session.project_components().create_world()
-        });
-        if base.restore_world_data(&saved).is_err() {
-            return Self::default();
-        }
-        xgc_sim::HierarchySystem::refresh_scene_globals(&mut base);
-        let saved = base.world_data();
-        let draft = state.world.world_data();
+        let draft = authored(state.world.world_data());
         let mut summary = Self {
             available: true,
             environment: saved.environment != draft.environment,
             ..Default::default()
-        };
-        // 父节点移动时会重算子树的全局矩阵。只比较直接编辑的组件，忽略行版本和排列顺序。
-        let components = |mut data: Vec<ComponentData>| {
-            let derived = data
-                .iter()
-                .any(|c| matches!(c.component, Transform::ID | Parent::ID));
-            data.sort_unstable_by_key(|c| c.component);
-            for component in &mut data {
-                if derived && component.component == GlobalTransform::ID {
-                    component.fields.clear();
-                }
-                component.fields.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-            }
-            data
         };
         let mut before: BTreeMap<_, _> = saved
             .entities
@@ -65,7 +41,7 @@ impl Summary {
             .collect();
         for entity in draft.entities {
             if let Some(old) = before.remove(&entity.id) {
-                if components(old) != components(entity.components) {
+                if old != entity.components {
                     summary.changed += 1;
                 }
             } else {

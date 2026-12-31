@@ -204,6 +204,10 @@ def check_samples(cases, samples):
         r"app::hierarchy_tests::projects::(?:(?:collect|creation|templates|recent|order)::)?[^:]+", name)}
     if missing := projects - checked:
         raise ValueError(f"遗漏工程或场景清单操作 {sorted(missing)}")
+    reviews = {name for name in cases if re.fullmatch(
+        r"app::hierarchy_tests::(?:changes|registry(?:::removal)?|native_host)::[^:]+", name)}
+    if missing := reviews - checked:
+        raise ValueError(f"遗漏场景变更或插件操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

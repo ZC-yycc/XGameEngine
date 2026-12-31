@@ -1,5 +1,5 @@
 //! 声明序号是打开工程时确定的身份。缺项与多余许可分别报告，不能替另一项归因。
-mod imports;
+pub(crate) mod imports;
 pub(crate) mod review;
 use super::{Issue, Kind, PlayLog};
 use xgc_host::native::NativePluginTrust;

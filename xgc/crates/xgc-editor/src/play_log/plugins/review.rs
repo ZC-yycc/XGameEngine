@@ -76,6 +76,10 @@ impl Review {
         for item in &mut self.items {
             item.imports = "Direct imports unavailable".into();
         }
+        if let Err(error) = crate::scene_ops::project::current_manifest(project) {
+            self.checked = Err(error.into());
+            return;
+        }
         self.checked = project
             .native_plugin_files()
             .map(|mut files| {
