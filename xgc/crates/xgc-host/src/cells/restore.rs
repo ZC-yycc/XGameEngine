@@ -97,7 +97,7 @@ impl CellStream {
                     return Err(format!("分区 {cell:?} 读档检查超过预算"));
                 }
             }
-            let raw = Job::reload(file.clone(), w)
+            let raw = Job::reload(&self.assets, file.clone(), w)
                 .map_err(|e| format!("分区 {cell:?} 读档校验失败：{e}"))?;
             for member in &raw.members {
                 let id = member.id;

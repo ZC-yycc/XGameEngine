@@ -57,6 +57,7 @@ fn script_world() -> World {
     let mut world = World::new();
     world.spawn((
         Transform::default(),
+        GlobalTransform::default(),
         Script {
             paths: vec!["save.lua".into()],
         },
@@ -100,6 +101,14 @@ fn script_roundtrip_restores_transform_and_variables() {
     let mut runner = root.runner(script_world());
     for expected in 0..3 {
         assert_eq!(runner.step().unwrap(), expected);
+        if expected == 1 {
+            let world = runner.world();
+            let key = world.key(EntityId::from_raw(0)).unwrap();
+            assert_eq!(
+                world.get::<GlobalTransform>(key).unwrap().position,
+                [1., 2., 3.]
+            );
+        }
     }
     let world = runner.world();
     let key = world.entity_keys().next().unwrap().1;

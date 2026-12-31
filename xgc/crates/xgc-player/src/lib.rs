@@ -204,6 +204,7 @@ impl LoadedScene {
                 .load_scene(&file.world)
                 .map_err(|err| err.to_string())
         });
+        runner.prepare_streaming()?;
         Ok(PlayingScene::new(runner, meshes, input, threads))
     }
 }

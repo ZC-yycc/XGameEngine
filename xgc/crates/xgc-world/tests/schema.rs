@@ -20,6 +20,7 @@ fn builtin_registry_has_stable_types() {
             "core.parent",
             "core.global_transform",
             "core.layer",
+            "core.streaming_source",
             "render.mesh",
             "render.material",
             "render.camera",

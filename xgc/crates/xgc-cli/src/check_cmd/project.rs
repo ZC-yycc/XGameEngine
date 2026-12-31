@@ -79,7 +79,7 @@ pub(super) fn check(path: &Path, editor: bool) -> Result<ProjectCheckReport, Str
     }
     audit.load_text();
     audit.discover_prefabs(&manifest.content.prefabs);
-    audit.scene(entry, &entry_data);
+    audit.scene(&project, entry, &entry_data);
     let mut scenes = BTreeSet::from([entry_path]);
     for scene in manifest.scene_catalog.files.iter().map(|file| &file.world) {
         if scene == entry {
@@ -88,7 +88,7 @@ pub(super) fn check(path: &Path, editor: bool) -> Result<ProjectCheckReport, Str
         match load_scene(&project, scene) {
             Ok((path, data)) => {
                 if scenes.insert(path) {
-                    audit.scene(scene, &data);
+                    audit.scene(&project, scene, &data);
                 } else {
                     audit.problem("scene.duplicate_file", scene, "同一场景文件被重复登记");
                 }
@@ -291,10 +291,29 @@ impl Audit<'_> {
         }
     }
 
-    fn scene(&mut self, document: &str, data: &WorldData) {
+    fn scene(&mut self, project: &ProjectSession, document: &str, data: &WorldData) {
         self.report.scenes += 1;
         self.report.entities += data.entities.len();
         self.document(document, "scene", data);
+        if xgc_host::cells::has_streaming_source(data) {
+            let mut world = project.project_components().create_world();
+            let assets = xgc_asset::AssetPaths::new(&self.root, Default::default(), None);
+            let result = world.restore_world_data(data).and_then(|()| {
+                xgc_host::cells::inspect_cells(
+                    &assets,
+                    &mut world,
+                    self.project_next_id,
+                    |path, unit| {
+                        self.report.entities += unit.entities.len();
+                        self.document(path, "cell", unit);
+                        Ok(())
+                    },
+                )
+            });
+            if let Err(err) = result {
+                self.problem("scene.cells", document, &err)
+            }
+        }
     }
 
     fn record_ids(&mut self, document: &str, ids: &BTreeSet<EntityId>) {

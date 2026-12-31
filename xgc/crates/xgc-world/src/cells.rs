@@ -95,6 +95,9 @@ impl World {
         let mut done = HashSet::new();
         let mut visiting = HashSet::new();
         for arch in staged.archetypes.iter() {
+            if arch.columns.contains_key(&crate::StreamingSource::ID) {
+                return Err("分区不能声明新的流送中心".into());
+            }
             if arch.columns.contains_key(&GlobalTransform::ID)
                 && !arch.columns.contains_key(&Transform::ID)
             {

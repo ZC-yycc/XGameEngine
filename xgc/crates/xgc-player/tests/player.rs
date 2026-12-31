@@ -21,7 +21,7 @@ fn package(root: &Path, world: &World, assets: &[&str]) -> PathBuf {
             native_plugins: Vec::new(),
         },
         Default::default(),
-        |_, _| Ok(assets.iter().map(ToString::to_string).collect()),
+        |_, _, _| Ok(assets.iter().map(ToString::to_string).collect()),
         |_, _, _| panic!("夹具不引用预制体"),
         |_, path| xgc_store::save_world_binary(path, &data).map_err(|err| err.to_string()),
     )

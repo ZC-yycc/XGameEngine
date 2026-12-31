@@ -526,6 +526,11 @@ fn verify_files_selecting(
 }
 
 pub(super) fn read_package_file(out: &Path, relative: &str) -> Result<Vec<u8>, String> {
+    let path = checked_file(out, relative)?;
+    fs::read(&path).map_err(|err| format!("读取 {relative} 失败：{err}"))
+}
+
+pub(crate) fn checked_file(out: &Path, relative: &str) -> Result<std::path::PathBuf, String> {
     if normalize_project_relative(relative).as_deref() != Ok(relative) {
         return Err(format!("manifest 文件路径不合法：{relative}"));
     }
@@ -548,7 +553,7 @@ pub(super) fn read_package_file(out: &Path, relative: &str) -> Result<Vec<u8>, S
     if !meta.is_file() || is_link(&meta) {
         return Err(conflict(&path));
     }
-    fs::read(&path).map_err(|err| format!("读取 {relative} 失败：{err}"))
+    Ok(path)
 }
 
 /// 同一份文件表约束验证与目录回收，避免包根的额外文件参与 GUID 和路径查找。

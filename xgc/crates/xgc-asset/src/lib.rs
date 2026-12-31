@@ -22,7 +22,7 @@ pub use cook::{
     verify_manifest_with_file, CookContent, CookManifest, CookRuntime, CookedFile, PackTarget,
     PrefabDependencies, VerifiedPackage,
 };
-pub use read_path::{resolve_read_path, AssetPaths, ReadPathError, SearchPaths};
+pub use read_path::{resolve_read_path, AssetPaths, ReadAccounting, ReadPathError, SearchPaths};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

@@ -178,6 +178,7 @@ builtin_components![
     Parent,
     GlobalTransform,
     CollisionLayer,
+    super::StreamingSource,
     MeshRenderer,
     Material,
     Camera,

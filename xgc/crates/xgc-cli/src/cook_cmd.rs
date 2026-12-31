@@ -334,6 +334,7 @@ fn publish_pack(
             }
         }
     }
+    let prefabs = std::cell::RefCell::new(prefabs);
     let (manifest, warning) = xgc_asset::pack_project(
         &target,
         runtime,
@@ -343,13 +344,41 @@ fn publish_pack(
             native_plugins,
         },
         native_files,
-        |root, catalog| {
+        |root, catalog, checked| {
+            let assets = xgc_asset::AssetPaths::new(root, Default::default(), None);
             let mut paths = BTreeSet::new();
             for (scene, data) in &worlds {
                 paths.extend(
                     referenced_paths(root, data, catalog, &search, registry, require_dependencies)
                         .map_err(|err| format!("场景 {scene}：{err}"))?,
                 );
+                if xgc_host::cells::has_streaming_source(data) {
+                    let mut world =
+                        components.map_or_else(World::new, ProjectComponents::create_world);
+                    world.restore_world_data(data)?;
+                    let next = project_watermark.ok_or("流送场景需要原生项目水位")?;
+                    let mut owners = prefabs.borrow_mut();
+                    let files =
+                        xgc_host::cells::inspect_cells(&assets, &mut world, next, |path, unit| {
+                            check_project_watermark(path, unit, next)?;
+                            for row in &unit.entities {
+                                if let Some(first) = owners.owners.insert(row.id, path.into()) {
+                                    return Err(format!(
+                                        "{path}：实体 ID {} 已出现在 {}",
+                                        row.id,
+                                        first.display()
+                                    ));
+                                }
+                            }
+                            paths.extend(
+                                referenced_paths(root, unit, catalog, &search, registry, true)
+                                    .map_err(|e| format!("分区 {path}：{e}"))?,
+                            );
+                            Ok(())
+                        })
+                        .map_err(|e| format!("场景 {scene}：{e}"))?;
+                    checked.extend(files);
+                }
             }
             Ok(paths)
         },
@@ -360,7 +389,7 @@ fn publish_pack(
                 path,
                 &search,
                 registry,
-                &mut prefabs,
+                &mut prefabs.borrow_mut(),
                 require_dependencies,
             )
         },

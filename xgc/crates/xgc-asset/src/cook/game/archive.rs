@@ -115,15 +115,24 @@ impl Payload {
     }
 
     pub(crate) fn read(&self, i: usize, entry: &CookedFile) -> Result<Vec<u8>, String> {
-        let mut bytes = Vec::new();
-        {
+        self.read_checked(i, entry, &mut Default::default(), &mut || Ok(()))
+    }
+
+    pub(crate) fn read_checked(
+        &self,
+        i: usize,
+        entry: &CookedFile,
+        accounting: &mut crate::ReadAccounting,
+        check: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<Vec<u8>, String> {
+        let bytes = {
+            let start = std::time::Instant::now();
             let mut file = self.file.lock().map_err(|_| "游戏包读取中断")?;
+            accounting.lock_wait_ns += start.elapsed().as_nanos() as u64;
+            check()?;
             file.seek(SeekFrom::Start(self.offsets[i])).map_err(io)?;
-            Read::by_ref(&mut *file)
-                .take(entry.size)
-                .read_to_end(&mut bytes)
-                .map_err(io)?;
-        }
+            crate::read_path::read_exact_chunks(&mut *file, entry.size, accounting, check)?
+        };
         entry.check_bytes(&bytes)?;
         Ok(bytes)
     }

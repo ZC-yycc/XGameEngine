@@ -19,6 +19,7 @@ use self::output::PackageWriter;
 mod delta;
 pub mod game;
 mod manifest;
+pub(crate) use manifest::checked_file;
 mod output;
 mod publish;
 mod surfaces;
@@ -141,7 +142,11 @@ pub fn pack_project(
     runtime: CookRuntime,
     mut content: CookContent,
     native_files: BTreeMap<String, Vec<u8>>,
-    world_dependencies: impl FnOnce(&Path, &AssetCatalog) -> Result<BTreeSet<String>, String>,
+    world_dependencies: impl FnOnce(
+        &Path,
+        &AssetCatalog,
+        &mut Vec<CookedFile>,
+    ) -> Result<BTreeSet<String>, String>,
     mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
     mut write_world: impl FnMut(&SceneFile, &Path) -> Result<(), String>,
 ) -> Result<(CookManifest, Option<String>), String> {
@@ -165,6 +170,7 @@ pub fn pack_project(
         return Err(format!("项目根不是目录：{}", source_root.display()));
     }
     let search = SearchPaths::new(&runtime.search_paths);
+    let mut verified_inputs = Vec::new();
     let files = select_sources(
         source_root,
         &target.output,
@@ -172,7 +178,8 @@ pub fn pack_project(
         target.validate_surfaces,
         |sources| {
             let catalog = source_catalog(sources);
-            let keep = world_dependencies(source_root, &catalog)?;
+            let mut keep = world_dependencies(source_root, &catalog, &mut verified_inputs)?;
+            keep.extend(verified_inputs.iter().map(|e| e.path.clone()));
             dependency_closure(
                 source_root,
                 sources,
@@ -198,6 +205,15 @@ pub fn pack_project(
     let mut writer = PackageWriter::new(target)?;
     let mut manifest = CookManifest::new(content, runtime, files.len() + native_files.len());
     writer.assets(&files, &mut manifest)?;
+    // 分区文件可能远大于进程预算。只保存体检摘要，复制后和发布前核对同一份原文。
+    if !verified_inputs.is_empty() {
+        let actual: BTreeMap<_, _> = manifest.files.iter().map(|f| (&f.path, f)).collect();
+        for entry in &verified_inputs {
+            if actual.get(&entry.path).copied() != Some(entry) {
+                return Err(format!("组包期间文件变化：{}", entry.path));
+            }
+        }
+    }
     for (relative, bytes) in native_files {
         manifest.files.push(writer.asset(&relative, &bytes)?);
     }

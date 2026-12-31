@@ -112,7 +112,7 @@ fn changed_world_is_transmitted_once_and_a_failed_encoder_leaves_no_delta() {
             CookRuntime::default(),
             old.content.clone(),
             Default::default(),
-            |_, _| Ok(["a.lua".into(), "b.lua".into()].into_iter().collect()),
+            |_, _, _| Ok(["a.lua".into(), "b.lua".into()].into_iter().collect()),
             |_, _, _| unreachable!("无预制体"),
             |scene, path| {
                 if scene.scene == super::B {

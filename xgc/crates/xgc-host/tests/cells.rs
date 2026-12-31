@@ -67,7 +67,7 @@ impl Map {
         let bytes = xgc_store::save_world_with_bytes(&path, &w.world_data()).unwrap();
         CellFile {
             cell,
-            path,
+            path: path.file_name().unwrap().to_str().unwrap().into(),
             first: EntityId::from_raw(first),
             count: 2,
             bytes: bytes.len() as u64,
@@ -79,6 +79,95 @@ impl Drop for Map {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn scene_transition_checks_the_new_neighborhood_before_retiring_the_old_one() {
+    use xgc_base::scene_catalog::SceneCatalog;
+    use xgc_host::cells::CellCatalog;
+    use xgc_world::{Script, StreamingSource};
+    let map = Map::new("scene");
+    let a = WorldCell::ZERO;
+    let b = WorldCell { x: 1, z: 0 };
+    let c = WorldCell { x: 2, z: 0 };
+    let declare = |path: &str, files| {
+        let catalog = CellCatalog {
+            limits: LIMIT,
+            radius: 0,
+            files,
+        };
+        fs::write(map.0.join(path), serde_json::to_vec(&catalog).unwrap()).unwrap();
+    };
+    declare("A.xgcells", vec![map.file(a, 10), map.file(b, 20)]);
+    let summit = map.file(c, 30);
+    let path = map.0.join(&summit.path);
+    declare("C.xgcells", vec![summit]);
+    fs::write(
+        map.0.join("switch.lua"),
+        r#"
+        local step=0
+        function update(ctx)
+            step=step+1
+            if step==1 then set_pos(ctx,110,0,8)
+            else load_scene(ctx,"Scenes/C.json") end
+        end
+    "#,
+    )
+    .unwrap();
+    let mut source = World::new();
+    source.spawn((
+        Transform {
+            position: [8., 0., 8.],
+            ..Default::default()
+        },
+        StreamingSource {
+            catalog: "A.xgcells".into(),
+        },
+        Script {
+            paths: vec!["switch.lua".into()],
+        },
+    ));
+    let mut destination = World::new();
+    destination.reserve_entity_ids(1);
+    destination.spawn((
+        Transform {
+            position: [264., 0., 8.],
+            ..Default::default()
+        },
+        StreamingSource {
+            catalog: "C.xgcells".into(),
+        },
+    ));
+    let mut runner = ScriptedRunner::with_assets(source, asset_paths(Some(&map.0), &[])).0;
+    runner.set_scene_source(
+        SceneCatalog::from_world_paths("Scenes/A.json", ["Scenes/A.json", "Scenes/C.json"]),
+        "Scenes/A.json".into(),
+        100,
+        move |_| Ok(destination.world_data()),
+    );
+    runner.step().unwrap();
+    assert_eq!(runner.cell_stream().unwrap().stats().jobs, 2);
+    assert_eq!(ray(runner.world(), 8.), Some(10));
+    let original = fs::read(&path).unwrap();
+    fs::write(&path, b"broken").unwrap();
+    runner.step().unwrap();
+    assert_eq!(runner.scene_generation(), 0);
+    assert_eq!(runner.world().origin(), a);
+    assert_eq!(ray(runner.world(), 8.), Some(10));
+    assert_eq!(
+        runner.cell_stream().unwrap().resident().collect::<Vec<_>>(),
+        [a]
+    );
+    fs::write(path, original).unwrap();
+    runner.step().unwrap();
+    assert_eq!(runner.scene_generation(), 1);
+    assert_eq!(runner.world().origin(), c);
+    assert_eq!(ray(runner.world(), 8.), Some(30));
+    assert_eq!(
+        runner.cell_stream().unwrap().resident().collect::<Vec<_>>(),
+        [c]
+    );
+    assert!(runner.world().key(EntityId::from_raw(10)).is_none());
 }
 
 fn ray(w: &World, x: f32) -> Option<u64> {
@@ -96,8 +185,13 @@ fn ray(w: &World, x: f32) -> Option<u64> {
 fn revisit_keeps_changed_pose() {
     let map = Map::new("pose");
     let mut sim = Simulation::new(World::new_in_cell(A));
-    let mut stream =
-        CellStream::new(sim.world_mut(), [map.file(A, 1), map.file(B, 3)], LIMIT).unwrap();
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [map.file(A, 1), map.file(B, 3)],
+        LIMIT,
+    )
+    .unwrap();
     enter(&mut stream, &mut sim, A);
     let first = EntityId::from_raw(1);
     let key = sim.world().key(first).unwrap();
@@ -113,8 +207,13 @@ fn revisit_keeps_changed_pose() {
 fn revisit_keeps_deleted_child_absent() {
     let map = Map::new("removed");
     let mut sim = Simulation::new(World::new_in_cell(A));
-    let mut stream =
-        CellStream::new(sim.world_mut(), [map.file(A, 1), map.file(B, 3)], LIMIT).unwrap();
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [map.file(A, 1), map.file(B, 3)],
+        LIMIT,
+    )
+    .unwrap();
     enter(&mut stream, &mut sim, A);
     let child = EntityId::from_raw(2);
     let key = sim.world().key(child).unwrap();
@@ -183,6 +282,7 @@ fn canceled_late_result_cannot_satisfy_reentry() {
     let map = Map::new("cancel");
     let mut sim = Simulation::new(World::new_in_cell(A));
     let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
         sim.world_mut(),
         [map.file(A, 1), map.file(B, 3)],
         CellLimits { slots: 1, ..LIMIT },
@@ -210,12 +310,13 @@ fn corrupt_file_keeps_the_entire_previous_set_and_retry_reuses_valid_rows() {
     let map = Map::new("retry");
     let mut sim = Simulation::new(World::new_in_cell(A));
     let bad = map.file(C, 5);
-    let path = bad.path.clone();
+    let path = map.0.join(&bad.path);
     let good = fs::read(&path).unwrap();
     let mut bytes = good.clone();
     bytes[0] = b'[';
     fs::write(&path, bytes).unwrap();
     let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
         sim.world_mut(),
         [map.file(A, 1), map.file(B, 3), bad],
         LIMIT,
@@ -252,7 +353,13 @@ fn corrupt_file_keeps_the_entire_previous_set_and_retry_reuses_valid_rows() {
 fn invalid_catalog_and_budget_never_evict_anything() {
     let map = Map::new("index");
     let mut world = World::new();
-    assert!(CellStream::new(&mut world, [map.file(A, 1), map.file(B, 2)], LIMIT).is_err());
+    assert!(CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        &mut world,
+        [map.file(A, 1), map.file(B, 2)],
+        LIMIT
+    )
+    .is_err());
     assert_eq!(world.next_entity_id().raw(), 0);
     for limits in [
         CellLimits {
@@ -264,7 +371,13 @@ fn invalid_catalog_and_budget_never_evict_anything() {
             ..LIMIT
         },
     ] {
-        let mut stream = CellStream::new(&mut world, [map.file(A, 1)], limits).unwrap();
+        let mut stream = CellStream::new(
+            &asset_paths(Some(&map.0), &[]),
+            &mut world,
+            [map.file(A, 1)],
+            limits,
+        )
+        .unwrap();
         assert!(stream.request(A, [A]).is_err());
         assert!(stream.request(C, [C]).is_err());
         assert_eq!(stream.stats().jobs, 0);
@@ -276,7 +389,13 @@ fn foreign_simulation_cannot_consume_a_prepared_request() {
     let map = Map::new("owner");
     let mut owner = Simulation::new(World::new_in_cell(A));
     let mut foreign = Simulation::new(World::new_in_cell(A));
-    let mut stream = CellStream::new(owner.world_mut(), [map.file(B, 1)], LIMIT).unwrap();
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        owner.world_mut(),
+        [map.file(B, 1)],
+        LIMIT,
+    )
+    .unwrap();
     stream.request(B, [B]).unwrap();
     stream.wait_ready().unwrap();
     let before = foreign.world().state_hash();
@@ -292,7 +411,13 @@ fn replacing_world_contents_invalidates_pending_work_only_on_success() {
     let map = Map::new("replacement");
     for snapshot in [false, true] {
         let mut sim = Simulation::new(World::new_in_cell(A));
-        let mut stream = CellStream::new(sim.world_mut(), [map.file(B, 1)], LIMIT).unwrap();
+        let mut stream = CellStream::new(
+            &asset_paths(Some(&map.0), &[]),
+            sim.world_mut(),
+            [map.file(B, 1)],
+            LIMIT,
+        )
+        .unwrap();
         stream.request(B, [B]).unwrap();
         stream.wait_ready().unwrap();
         let replacement = World::new_in_cell(A);
@@ -337,8 +462,13 @@ fn invalid_parent_chain_is_rejected_before_publication() {
 fn stale_keys_and_identity_conflicts_reject_the_whole_transaction() {
     let map = Map::new("generation");
     let mut sim = Simulation::new(World::new_in_cell(A));
-    let mut stream =
-        CellStream::new(sim.world_mut(), [map.file(A, 1), map.file(B, 3)], LIMIT).unwrap();
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [map.file(A, 1), map.file(B, 3)],
+        LIMIT,
+    )
+    .unwrap();
     stream.request(A, [A]).unwrap();
     stream.wait_ready().unwrap();
     stream.try_commit(&mut sim).unwrap().unwrap();

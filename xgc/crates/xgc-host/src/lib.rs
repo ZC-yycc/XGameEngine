@@ -104,6 +104,7 @@ pub struct ScriptedRunner {
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
     cells: Option<cells::CellStream>,
+    cells_initialized: bool,
     native: Option<Box<native::NativeStage>>,
 }
 
@@ -152,6 +153,7 @@ impl ScriptedRunner {
                 scenes: None,
                 scene_generation: 0,
                 cells: None,
+                cells_initialized: false,
                 native: None,
             },
             meshes,
@@ -190,6 +192,7 @@ impl ScriptedRunner {
                 return Err("上一步存档失败，请先检查保存结果".into());
             }
         }
+        self.prepare_streaming()?;
         self.save_errors.clear();
         self.last_save = None;
         let dt = self.simulation.fixed_dt();
@@ -226,7 +229,7 @@ impl ScriptedRunner {
             self.simulation.world(),
             self.preferences.volume,
         );
-        self.apply_frame_end_requests();
+        self.apply_frame_end_requests()?;
         Ok(frame)
     }
 

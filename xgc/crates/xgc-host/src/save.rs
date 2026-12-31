@@ -157,7 +157,7 @@ impl ScriptedRunner {
     }
 
     /// 帧末统一结算脚本登记的存档 / 读档 / 切场景请求。
-    pub(super) fn apply_frame_end_requests(&mut self) {
+    pub(super) fn apply_frame_end_requests(&mut self) -> Result<(), String> {
         let save_slot = self.runtime.take_save_request();
         let load_slot = self.runtime.take_load_request();
         let scene_path = self.runtime.take_scene_request();
@@ -165,6 +165,9 @@ impl ScriptedRunner {
             eprintln!(
                 "warning: 同一帧既请求读档又请求切场景：读档会先套用，帧末的切场景随后覆盖它（只保留一个）"
             );
+        }
+        if save_slot.is_some() || (load_slot.is_none() && scene_path.is_none()) {
+            self.follow_streaming()?;
         }
         if let Some(slot) = save_slot {
             let start = Instant::now();
@@ -210,6 +213,7 @@ impl ScriptedRunner {
                 eprintln!("scene: 切换场景 '{path}' 失败：{err}");
             }
         }
+        Ok(())
     }
 
     fn capture_save(&self) -> Result<SaveGame, String> {
@@ -308,6 +312,9 @@ impl ScriptedRunner {
                 character.jump = false;
             }
         }
+        // 读档在固定步之后。立即刷新父链上的相机和模型，避免以旧世界位姿绘制第一帧。
+        // 不再推进模拟，也保留下一次增量更新所需的脏标记。
+        xgc_sim::HierarchySystem::refresh_scene_globals(world);
         // 第二遍：所有局部 Transform 都写完之后再按父链合成世界位姿。若在第一遍里
         // 算，父节点 ID 排在子节点后面时读到的还是父节点旧位姿。求解器刚体恢复必须
         // 用这里的存档位姿，不能等下一物理步从 ECS 重算 —— 默认调度里 VelocitySystem

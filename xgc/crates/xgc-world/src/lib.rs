@@ -61,7 +61,9 @@ pub use character_components::{
 };
 pub use collision::CollisionEvent;
 pub use command::{Applied, Command, Plan};
-pub use components::{CollisionLayer, GlobalTransform, Name, Parent, Transform, Velocity};
+pub use components::{
+    CollisionLayer, GlobalTransform, Name, Parent, StreamingSource, Transform, Velocity,
+};
 pub use coordinates::{WorldCell, WorldPoint, CELL_METRES};
 use data::ComponentFactory;
 pub use data::{ComponentData, EntityData, WorldData};

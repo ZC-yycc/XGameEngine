@@ -227,6 +227,7 @@ impl CookedSession {
         runner.set_scene_source(scene_catalog.clone(), scene, *next_entity_id, move |file| {
             load_scene(&assets, file)
         });
+        runner.prepare_streaming()?;
         Ok((runner, meshes, input))
     }
 }

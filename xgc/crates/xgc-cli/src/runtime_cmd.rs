@@ -140,6 +140,7 @@ pub(crate) fn scripted_runner(
             );
         }
     }
+    runner.prepare_streaming()?;
     Ok(runner)
 }
 

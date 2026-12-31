@@ -8,6 +8,13 @@ use xgc_base::path::{normalize_project_relative, PathDefect};
 
 use crate::{cook::external_path, AssetCatalog, CookManifest};
 
+/// 实际读到的字节和等待包文件锁的时间，包含随后取消或未通过校验的读取。
+#[derive(Default)]
+pub struct ReadAccounting {
+    pub bytes: u64,
+    pub lock_wait_ns: u64,
+}
+
 /// 清单声明的读取兜底根。宿主启动时准备一次，按来源探测项目磁盘或包内登记表。
 #[derive(Clone, Debug, Default)]
 pub struct SearchPaths {
@@ -123,6 +130,47 @@ impl AssetPaths {
         }
     }
 
+    /// 流送和读档只查登记路径。先限长，再按块检查取消。包内始终核对清单原文。
+    pub fn read_bounded(
+        &self,
+        relative: &str,
+        limit: u64,
+        accounting: &mut ReadAccounting,
+        mut check: impl FnMut() -> Result<(), String>,
+    ) -> Result<Vec<u8>, String> {
+        check()?;
+        let entry = if let Some(manifest) = &self.manifest {
+            let index = manifest
+                .files
+                .binary_search_by(|f| f.path.as_str().cmp(relative))
+                .map_err(|_| format!("manifest 未登记文件：{relative}"))?;
+            let file = &manifest.files[index];
+            if file.size > limit {
+                return Err(format!("文件超过读取预算：{relative}"));
+            }
+            if let Some(payload) = &self.payload {
+                return payload.read_checked(index, file, accounting, &mut check);
+            }
+            Some(file)
+        } else {
+            None
+        };
+        let path = crate::cook::checked_file(&self.root, relative)?;
+        let mut file = std::fs::File::open(path).map_err(|e| format!("{relative}：{e}"))?;
+        let size = file.metadata().map_err(|e| e.to_string())?.len();
+        if size > limit || entry.is_some_and(|f| f.size != size) {
+            return Err(format!("文件长度超过预算或与清单不符：{relative}"));
+        }
+        let bytes = read_exact_chunks(&mut file, size, accounting, &mut check)?;
+        if std::io::Read::read(&mut file, &mut [0]).map_err(|e| e.to_string())? != 0 {
+            return Err(format!("读取中文件增长：{relative}"));
+        }
+        if let Some(manifest) = &self.manifest {
+            manifest.check_file_bytes(relative, &bytes)?;
+        }
+        Ok(bytes)
+    }
+
     /// 验包时只确认了当时的原文，不能替代本次读取。
     pub fn read_file(&self, path: &Path) -> Result<Vec<u8>, String> {
         if let Some(manifest) = &self.manifest {
@@ -148,6 +196,31 @@ impl AssetPaths {
     pub fn root(&self) -> &Path {
         &self.root
     }
+}
+
+pub(crate) fn read_exact_chunks(
+    reader: &mut impl std::io::Read,
+    size: u64,
+    accounting: &mut ReadAccounting,
+    check: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    let len = usize::try_from(size).map_err(|_| "读取长度溢出")?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(len).map_err(|e| e.to_string())?;
+    let mut buf = [0; 32768];
+    while bytes.len() < len {
+        check()?;
+        let n = (len - bytes.len()).min(buf.len());
+        let n = match reader.read(&mut buf[..n]) {
+            Ok(0) => return Err("文件读取不完整".into()),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(format!("文件读取不完整：{e}")),
+        };
+        accounting.bytes += n as u64;
+        bytes.extend_from_slice(&buf[..n]);
+    }
+    Ok(bytes)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

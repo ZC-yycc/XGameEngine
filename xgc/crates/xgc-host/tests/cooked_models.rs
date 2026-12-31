@@ -71,7 +71,7 @@ fn pack(root: &Path, models: &[&str]) -> (CookedSession, String) {
             native_plugins: Vec::new(),
         },
         Default::default(),
-        |_, _| Ok(models.iter().copied().map(String::from).collect()),
+        |_, _, _| Ok(models.iter().copied().map(String::from).collect()),
         |_, _, _| panic!("夹具不含预制体"),
         |_, path| xgc_store::save_world_binary(path, &world).map_err(|err| err.to_string()),
     )

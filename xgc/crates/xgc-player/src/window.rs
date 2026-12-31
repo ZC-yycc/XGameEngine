@@ -427,7 +427,7 @@ mod tests {
                     native_plugins: Vec::new(),
                 },
                 Default::default(),
-                |_, _| Ok(["move.lua".into()].into()),
+                |_, _, _| Ok(["move.lua".into()].into()),
                 |_, _, _| panic!("夹具不引用预制体"),
                 |_, path| {
                     xgc_store::save_world_binary(path, &world.world_data())

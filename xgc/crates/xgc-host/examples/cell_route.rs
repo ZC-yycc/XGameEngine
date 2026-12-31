@@ -58,11 +58,12 @@ fn prepare(
         cell: e.cell,
         first: EntityId::from_raw(e.first),
         count: COUNT as usize,
-        path: root.join(&e.file),
+        path: e.file.to_str().unwrap().replace('\\', "/"),
         bytes: e.bytes,
         digest: e.digest.clone(),
     });
     let stream = CellStream::new(
+        &xgc_asset::AssetPaths::new(root, Default::default(), None),
         &mut world,
         files,
         CellLimits {

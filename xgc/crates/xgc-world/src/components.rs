@@ -195,6 +195,18 @@ pub struct Name {
     pub value: String,
 }
 
+/// 常驻根实体作为流送中心，目录在建立场景时登记。
+#[derive(Clone, Debug, PartialEq, Default, Component)]
+#[component(
+    id = 0x0107,
+    name = "core.streaming_source",
+    doc = "以此根实体为中心按需装卸分区"
+)]
+pub struct StreamingSource {
+    #[field(doc = "项目相对的 .xgcells 分区目录")]
+    pub catalog: String,
+}
+
 /// 实体所在碰撞层。未声明此组件的实体使用默认层 0。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Component)]
 #[component(id = 0x0106, name = "core.layer", doc = "实体的碰撞层")]

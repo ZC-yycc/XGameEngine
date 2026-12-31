@@ -33,7 +33,7 @@ fn host(root: &std::path::Path) -> ScriptedRunner {
         let bytes = fs::read(&path).unwrap();
         CellFile {
             cell,
-            path,
+            path: path.file_name().unwrap().to_str().unwrap().into(),
             first: EntityId::from_raw(first),
             count: 2,
             bytes: bytes.len() as u64,
@@ -304,14 +304,20 @@ fn dynamic_revisit_restores_angular_and_linear_motion_before_the_next_tick() {
     let first = EntityId::from_raw(1);
     let file = CellFile {
         cell: A,
-        path,
+        path: path.file_name().unwrap().to_str().unwrap().into(),
         first,
         count: 1,
         bytes: bytes.len() as u64,
         digest: xgc_asset::content_digest(&bytes),
     };
     let mut sim = Simulation::new(World::new_in_cell(A));
-    let mut stream = CellStream::new(sim.world_mut(), [file, map.file(B, 3)], LIMIT).unwrap();
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [file, map.file(B, 3)],
+        LIMIT,
+    )
+    .unwrap();
     enter(&mut stream, &mut sim, A);
     let linear = [0.125, 0.25, 0.5];
     let angular = [0.5, -1., 2.];
@@ -340,7 +346,7 @@ fn dynamic_revisit_restores_angular_and_linear_motion_before_the_next_tick() {
 fn rebasing_a_fractional_prop_does_not_create_progress() {
     let map = Map::new("fraction");
     let mut a = map.file(A, 1);
-    let mut data = xgc_store::decode_world_json(&fs::read(&a.path).unwrap()).unwrap();
+    let mut data = xgc_store::decode_world_json(&fs::read(map.0.join(&a.path)).unwrap()).unwrap();
     let root = &mut data.entities[0];
     let transform = root
         .components
@@ -351,11 +357,17 @@ fn rebasing_a_fractional_prop_does_not_create_progress() {
         position: [0.1, -0.5, 4.],
         ..Default::default()
     });
-    let bytes = xgc_store::save_world_with_bytes(&a.path, &data).unwrap();
+    let bytes = xgc_store::save_world_with_bytes(&map.0.join(&a.path), &data).unwrap();
     a.bytes = bytes.len() as u64;
     a.digest = xgc_asset::content_digest(&bytes);
     let mut sim = Simulation::new(World::new_in_cell(A));
-    let mut stream = CellStream::new(sim.world_mut(), [a, map.file(B, 3)], LIMIT).unwrap();
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [a, map.file(B, 3)],
+        LIMIT,
+    )
+    .unwrap();
     enter(&mut stream, &mut sim, A);
     for origin in [B, A, B, A] {
         stream.request(origin, [A, B]).unwrap();
@@ -378,14 +390,20 @@ fn a_velocity_without_a_body_survives_eviction_and_reset() {
     let first = EntityId::from_raw(1);
     let file = CellFile {
         cell: A,
-        path,
+        path: path.file_name().unwrap().to_str().unwrap().into(),
         first,
         count: 1,
         bytes: bytes.len() as u64,
         digest: xgc_asset::content_digest(&bytes),
     };
     let mut sim = Simulation::new(World::new_in_cell(A));
-    let mut stream = CellStream::new(sim.world_mut(), [file, map.file(B, 3)], LIMIT).unwrap();
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [file, map.file(B, 3)],
+        LIMIT,
+    )
+    .unwrap();
     enter(&mut stream, &mut sim, A);
     for speed in [initial, [3., 0., 0.], [0.; 3], initial] {
         let key = sim.world().key(first).unwrap();
@@ -406,6 +424,7 @@ fn transfers_are_counted_against_the_combined_residency_limit() {
     let map = Map::new("budget");
     let mut sim = Simulation::new(World::new_in_cell(A));
     let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
         sim.world_mut(),
         [map.file(A, 1), map.file(B, 3), map.file(C, 5)],
         CellLimits {

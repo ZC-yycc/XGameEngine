@@ -1,14 +1,16 @@
 //! 按固定步交换原生单元。请求提前发出，数据未就绪或出错时保留原有碰撞和画面。
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
 };
 use std::time::Instant;
+use xgc_asset::AssetPaths;
 use xgc_base::{EntityId, EntityKey};
 use xgc_sim::Simulation;
 use xgc_world::{PreparedCell, World, WorldCell};
+mod catalog;
+pub use catalog::{has_streaming_source, inspect_cells, CellCatalog};
 mod publish;
 mod restore;
 mod state;
@@ -16,11 +18,12 @@ mod worker;
 use state::{Loaded, Progress};
 use worker::{Job, ResultRow};
 
-/// 由受信任的宿主提供本地原生文件及其内容索引。每个分区占有一个互不相交的连续 ID 段。
-#[derive(Debug)]
+/// 每个单元使用唯一的项目相对路径。每个分区占有一个互不相交的连续 ID 段。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CellFile {
     pub cell: WorldCell,
-    pub path: PathBuf,
+    pub path: String,
     pub first: EntityId,
     pub count: usize,
     pub bytes: u64,
@@ -34,7 +37,8 @@ impl CellFile {
 }
 
 /// 对仍在读取的已取消任务同样记账。字节上限针对原生文件，非堆内存或显存估算。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CellLimits {
     pub workers: usize,
     pub slots: usize,
@@ -53,9 +57,15 @@ pub struct CellStats {
     pub failures: u64,
     pub bytes_read: u64,
     pub queue_ns: u64,
+    /// 读取总耗时，包括等包锁和清单核验；多线程累计，不能直接当作帧时长。
     pub read_ns: u64,
+    pub lock_wait_ns: u64,
     pub decode_ns: u64,
     pub max_ready_ns: u64,
+    /// 对未完成请求阻塞接收的时间，不含主动轮询。
+    pub wait_ns: u64,
+    /// 已就绪后捕获旧邻域和交换世界的总时间，不含请求和等待。
+    pub commit_ns: u64,
     pub activated: u64,
     pub unloaded: u64,
 }
@@ -78,6 +88,8 @@ struct Ticket {
 }
 
 pub struct CellStream {
+    assets: Arc<AssetPaths>,
+    anchor: Option<catalog::Anchor>,
     owner: xgc_world::WorldInstance,
     ranges: Vec<(u64, u64, WorldCell)>,
     fingerprint: String,
@@ -101,6 +113,7 @@ pub struct CellStream {
 impl CellStream {
     /// 分区身份先从运行时分配器中划出，未驻留时生成的实体也不能占用。
     pub fn new(
+        assets: &AssetPaths,
         world: &mut World,
         files: impl IntoIterator<Item = CellFile>,
         limits: CellLimits,
@@ -114,10 +127,16 @@ impl CellStream {
         }
         let mut catalog = BTreeMap::new();
         let mut ranges = Vec::new();
+        let mut paths = BTreeSet::new();
         for entry in files {
             let Some(end) = entry.first.raw().checked_add(entry.count as u64) else {
                 return Err("分区实体编号溢出".into());
             };
+            if xgc_base::path::normalize_project_relative(&entry.path).as_deref() != Ok(&entry.path)
+                || !paths.insert(entry.path.to_ascii_lowercase())
+            {
+                return Err(format!("分区文件路径非法或重复：{}", entry.path));
+            }
             if entry.count == 0
                 || entry.bytes == 0
                 || entry.bytes >= isize::MAX as u64
@@ -151,9 +170,16 @@ impl CellStream {
             fingerprint.extend(f.bytes.to_le_bytes());
             fingerprint.extend(f.digest.as_bytes());
         }
-        let (jobs, results) = worker::pool(world, limits.workers)?;
+        let assets = Arc::new(assets.clone());
+        let threads = limits
+            .workers
+            .min(catalog.len())
+            .min(std::thread::available_parallelism().map_or(1, usize::from));
+        let (jobs, results) = worker::pool(world, threads, &assets)?;
         world.reserve_entity_ids(end.saturating_sub(world.next_entity_id().raw()));
         Ok(Self {
+            assets,
+            anchor: None,
             owner: world.instance(),
             ranges,
             fingerprint: xgc_asset::content_digest(&fingerprint),
@@ -301,7 +327,8 @@ impl CellStream {
         let Some(ticket) = self.running.remove(&r.serial) else {
             return;
         };
-        self.stats.bytes_read += r.bytes;
+        self.stats.bytes_read += r.accounting.bytes;
+        self.stats.lock_wait_ns += r.accounting.lock_wait_ns;
         self.stats.queue_ns += r.queue_ns;
         self.stats.read_ns += r.read_ns;
         self.stats.decode_ns += r.decode_ns;
@@ -316,14 +343,7 @@ impl CellStream {
 
     /// 不等待磁盘。失败留在当前请求，重新请求时可重试出错的单元。
     pub fn poll(&mut self) -> Result<bool, String> {
-        loop {
-            match self.results.try_recv() {
-                Ok(r) => self.accept(r),
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => return Err("分区线程已退出".into()),
-            }
-        }
-        self.dispatch()?;
+        self.collect_results()?;
         for (cell, r) in &self.ready {
             if let Err(e) = r {
                 return Err(format!("分区 {cell:?} 加载失败：{e}"));
@@ -332,13 +352,26 @@ impl CellStream {
         Ok(self.target.is_some() && self.ready.len() == self.needed)
     }
 
+    fn collect_results(&mut self) -> Result<(), String> {
+        loop {
+            match self.results.try_recv() {
+                Ok(r) => self.accept(r),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => return Err("分区线程已退出".into()),
+            }
+        }
+        self.dispatch()
+    }
+
     /// 初次进场或显式等待时使用，正常行进可先轮询。
     pub fn wait_ready(&mut self) -> Result<(), String> {
         if self.target.is_none() {
             return Err("尚未请求分区".into());
         }
         while !self.poll()? {
+            let waiting = Instant::now();
             let row = self.results.recv().map_err(|_| "分区线程已退出")?;
+            self.stats.wait_ns += waiting.elapsed().as_nanos() as u64;
             self.accept(row);
         }
         Ok(())
@@ -360,13 +393,16 @@ impl CellStream {
         if !self.poll()? {
             return Ok(None);
         }
+        let committing = Instant::now();
         let progress = self.capture(sim.world(), vars)?;
         let next = self.target.take().expect("目标已就绪");
         let incoming = std::mem::take(&mut self.ready)
             .into_iter()
             .map(|(cell, raw)| raw.map(|data| (cell, data)))
             .collect::<Result<_, _>>()?;
-        self.publish(sim, next, incoming, progress, false).map(Some)
+        let shift = self.publish(sim, next, incoming, progress, false)?;
+        self.stats.commit_ns += committing.elapsed().as_nanos() as u64;
+        Ok(Some(shift))
     }
 }
 
@@ -385,10 +421,16 @@ impl super::ScriptedRunner {
         files: impl IntoIterator<Item = CellFile>,
         limits: CellLimits,
     ) -> Result<(), String> {
+        self.prepare_streaming()?;
         if self.cells.is_some() {
             return Err("当前场景已装入分区目录".into());
         }
-        self.cells = Some(CellStream::new(self.simulation.world_mut(), files, limits)?);
+        self.cells = Some(CellStream::new(
+            &self.assets,
+            self.simulation.world_mut(),
+            files,
+            limits,
+        )?);
         Ok(())
     }
 

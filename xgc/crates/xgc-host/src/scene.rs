@@ -12,6 +12,7 @@ use crate::ScriptedRunner;
 type LoadScene = dyn Fn(&SceneFile) -> Result<WorldData, String>;
 
 pub(super) struct SceneSource {
+    pub(super) watermark: u64,
     catalog: Rc<SceneCatalog>,
     load: Box<LoadScene>,
 }
@@ -32,6 +33,7 @@ impl ScriptedRunner {
         self.runtime
             .set_scene_context(catalog.clone(), current_scene);
         self.scenes = Some(SceneSource {
+            watermark: next_entity_id,
             catalog,
             load: Box::new(load),
         });
@@ -59,6 +61,13 @@ impl ScriptedRunner {
         let mut data = (source.load)(file)?;
         // 回到旧关卡也不能把会话内已经分配过的 ID 再交给新实体。
         data.next_id = data.next_id.max(self.world().next_entity_id().raw());
+        // 先验证新目录和首个邻域。坏目录不能退休仍在运行的场景。
+        let incoming = crate::cells::CellStream::prepare_transition(
+            &self.assets,
+            self.world(),
+            &data,
+            source.watermark,
+        )?;
         let runtime = &mut self.runtime;
         let native = &mut self.native;
         let mut unload_cursor = data.next_id;
@@ -72,7 +81,12 @@ impl ScriptedRunner {
         // 卸载生成物随旧场景丢弃，它们已交给脚本的 ID 不再发放。
         world.reserve_entity_ids(unload_cursor.saturating_sub(world.next_entity_id().raw()));
         self.particles.clear();
-        self.cells = None;
+        self.cells = incoming;
+        self.cells_initialized = true;
+        if let Some(stream) = &mut self.cells {
+            stream.bind_prepared(world);
+            self.try_commit_cells()?;
+        }
         self.audio.reset_scene();
         let mut meshes = MeshCache::with_assets(self.assets.clone());
         self.root_motion = meshes.root_motion_library(self.world());

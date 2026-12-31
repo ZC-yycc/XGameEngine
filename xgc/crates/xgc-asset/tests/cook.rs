@@ -259,6 +259,74 @@ impl Drop for Fixture {
     }
 }
 
+#[test]
+fn bounded_reader_counts_partial_bytes_and_stops_at_cancel() {
+    use xgc_asset::{AssetPaths, ReadAccounting};
+    let fixture = Fixture::new();
+    let assets = AssetPaths::new(fixture.source(), Default::default(), None);
+    let data = vec![42; 100_000];
+    let path = fixture.source().join("1.json");
+    fs::write(&path, &data).unwrap();
+    let mut stats = ReadAccounting::default();
+    assert!(assets
+        .read_bounded("1.json", 99_999, &mut stats, || Ok(()))
+        .is_err());
+    assert_eq!(stats.bytes, 0);
+    let mut checks = 0;
+    let err = assets
+        .read_bounded("1.json", 100_000, &mut stats, || {
+            checks += 1;
+            if checks == 3 {
+                return Err("取消".into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(err, "取消");
+    assert_eq!(stats.bytes, 32_768);
+    assert_eq!(
+        assets
+            .read_bounded("1.json", 100_000, &mut stats, || Ok(()))
+            .unwrap(),
+        data
+    );
+    assert_eq!(stats.bytes, 132_768);
+    assert_eq!(stats.lock_wait_ns, 0);
+}
+
+#[test]
+fn asset_changes_after_validation_prevent_publish() {
+    let fixture = Fixture::with_scene_scripts();
+    let old = pack_fixture(&fixture, catalog(), write_world).unwrap();
+    let path = fixture.source().join("Cells.xgcells");
+    fs::write(&path, b"abc").unwrap();
+    let target = PackTarget::prepare(&fixture.source(), &[], &fixture.output()).unwrap();
+    let err = pack_project(
+        &target,
+        CookRuntime::default(),
+        CookContent::Playable {
+            next_entity_id: 100,
+            scene_catalog: catalog(),
+            native_plugins: vec![],
+        },
+        Default::default(),
+        |_, _, verified| {
+            verified.push(xgc_asset::CookedFile {
+                path: "Cells.xgcells".into(),
+                size: 3,
+                hash: xgc_asset::content_digest(b"abc"),
+            });
+            fs::write(&path, b"def").unwrap();
+            Ok(Default::default())
+        },
+        |_, _, _| unreachable!(),
+        write_world,
+    )
+    .unwrap_err();
+    assert!(err.contains("Cells.xgcells"), "{err}");
+    assert_eq!(verify_manifest(&fixture.output()).unwrap(), Some(old));
+}
+
 fn catalog() -> SceneCatalog {
     SceneCatalog {
         entry_scene: A.into(),
@@ -288,7 +356,7 @@ fn pack_fixture(
             native_plugins: Vec::new(),
         },
         Default::default(),
-        |_, _| Ok(["a.lua".into(), "b.lua".into()].into_iter().collect()),
+        |_, _, _| Ok(["a.lua".into(), "b.lua".into()].into_iter().collect()),
         |_, _, _| unreachable!("没有预制体"),
         write,
     )?;
@@ -505,7 +573,7 @@ fn both_reserved_names_are_checked_before_recovery() {
             native_plugins: Vec::new(),
         },
         Default::default(),
-        |_, _| Ok(Default::default()),
+        |_, _, _| Ok(Default::default()),
         |_, _, _| unreachable!("没有预制体"),
         write_world,
     )
