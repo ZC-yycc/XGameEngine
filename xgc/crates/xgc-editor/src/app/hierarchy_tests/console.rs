@@ -18,7 +18,7 @@ fn console_counts_records_before_folding_and_scopes_filters() {
     let (tmp, mut ui) = failed(3);
     fs::write(tmp.0.join("Scripts/计数.lua"), "function update(ctx) end").unwrap();
     let now = Instant::now();
-    ui.app.next_script_scan = Some(now);
+    ui.app.state.play.as_mut().unwrap().next_script_scan = Some(now);
     ui.app.poll_play_scripts(&ui.ctx, now);
     let out = ui.frame(vec![]);
     text(&out, "×3");
@@ -165,7 +165,7 @@ fn console_at_three_widths() {
         fs::write(tmp.0.join("Scripts/计数.lua"), "function update(ctx) end").unwrap();
         let now = Instant::now();
         let app = &mut ui.app;
-        app.next_script_scan = Some(now);
+        app.state.play.as_mut().unwrap().next_script_scan = Some(now);
         app.poll_play_scripts(&ui.ctx, now);
         let mut frame = frames_at(width, height, || now);
         for _ in 0..3 {

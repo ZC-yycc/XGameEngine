@@ -1,5 +1,9 @@
 //! 诊断只跟随当前工程，独立于 Play 世界、作者历史和磁盘文件。
+pub(crate) mod filter;
 pub(crate) mod plugins;
+pub(crate) mod source;
+#[cfg(test)]
+mod tests;
 use crate::{resource_ops::Binding, EditorState, PlaySession};
 use std::collections::{HashMap, HashSet, VecDeque};
 use xgc_asset::AssetPaths;
@@ -395,6 +399,23 @@ impl PlayLog {
 }
 
 impl EditorState {
+    /// 暂停仍保留上次成功装载的版本。切场或挂载失效后不再提示旧世界的故障。
+    pub(crate) fn running_previous_script(&self) -> Option<(&u64, &Issue, &ScriptEvent)> {
+        self.play.as_ref()?;
+        self.play_log
+            .entries
+            .iter()
+            .rev()
+            .find_map(|(step, issue)| {
+                let script = issue.script.as_deref()?;
+                (issue.kind == Kind::Script(ScriptPhase::ReloadFailed)
+                    && script.recovered.is_none()
+                    && issue.same_scene(self)
+                    && (issue.entity.is_none() || issue.binding(self).is_some()))
+                .then_some((step, issue, script))
+            })
+    }
+
     pub(crate) fn diagnostic_scene(&self) -> &str {
         if self.is_playing() {
             return &self.play_log.scene;

@@ -884,7 +884,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out 
 
 [插件实窗](scripts/verify_plugin_review.py)在 XGame 副本抽查打开、拒载、详情、导入名、复核和返回时的编辑器模块，关窗后复核文件与时间。单元测试另用临时文件造成摘要失配，复核前后复制报告，恢复原件再核对。搜索库路径后返回须保留查询。
 
-[实窗脚本](scripts/verify_play_log.py)在展示场景的独立副本中保留地面、Spinner 和相机，临时新建第四个实体。暂停后从外部保存错误脚本，再单步。核对旧错误、实体 #16 和第 37 行。修复后的更新函数先检查旧状态，再移动方块。检查新旧记录同时可见，停止后第四个实体仍在，撤销后恢复三个实体。核对正常退出、两份场景原文与 `results.json`。操作说明见[查看 Play 诊断](../../docs/user-guide.md#查看-play-诊断)。
+[实窗脚本](scripts/verify_play_log.py)在展示场景的独立副本中保留地面、Spinner 和相机，临时新建第四个实体。暂停后从外部保存错误脚本，再单步。分别检查失败记录、#16 的选中行和第 37 行的行号与代码。修复后的更新函数先检查旧状态，再移动方块。恢复后要同时看到新记录、灰色旧标题和绿色恢复步。比较 `initial`、`created`、`stopped` 和 `undo` 四张图中第四行的文字，确认停止后草稿仍在，撤销后恢复三个实体。用 `error` 替换 `line` 调用 `measure` 和 `validate`，即使位置变化正确也必须拒绝。核对正常退出、两份场景原文与 `results.json`。操作说明见[查看 Play 诊断](../../docs/user-guide.md#查看-play-诊断)。
 
 ## Windows 关窗确认
 

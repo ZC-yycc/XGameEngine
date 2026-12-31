@@ -128,6 +128,19 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏设置或构建操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_diagnostics_across_tasks(self):
+        for name in ("console_at_three_widths", "duplicate_script_slots_keep_their_own_location",
+                     "recovery_clear_does_not_hide_a_failed_reload",
+                     "source_jump_sends_one_unicode_path_only_after_explicit_click",
+                     "missing_clip_opens_the_original_field_only_after_stop",
+                     "relative_script_uses_an_absolute_argument_and_location",
+                     "playing_editor_reloads_changed_scripts_between_steps"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏日志或脚本诊断操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

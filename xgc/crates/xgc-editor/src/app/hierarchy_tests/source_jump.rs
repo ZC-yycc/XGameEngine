@@ -152,3 +152,37 @@ fn source_jump_at_three_widths() {
         assert_eq!(fs::read_to_string(&file).unwrap(), BROKEN);
     }
 }
+
+// 场景切换后仍能检查历史。工程重开或 GUID 另有指向时，迟到的命令不能定位另一个脚本。
+#[test]
+fn diagnostic_source_rejects_a_reopened_project_even_when_scripts_match() {
+    let (tmp, mut ui) = editor(BROKEN);
+    for command in ["Play", "Pause", "Step", "Play Log", "View Source"] {
+        click(&mut ui, command);
+    }
+    ui.app.state = crate::EditorState::open(&tmp.0).unwrap();
+    let copy = click(&mut ui, "Copy Location").platform_output.copied_text;
+    assert!(copy.is_empty(), "重开后沿用了旧的定位命令 {copy}");
+}
+
+#[test]
+fn diagnostic_source_rechecks_identity_even_when_bytes_match() {
+    let (tmp, mut ui) = editor(BROKEN);
+    for command in ["Play", "Pause", "Step", "Play Log", "View Source"] {
+        click(&mut ui, command);
+    }
+    let meta = tmp.0.join(format!("{FILE}.meta"));
+    fs::copy(tmp.0.join(FILE), tmp.0.join("other.lua")).unwrap();
+    fs::copy(&meta, tmp.0.join("other.lua.meta")).unwrap();
+    let copy = click(&mut ui, "Copy Location").platform_output.copied_text;
+    assert!(copy.is_empty(), "重复的 GUID 仍指向 {copy}");
+    fs::remove_file(&meta).unwrap();
+    click(&mut ui, "Refresh");
+    text(&ui.frame(vec![]), "File unavailable");
+    fs::rename(tmp.0.join("other.lua.meta"), meta).unwrap();
+    click(&mut ui, "Refresh");
+    text(&ui.frame(vec![]), "Disk matches");
+    let copy = click(&mut ui, "Copy Location").platform_output.copied_text;
+    assert!(copy.replace('\\', "/").ends_with("/Scripts/计数.lua:2:1"));
+    assert!(!ui.app.state.is_dirty());
+}

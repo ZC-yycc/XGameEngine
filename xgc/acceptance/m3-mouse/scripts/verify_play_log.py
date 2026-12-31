@@ -53,7 +53,9 @@ function update(ctx) set_pos(ctx,-1,1,0) end
             shot.save(out / f"{name}.png")
             return shot
 
+        initial = capture("initial")
         click(264, 55)   # 创建未保存的第四个实体
+        created = capture("created")
         click(416, 55)   # Play
         click(497, 55)   # Pause
         script.write_text("-- 占行\n" * 36 + "local = 10\n", encoding="utf8")
@@ -61,9 +63,9 @@ function update(ctx) set_pos(ctx,-1,1,0) end
         click(576, 55)
         click(53, 705)   # 单世界没有资源浏览器
         error = capture("error")
-        click(888, 546)
+        click(1215, 550)  # View Source
         line = capture("line")
-        click(365, 573)
+        click(1140, 530)  # Close Source
         script.write_text("""function start(ctx) state_set(ctx,'n',999) end
 function update(ctx)
     assert(state_get(ctx,'n')==1,'unexpected restart')
@@ -74,19 +76,30 @@ end
         click(576, 55)
         fixed = capture("fixed")
         click(637, 55)   # Stop
-        capture("stopped")
+        stopped = capture("stopped")
         click(106, 55)   # Undo，撤销第四个实体，回到保存点
-        capture("undo")
+        undo = capture("undo")
         post(0x10)
         require(proc.wait(timeout=10) == 0, "编辑器未正常退出或仍有未撤销的草稿")
 
     require(sha(scene) == baseline and sha(SOURCE) == original, "检查过程改写了场景")
-    # 只在目标窗口的诊断区和源码区取样。逐字内容、步号和状态由同组 Rust 测试复核。
+    report = measure(initial, created, error, line, fixed, stopped, undo)
+    report.update(editor=sha(editor), source=original, scene=baseline, exit=proc.returncode)
+    write(out / "results.json", report)
+    validate(report)
+    print("Play 诊断、定位、热重载和关闭复验通过", flush=True)
+
+
+def measure(initial, created, error, line, fixed, stopped, undo):
+    # 在当前测试窗口分开检查源码、故障、恢复与对象行。逐字内容、步号和状态由同组 Rust 测试复核。
     def red(rgb):
         return rgb[0] > 180 and max(rgb[1:3]) < 135
 
     def green(rgb):
         return rgb[1] > 150 and rgb[0] < 135 and rgb[2] < 180
+
+    def selected(rgb):
+        return rgb[2] > 130 and rgb[2] > rgb[1] > rgb[0] + 40
 
     def count(shot, region, matches):
         colors = shot.crop(region).getcolors(maxcolors=12000)
@@ -100,17 +113,31 @@ end
         require(len(xs) > 200, "未找到 Spinner 的蓝色侧面")
         return round(sum(xs) / len(xs), 1)
 
-    report = dict(editor=sha(editor), source=original, scene=baseline, exit=proc.returncode,
-                  original_x=cube_x(error), reloaded_x=cube_x(fixed),
-                  failure=count(error, (0, 535, 90, 602), red),
-                  line=count(line, (235, 500, 370, 571), red),
-                  reloaded=count(fixed, (0, 535, 90, 602), green),
-                  retained=count(fixed, (0, 590, 90, 656), red))
-    write(out / "results.json", report)
+    # 第四行从空白变成有文字，停止后仍须保留。撤销后再次与创建前的空白区一致。
+    fourth = (16, 252, 226, 269)
+
+    def contents(shot):
+        return count(shot, fourth, lambda rgb: min(rgb[:3]) > 135)
+
+    # 故障恢复后标题变灰，另有绿色恢复步。两项都要检查，不能只凭顶部重载成功判定。
+    return dict(original_x=cube_x(error), reloaded_x=cube_x(fixed),
+                failure=count(error, (0, 535, 90, 565), red),
+                line=count(line, (780, 550, 811, 685), red),
+                code=count(line, (812, 550, 915, 685), red),
+                spinner=count(line, (105, 205, 190, 220), selected),
+                reloaded=count(fixed, (0, 508, 90, 537), green),
+                retained=count(fixed, (0, 570, 90, 597), lambda rgb: min(rgb[:3]) > 115),
+                recovered=count(fixed, (0, 601, 90, 624), green),
+                initial=contents(initial), created=contents(created),
+                stopped=contents(stopped), undo=contents(undo))
+
+
+def validate(report):
     require(report["reloaded_x"] > report["original_x"] + 50, "修复后方块没有向右移动")
-    for key in ["failure", "line", "reloaded", "retained"]:
+    for key in ("failure", "line", "code", "spinner", "reloaded", "retained", "recovered",
+                "created", "stopped"):
         require(report[key] >= 15, f"未确认 {key}，请检查截图")
-    print("Play 诊断、定位、热重载和关闭复验通过", flush=True)
+    require(report["initial"] == report["undo"] == 0, "撤销没有恢复到创建前的三个实体")
 
 
 if __name__ == "__main__":

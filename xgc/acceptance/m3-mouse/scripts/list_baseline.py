@@ -214,6 +214,10 @@ def check_samples(cases, samples):
     settings = {name for name, entry in cases.items() if entry[0] == "UI22"}
     if missing := settings - checked:
         raise ValueError(f"遗漏设置或构建操作 {sorted(missing)}")
+    diagnostics = ("app::hierarchy_tests::console::", "app::hierarchy_tests::play_diagnostics::",
+                   "app::hierarchy_tests::source_jump::", "app::reload_tests::", "app::script_editor::")
+    if missing := {name for name in cases if name.startswith(diagnostics)} - checked:
+        raise ValueError(f"遗漏日志或脚本诊断操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

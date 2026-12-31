@@ -1,7 +1,7 @@
 //! 编辑器的 Play 会话与固定步进。
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use xgc_host::{asset_paths, project_input_map, FixedStepClock, ScriptedRunner};
 use xgc_host::{native::NativePluginTrust, window::WindowInput};
@@ -182,6 +182,7 @@ impl EditorState {
         self.play_log.check_resources(runner.world(), &assets);
         self.invalidate_previews();
         self.play = Some(PlaySession {
+            next_script_scan: None,
             inspector_pin: None,
             assets,
             selected: self.selected,
@@ -215,6 +216,29 @@ impl EditorState {
         self.play
             .as_ref()
             .map_or(0, |session| session.runner.script_count())
+    }
+
+    /// 在两次步进之间轮询。暂停时仍响应保存，在下一次单步前就能看到重载结果。
+    pub(crate) fn scan_play_scripts(&mut self, now: Instant) -> Option<(Duration, Option<String>)> {
+        const INTERVAL: Duration = Duration::from_secs(1);
+        let next = self
+            .play
+            .as_mut()?
+            .next_script_scan
+            .get_or_insert(now + INTERVAL);
+        if now < *next {
+            return Some((*next - now, None));
+        }
+        *next = now + INTERVAL;
+        let message = match self.poll_script_reload() {
+            Ok(0) => None,
+            Ok(count) => Some(format!("Reloaded {count} script instances")),
+            Err(err) => Some(format!(
+                "Script reload failed. {}",
+                self.play_log.feedback(err)
+            )),
+        };
+        Some((INTERVAL, message))
     }
 
     pub(crate) fn poll_script_reload(&mut self) -> Result<usize, String> {

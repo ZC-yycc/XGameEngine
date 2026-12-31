@@ -1,80 +1,14 @@
-//! 保留报错行和当时的版本。只读预览可刷新，启动前重新校验路径和文件内容。
+//! 从报错行展开只读源码，保留日志列表的位置和筛选。
 use crate::{
-    app::{project::display_path, resource_picker::source, script_editor, theme::*, EditorApp},
-    play_log::ScriptEvent,
-    resource_ops::ScriptPreview,
+    app::{resource_picker::source, theme::*, EditorApp},
+    play_log::source::SourceView,
 };
 use eframe::egui::{self, RichText, Ui};
-use std::{fs, path::PathBuf};
-
-pub(super) struct SourceView {
-    path: String,
-    line: Option<usize>,
-    recorded: Option<String>,
-    excerpt: Option<String>,
-    disk: Option<(ScriptPreview, String)>,
-    reveal: bool,
-    message: Option<(&'static str, bool)>,
-}
 
 impl SourceView {
-    pub fn new(
-        app: &EditorApp<'_>,
-        path: String,
-        line: Option<usize>,
-        event: Option<&ScriptEvent>,
-    ) -> Self {
-        let mut view = Self {
-            path,
-            line,
-            recorded: event
-                .and_then(|s| s.attempted.as_ref().or(s.active.as_ref()))
-                .cloned(),
-            excerpt: event.and_then(|s| s.line_text.clone()),
-            disk: None,
-            reveal: true,
-            message: None,
-        };
-        view.refresh(app);
-        view
-    }
-
-    fn file(&self, app: &EditorApp<'_>) -> Option<PathBuf> {
-        let root = app.state.asset_root()?;
-        crate::assets_ops::visible_file(root, &self.path).then(|| root.join(&self.path))
-    }
-
-    fn refresh(&mut self, app: &EditorApp<'_>) {
-        self.reveal = true;
-        self.message = None;
-        self.disk = self.file(app).and_then(|file| {
-            let script = ScriptPreview::read(&self.path, &file).ok()?;
-            let digest = xgc_asset::content_digest(script.source.as_bytes());
-            Some((script, digest))
-        });
-    }
-
-    fn launch(&self, app: &EditorApp<'_>) -> Result<(), &'static str> {
-        let file = self
-            .file(app)
-            .ok_or("File unavailable. Restore it and refresh.")?;
-        let (script, _) = self.disk.as_ref().ok_or("Refresh before opening.")?;
-        let data =
-            fs::read(&file).map_err(|_| "Cannot read this script. Check access and refresh.")?;
-        if data != script.source.as_bytes() {
-            return Err("File changed. Refresh before opening.");
-        }
-        let line = self.line.filter(|n| *n <= script.lines.len());
-        app.script_editor.open(&display_path(&file), line)
-    }
-
-    pub fn show(&mut self, ui: &mut Ui, app: &mut EditorApp<'_>) -> bool {
+    pub(in crate::app) fn show(&mut self, ui: &mut Ui, app: &mut EditorApp<'_>) -> bool {
         let mut close = false;
-        let differs = self
-            .disk
-            .as_ref()
-            .zip(self.recorded.as_ref())
-            .map(|((_, hash), original)| hash != original);
+        let differs = self.differs();
         ui.horizontal_wrapped(|ui| {
             icon(ui, Icon::Code, BLUE);
             ui.strong("Source on disk   Read only");
@@ -112,12 +46,9 @@ impl SourceView {
                 .on_hover_text("Copy absolute path and recorded line, starting at column 1")
                 .clicked()
             {
-                if let Some(root) = app.state.asset_root() {
-                    let file = display_path(&root.join(&self.path));
-                    match script_editor::location(&file, self.line) {
-                        Ok(location) => ui.ctx().copy_text(location),
-                        Err(message) => self.message = Some((message, true)),
-                    }
+                match self.location(&app.state) {
+                    Ok(location) => ui.ctx().copy_text(location),
+                    Err(message) => self.message = Some((message, true)),
                 }
             }
             if app.script_editor.configured() {
@@ -134,7 +65,7 @@ impl SourceView {
                     .on_hover_text("Open the file on disk in the saved editor")
                     .clicked()
                 {
-                    self.message = Some(match self.launch(app) {
+                    self.message = Some(match self.launch(&app.state, &app.script_editor) {
                         Ok(()) => ("Editor started", false),
                         Err(message) => (message, true),
                     });
@@ -143,7 +74,7 @@ impl SourceView {
                 app.configure_script_editor();
             }
             if tool(ui, Icon::Refresh, "Refresh", BLUE, false).clicked() {
-                self.refresh(app);
+                self.refresh(&app.state);
             }
             close = tool(ui, Icon::Close, "Close Source", MUTED, false).clicked();
         });

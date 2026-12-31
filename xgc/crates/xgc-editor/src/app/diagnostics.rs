@@ -3,12 +3,12 @@ mod filter;
 mod plugins;
 mod source_view;
 use super::{resource_picker::ResourceAction, theme::*, windows::Tab, EditorApp};
+use crate::play_log::filter::{Filter, LinkPress, Row};
 use crate::{
     play_log::{Issue, Kind},
     EditorState,
 };
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use filter::{Filter, Row};
 
 pub(super) struct Panel {
     pub open: bool,
@@ -35,7 +35,7 @@ impl Default for Panel {
 enum Detail {
     Record(String),
     Plugin(Box<plugins::Panel>),
-    Source(Box<source_view::SourceView>),
+    Source(Box<crate::play_log::source::SourceView>),
 }
 
 enum Action {
@@ -147,20 +147,13 @@ impl Panel {
             let now = ui.input(|i| i.time);
             let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
             let source = matches!(action, Action::Source);
-            if previous.as_ref().is_some_and(|p| {
-                now - p.time <= delay
-                    && p.source == source
-                    && p.location == row.location
-                    && p.issue == *row.issue
-            }) {
+            if previous
+                .as_ref()
+                .is_some_and(|p| p.activates(row, source, now, delay))
+            {
                 Some((action, row.issue.clone()))
             } else {
-                self.press = Some(Box::new(LinkPress {
-                    time: now,
-                    source,
-                    location: row.location.clone(),
-                    issue: row.issue.clone(),
-                }));
+                self.press = Some(Box::new(row.press(now, source)));
                 None
             }
         };
@@ -286,24 +279,7 @@ impl Panel {
 
 // 状态条固定在滚动区外，显示最近一次仍在使用旧版本的挂载。停止、切场或成功提交后撤下。
 fn running_script(ui: &mut Ui, state: &EditorState) {
-    if !state.is_playing() {
-        return;
-    }
-    let Some((step, issue, script)) =
-        state
-            .play_log
-            .entries
-            .iter()
-            .rev()
-            .find_map(|(step, issue)| {
-                let script = issue.script.as_ref()?;
-                (issue.kind == Kind::Script(xgc_host::ScriptPhase::ReloadFailed)
-                    && script.recovered.is_none()
-                    && issue.same_scene(state)
-                    && (issue.entity.is_none() || issue.binding(state).is_some()))
-                .then_some((step, issue, script))
-            })
-    else {
+    let Some((step, issue, script)) = state.running_previous_script() else {
         return;
     };
     let file = issue.source.as_deref().unwrap_or(&issue.reference);
@@ -349,13 +325,6 @@ fn summary(issue: &Issue) -> std::borrow::Cow<'_, str> {
         }
     }
     first.into()
-}
-
-struct LinkPress {
-    time: f64,
-    source: bool,
-    location: String,
-    issue: Issue,
 }
 
 fn links(ui: &mut Ui, state: &EditorState, row: &Row<'_>, left: f32, right: f32) -> Option<Action> {
@@ -558,13 +527,8 @@ impl EditorApp<'_> {
             }
         }
         if let Action::Source = action {
-            let path = issue.source.ok_or("No readable script location")?;
-            self.diagnostics.detail = Some(Detail::Source(Box::new(source_view::SourceView::new(
-                self,
-                path,
-                issue.line,
-                issue.script.as_deref(),
-            ))));
+            let view = crate::play_log::source::SourceView::new(&self.state, &issue)?;
+            self.diagnostics.detail = Some(Detail::Source(Box::new(view)));
         }
         Ok(())
     }

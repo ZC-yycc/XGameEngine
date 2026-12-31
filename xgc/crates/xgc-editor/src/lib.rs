@@ -24,6 +24,7 @@ mod scene_view;
 #[cfg(test)]
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;
+mod script_editor;
 mod transform_ops;
 pub use app::run;
 pub use assets_ops::{AssetEntry, AssetKind};
@@ -105,6 +106,7 @@ pub fn ui_shot(
 }
 
 struct PlaySession {
+    next_script_scan: Option<std::time::Instant>,
     scene_stepped: bool,
     inspector_pin: Option<EntityId>,
     assets: xgc_asset::AssetPaths,

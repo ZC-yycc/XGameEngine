@@ -441,7 +441,6 @@ impl EditorApp<'_> {
             if !self.name_ready() || !self.model_ready() {
                 return;
             }
-            self.next_script_scan = None;
             self.diagnostics.reset_filter();
             self.status = Some(match self.state.play(self.play_trust) {
                 Ok(()) => "Play".to_string(),

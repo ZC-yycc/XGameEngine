@@ -127,10 +127,9 @@ pub struct EditorApp<'a> {
     gizmo_mode: GizmoMode,
     tools: personal::Tools,
     tools_path: Option<PathBuf>,
-    script_editor: script_editor::ScriptEditor,
+    script_editor: crate::script_editor::ScriptEditor,
     last_play_update: Option<Instant>,
     diagnostics: diagnostics::Panel,
-    next_script_scan: Option<Instant>,
     play_input: WindowInput,
     play_audio: WindowAudio,
     source_audition: resource_picker::SourceAudition,
@@ -328,7 +327,6 @@ impl<'a> EditorApp<'a> {
             script_editor: Default::default(),
             last_play_update: None,
             diagnostics: Default::default(),
-            next_script_scan: None,
             play_input: WindowInput::default(),
             play_audio: WindowAudio::default(),
             source_audition: Default::default(),
@@ -708,32 +706,13 @@ impl<'a> EditorApp<'a> {
         Ok(())
     }
     fn poll_play_scripts(&mut self, ctx: &egui::Context, now: Instant) {
-        const INTERVAL: Duration = Duration::from_secs(1);
-        if !self.state.is_playing() {
-            self.next_script_scan = None;
-            return;
-        }
-        let next = *self.next_script_scan.get_or_insert(now + INTERVAL);
-        if now < next {
-            ctx.request_repaint_after(next - now);
-            return;
-        }
-        self.next_script_scan = Some(now + INTERVAL);
-        match self.state.poll_script_reload() {
-            Ok(0) => {}
-            Ok(count) => {
-                self.status = Some(format!("Reloaded {count} script instances"));
+        if let Some((delay, message)) = self.state.scan_play_scripts(now) {
+            if let Some(message) = message {
+                self.status = Some(message);
                 ctx.request_repaint();
             }
-            Err(err) => {
-                self.status = Some(format!(
-                    "Script reload failed. {}",
-                    self.state.play_log.feedback(err)
-                ));
-                ctx.request_repaint();
-            }
+            ctx.request_repaint_after(delay);
         }
-        ctx.request_repaint_after(INTERVAL);
     }
 
     fn tick_play(&mut self, ctx: &egui::Context, now: Instant, viewport: Option<egui::Rect>) {

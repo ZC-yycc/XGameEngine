@@ -434,3 +434,31 @@ Project Settings	原有	UI22	非法值拒写，重试保留实体水位	工程�
 Project Settings	原有	UI22	改名后重开，重置布局保留在编输入	工程清单、设置草稿与实际解析	冲突或失败不写回，场景历史独立	app::hierarchy_tests::projects::settings::project_settings_rename_reopens_and_reset_layout_keeps_the_input	UI22 待接新入口	scene_ops::settings::tests，待复验设置窗口
 Scenes	原有	UI22	场景清单冲突给出英文原因并保留草稿	场景清单与未提交顺序	保留原顺序和入口	app::hierarchy_tests::projects::settings::project_settings_scene_list_conflict_uses_english_and_keeps_the_draft	UI22 待接新入口	待验场景清单冲突给出英文原因并保留草稿
 Project Settings	分支新增	UI22	显示手柄实测值并在断开时清除	手柄连接、轴和按键	不修改玩家或工程设置	app::windows::project::controller::controller_monitor_displays_measured_values_and_clears_them_on_disconnect	UI22 待接新入口	待 Core 交接后复验显示手柄实测值并在断开时清除
+Log	原有	UI23	三档核对折叠、搜索、记录详情与返回	日志、选中行和滚动位置	返回保留筛选和滚动位置	app::hierarchy_tests::console::console_at_three_widths	UI23 待接新入口	待验新入口
+Log	原有	UI23	按来源与关键词计数，再分级并折叠重复故障	日志、来源与严重度	清空查询显示原始记录数	app::hierarchy_tests::console::console_counts_records_before_folding_and_scopes_filters	UI23 待接新入口	play_log::tests::records_filter_before_collapse_and_pair_clicks_only_on_the_same_target，待验新入口
+Log	原有	UI23	打开记录并复制步号、原行、挂载与调用栈	完整事件与剪贴板	查看不复制，返回保留查询	app::hierarchy_tests::console::console_details_copy_full_record_and_return_to_filter	UI23 待接新入口	play_log::tests::records_filter_before_collapse_and_pair_clicks_only_on_the_same_target，待验新入口
+Log	原有	UI23	滚动后双击指定记录，关闭源码回到原行	日志位置与脚本	返回不清空搜索	app::hierarchy_tests::console::console_double_click_returns_to_scrolled_match	UI23 待接新入口	待验新入口
+Log	原有	UI23	交替快点实体和路径、不同记录不触发跳转	点击时间与记录身份	跨行或目标切换重新计次	app::hierarchy_tests::console::console_quick_clicks_on_different_targets_do_not_jump	UI23 待接新入口	play_log::tests::records_filter_before_collapse_and_pair_clicks_only_on_the_same_target，待验新入口
+Play Log	原有	UI23	批回调报错定位模块与行号	批脚本与运行记录	不误选某个批成员	app::hierarchy_tests::play_diagnostics::batch_error_does_not_blame_an_arbitrary_member	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	损坏存档报告实际路径并保留运行世界	存档和试玩世界	加载失败后仍可运行	app::hierarchy_tests::play_diagnostics::damaged_slot_reports_path_and_keeps_running_world	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	同一脚本跨空槽重复挂载，分别定位第零项和第二项	挂载路径与槽号	不合并不同挂载	app::hierarchy_tests::play_diagnostics::duplicate_script_slots_keep_their_own_location	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	窄栏查看 Lua 来源，空日志仍可调宽	日志与面板宽度	关闭源码恢复原列表	app::hierarchy_tests::play_diagnostics::independent_tabs_narrow_log_links_to_lua_and_can_resize_with_no_events	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	首次挂载错误可折叠搜索，修正后重新挂载	脚本文件和故障历史	清空后不残留已恢复事件	app::hierarchy_tests::play_diagnostics::initial_error_is_folded_searchable_and_recoverable	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	模型与材质故障受容量约束，重开试玩清空	资源诊断与新试玩	不继承上次故障	app::hierarchy_tests::play_diagnostics::model_and_material_errors_are_bounded_and_reset_on_the_next_play	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	三档检查插件拒载、报错行、重载与停止	拒载记录与 Lua 版本	查看来源不授权，停止保留历史	app::hierarchy_tests::play_diagnostics::play_log_and_source_at_three_widths	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	启动失败不能由另一个钩子成功解除	钩子和故障来源	保留未恢复的启动告警	app::hierarchy_tests::play_diagnostics::recovery::recovery_a_different_hook_cannot_resolve_an_unrepeated_start_failure	UI23 待接新入口	play_log::tests::unresolved_faults_keep_their_slot_hook_and_recovery_step，待验新入口
+Play Log	原有	UI23	三档核对两个挂载独立恢复的先后与步号	脚本挂载与恢复状态	清空保留仍然失效的挂载	app::hierarchy_tests::play_diagnostics::recovery::recovery_at_three_widths	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	批更新成功后才解除同一回调的故障	批回调与恢复步	失败期间持续报告	app::hierarchy_tests::play_diagnostics::recovery::recovery_batch_update_needs_a_successful_callback	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	重载失败沿用旧版本，清空历史后仍可查	候选版本、活跃版本与步号	修复后撤下旧版运行提示	app::hierarchy_tests::play_diagnostics::recovery::recovery_clear_does_not_hide_a_failed_reload	UI23 待接新入口	play_log::tests::paused_reload_keeps_the_active_hook_and_only_the_current_play_deadline，待验新入口
+Play Log	原有	UI23	两个挂载只恢复一个时清除已恢复历史	故障来源与记录	剩余挂载修复后可全部清空	app::hierarchy_tests::play_diagnostics::recovery::recovery_counts_one_remaining_source_and_preserves_it_on_clear	UI23 待接新入口	play_log::tests::unresolved_faults_keep_their_slot_hook_and_recovery_step，待验新入口
+Play Log	原有	UI23	窄栏切换源码与日志仍定位原实体	实体、筛选与来源	返回保持选择与搜索	app::hierarchy_tests::play_diagnostics::resident_panels_narrow_source_keeps_filter_and_entity	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	运行报错暂停时钟，定位回调的确切行	运行时钟与报错行	停止后可清除历史和详情	app::hierarchy_tests::play_diagnostics::runtime_error_pauses_the_clock_and_links_the_hook_line	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	切场时按原场景定位卸载与加载错误	场景、草稿与资源字段	取消不丢草稿，保存后再定位	app::hierarchy_tests::play_diagnostics::scene_switch_keeps_the_origin_of_each_error_and_respects_a_dirty_draft	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	语法错误后继续单步，修复保留状态和撤销	前后版本、脚本状态与编辑历史	停止恢复原草稿，撤销后磁盘不变	app::hierarchy_tests::play_diagnostics::syntax_failure_survives_step_and_fix_keeps_state_and_undo	UI23 待接新入口	play_log::tests::paused_reload_keeps_the_active_hook_and_only_the_current_play_deadline，待验新入口
+Play Log	原有	UI23	三档核对原行、当前行、版本差异和源码位置	历史摘录和磁盘脚本	只读查看不启动工具	app::hierarchy_tests::source_jump::source_jump_at_three_widths	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	同一行内容替换后比较摘要，恢复后刷新一致	报错行、文件与剪贴板	刷新不改工程	app::hierarchy_tests::source_jump::source_jump_compares_the_same_line_and_refreshes_while_open	UI23 待接新入口	play_log::tests::historical_source_tracks_the_project_reference_and_actual_bytes，待验新入口
+Preferences	原有	UI23	由个人偏好进入外部编辑器配置	个人工具设置	查看配置不启动程序	app::hierarchy_tests::source_jump::source_jump_configures_a_personal_executable	UI23 待接新入口	待验新入口
+External Tools	原有	UI23	显式启动只传一份含空格与中文的路径和行列	已保存工具和脚本实参	内容变更先拒绝，刷新不启动	app::hierarchy_tests::source_jump::source_jump_sends_one_unicode_path_only_after_explicit_click	UI23 待接新入口	待验新入口
+Play	原有	UI23	试玩间隔内合并保存，暂停时重载后单步	扫描时钟、旧状态与草稿	同一失败版本不重复报告，停止后恢复草稿	app::reload_tests::playing_editor_reloads_changed_scripts_between_steps	UI23 待接新入口	play_log::tests::paused_reload_keeps_the_active_hook_and_only_the_current_play_deadline，待验新入口
+Play Log	原有	UI19	缺音源仅停止后可定位并修复原字段	音源引用与撤销历史	修复后可撤销回原引用	app::hierarchy_tests::play_diagnostics::missing_clip_opens_the_original_field_only_after_stop	UI19 待接新入口	待验新入口
+External Tools	原有	UI20	相对脚本路径转为绝对位置，按四种工具格式传参	脚本路径、行号与参数	缺行号只传文件	app::script_editor::relative_script_uses_an_absolute_argument_and_location	UI20 待接新入口	script_editor::relative_script_uses_an_absolute_argument_and_location，待验新入口

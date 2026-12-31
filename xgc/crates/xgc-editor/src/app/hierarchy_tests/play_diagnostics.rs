@@ -36,7 +36,7 @@ fn paused(ui: &mut HierarchyUi<'_>) {
 
 fn scan(ui: &mut HierarchyUi<'_>) {
     let now = Instant::now();
-    ui.app.next_script_scan = Some(now);
+    ui.app.state.play.as_mut().unwrap().next_script_scan = Some(now);
     ui.app.poll_play_scripts(&ui.ctx, now);
 }
 
@@ -494,7 +494,7 @@ fn play_log_and_source_at_three_widths() {
         let reload = |app: &mut EditorApp<'_>, code: &str| {
             fs::write(tmp.0.join(SCRIPT), code).unwrap();
             let now = Instant::now();
-            app.next_script_scan = Some(now);
+            app.state.play.as_mut().unwrap().next_script_scan = Some(now);
             app.poll_play_scripts(&egui::Context::default(), now);
         };
         reload(&mut app, &broken());
