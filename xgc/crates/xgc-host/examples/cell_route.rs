@@ -108,6 +108,8 @@ fn main() {
     let mut late = 0;
     let mut frames = Vec::new();
     let mut events = Vec::new();
+    let mut commits = Vec::new();
+    let mut polls = vec![0u64; steps.len()];
     let mut hits = 0;
     let mut visited = BTreeSet::new();
     let mut starts = Vec::new();
@@ -142,6 +144,7 @@ fn main() {
             let commit = Instant::now();
             stream.try_commit(&mut sim).unwrap().expect("一整批就绪");
             let cost = ns(commit);
+            commits.push(stream.last_commit().unwrap());
             assert_eq!(stream.resident().collect::<BTreeSet<_>>(), wanted);
             live = wanted;
             events.push((frame, here.x, here.z, bytes, ready, cost));
@@ -150,7 +153,9 @@ fn main() {
                 stream.request(next, near(next)).unwrap();
             }
         } else {
+            let poll = Instant::now();
             stream.poll().unwrap();
+            polls[frame] = ns(poll);
         }
         let point = [(p[0] % 128) as f32 + 0.25, 52., (p[1] % 128) as f32 + 0.25];
         sim.world_mut()
@@ -204,7 +209,7 @@ fn main() {
     }
     println!(
         "{}",
-        json!({"stream":stream.stats(),"late":late,"starts":starts,
+        json!({"stream":stream.stats(),"late":late,"starts":starts,"commits":commits,"polls":polls,
             "source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),
             "frames":frames,"events":events,"images":images,"world":sim.world().state_hash()})
     );

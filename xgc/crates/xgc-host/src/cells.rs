@@ -58,6 +58,16 @@ pub struct CellStats {
 
 type Live = Vec<(EntityId, EntityKey)>;
 
+/// 上一次成功提交的实测分项。申请和回收目录项等宿主工作由外层总时长覆盖。
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct CellCommitTimes {
+    pub validate_ns: u64,
+    pub rebase_ns: u64,
+    pub unload_ns: u64,
+    pub append_ns: u64,
+    pub physics_ns: u64,
+}
+
 struct Ticket {
     cell: WorldCell,
     canceled: Arc<AtomicBool>,
@@ -77,6 +87,7 @@ pub struct CellStream {
     jobs: mpsc::Sender<Job>,
     results: mpsc::Receiver<ResultRow>,
     stats: CellStats,
+    last_commit: Option<CellCommitTimes>,
 }
 
 impl CellStream {
@@ -139,7 +150,12 @@ impl CellStream {
             jobs,
             results,
             stats: CellStats::default(),
+            last_commit: None,
         })
+    }
+
+    pub fn last_commit(&self) -> Option<CellCommitTimes> {
+        self.last_commit
     }
 
     pub fn stats(&self) -> CellStats {
@@ -327,7 +343,14 @@ impl CellStream {
             added.push(cell);
             rows.push(value?);
         }
-        let delta = sim.exchange_cells(next, &remove, rows)?;
+        let (exchange, physics) = sim.exchange_cells(next, &remove, rows)?;
+        self.last_commit = Some(CellCommitTimes {
+            validate_ns: exchange.validate.as_nanos() as u64,
+            rebase_ns: exchange.rebase.as_nanos() as u64,
+            unload_ns: exchange.unload.as_nanos() as u64,
+            append_ns: exchange.append.as_nanos() as u64,
+            physics_ns: physics.as_nanos() as u64,
+        });
         let before = self.live.len();
         self.live.retain(|c, _| self.wanted.contains(c));
         self.stats.unloaded += (before - self.live.len()) as u64;
@@ -342,7 +365,7 @@ impl CellStream {
             self.live.insert(cell, keys);
             self.stats.activated += 1;
         }
-        Ok(Some(delta))
+        Ok(Some(exchange.shift))
     }
 }
 

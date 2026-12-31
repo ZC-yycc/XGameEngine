@@ -1,6 +1,7 @@
 //! 分区在后台复用原生世界装配器。主线程只接管已校验的列，按文件行序分配运行时句柄。
 use crate::{GlobalTransform, Parent, Script, Transform, World, WorldCell, WorldData};
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 use xgc_base::{EntityId, EntityKey};
 use xgc_reflect::Component;
 
@@ -20,6 +21,16 @@ impl WorldInstance {
 
 pub struct PreparedCell {
     staged: Box<World>,
+}
+
+/// 一次成功交换的平移和主线程分项。不写入世界状态或快照。
+#[derive(Debug)]
+pub struct CellExchange {
+    pub shift: [f32; 3],
+    pub validate: Duration,
+    pub rebase: Duration,
+    pub unload: Duration,
+    pub append: Duration,
 }
 
 impl World {
@@ -73,7 +84,8 @@ impl World {
         origin: WorldCell,
         remove: &[(EntityId, EntityKey)],
         mut add: Vec<PreparedCell>,
-    ) -> Result<[f32; 3], String> {
+    ) -> Result<CellExchange, String> {
+        let start = Instant::now();
         let mut ids = HashSet::with_capacity(
             remove.len() + add.iter().map(|c| c.staged.len()).sum::<usize>(),
         );
@@ -112,15 +124,25 @@ impl World {
             source.rebase_coordinates(origin);
         }
         let changes = self.restored_batch_attachments(mounts.into_iter())?;
+        drop(ids);
+        let checked = Instant::now();
         let shift = self.rebase_coordinates(origin);
+        let moved = Instant::now();
         for &(_, key) in remove {
             self.despawn(key);
         }
+        let removed = Instant::now();
         for cell in add {
             self.append_cell(*cell.staged);
         }
         self.publish_f32_attachment_changes(changes);
-        Ok(shift)
+        Ok(CellExchange {
+            shift,
+            validate: checked - start,
+            rebase: moved - checked,
+            unload: removed - moved,
+            append: removed.elapsed(),
+        })
     }
 
     fn append_cell(&mut self, mut source: World) {

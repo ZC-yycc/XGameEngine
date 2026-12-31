@@ -397,20 +397,21 @@ impl crate::Simulation {
         next: xgc_world::WorldCell,
         remove: &[(EntityId, EntityKey)],
         add: Vec<xgc_world::PreparedCell>,
-    ) -> Result<[f32; 3], String> {
+    ) -> Result<(xgc_world::CellExchange, std::time::Duration), String> {
         let system = self
             .schedule
             .system::<RapierPhysicsSystem>()
             .expect("默认调度必须包含物理系统");
         let mut backend = system.world.lock().unwrap_or_else(|p| p.into_inner());
-        let shift = self.world.exchange_cells(next, remove, add)?;
-        if shift != [0.; 3] {
-            backend.translate_frame(shift);
+        let exchange = self.world.exchange_cells(next, remove, add)?;
+        let physics = std::time::Instant::now();
+        if exchange.shift != [0.; 3] {
+            backend.translate_frame(exchange.shift);
         }
         backend.refresh_cell_queries(&self.world);
         self.world.set_raycast_handle(system.provider.clone());
         self.world.set_body_motion_handle(system.motion.clone());
-        Ok(shift)
+        Ok((exchange, physics.elapsed()))
     }
 
     /// 在两次固定步之间切换水平坐标原点。地面高度、局部亲子关系、速度和碰撞身份不变。
