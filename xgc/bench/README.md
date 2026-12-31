@@ -184,9 +184,12 @@ python -B -X utf8 bench/engines/parallel.py xgc-limit 75000d --threads 1 8 16 --
 cargo +1.95.0 build --locked --release -p xgc-player --example grid_bench
 python -B -X utf8 bench/engines/stability.py ../tmp/grid-default ../tmp/start.exe ../tmp/aligned.exe ../tmp/slices.exe
 python -B -X utf8 bench/engines/stability.py ../tmp/grid-eight ../tmp/start.exe ../tmp/aligned.exe ../tmp/slices.exe --threads 8 --count 175000
+python -B -X utf8 bench/engines/stability.py ../tmp/grid-transition ../tmp/p99/slices.exe ../tmp/horizon/surface.exe --static-frames 1000
 ```
 
 [采集脚本](engines/stability.py)按 10 万动态、5 万动态、10 万静态依次采样。动态档逐个更新所有实体的位置，走正常层级、游戏相机与实窗提交。各版本五轮独立进程，每轮倒转先后顺序，预热 24 帧后测 100 帧。候选最后另起进程测 6,000 帧。每次检查设备、程序、实际线程数、绘制次数、定相位图像覆盖量与 PNG 摘要。保留 `samples.jsonl` 的全部帧时，计时范围同[三引擎实窗负载](#三引擎实窗负载对照)。
+
+`--static-frames 1000` 只把每轮末尾的静态段延长到 1,000 帧，动态短测与长测不变。静态段预热后采样，不能据此判断切换动作本身的耗时。逐轮用候选帧时分位数除以同轮基线，再取五个相对差的中位数。
 
 省略 `--threads` 会从子进程环境移除 `XGC_THREADS` 并核对播放器实际报告 1 线程。`--count` 指定目标动态数量，默认 10 万。不同于对照档的目标放在最前，长测只跑目标档。目标档每轮及长测分别要求平均吞吐 ≥ 60 FPS，最近秩 P99 ≤ 1/60 秒。直接对整数微秒做乘法判定，另报 P95、最慢帧、超过 1/60 秒的帧数和比例。上两轮的历史样本按采集时的 P95 标准复算。上屏延迟、带阴影场景和带动画角色各自验收。基色纹理另用 `cargo +1.95.0 test --locked --release -p xgc-render --lib texture_bind::tests -- --nocapture --test-threads=1` 读回像素。独占时运行 `cargo +1.95.0 test --locked --release -p xgc-render --lib measure_mip_upload -- --ignored --nocapture` 测生成多级纹理的额外开销。
 
@@ -205,6 +208,23 @@ python -B -X utf8 bench/engines/window_shadows.py ../tmp/shadow-window ../tmp/st
 ```
 
 每轮计时结束后另取连续四帧，分别回读无阴影、512²、1024² 和 4096²。要求同版重复、跨版无影及单独性能改动前后的画面逐字节一致。以基线同相位 4096² 为公共参照，对 512² 和 1024² 各自统计四帧全图 RGB 绝对差、平方差，以及三组相邻帧的有符号误差变化绝对值。三项总和都要分别下降。每项除以参与的帧数或帧对数和 1280×720×3 得均值。这个指标包含运动轮廓与阴影变化，不能直接推算人眼可见的闪烁。原始回读留本地，归档程序与图像摘要、误差整数和及原始帧时。
+
+### 作者表面函数实窗
+
+沿用上面四级阴影夹具，`--count 16128` 改成 168 × 96 个动态物体和一面接影墙，仍要求全部可见、3 次主绘制和 12 次阴影绘制。只在实窗示例显式传入作者文件。`--surface` 对末项程序生效，先读文件再单独计时同步验证和安装管线，重复提交同一源码须命中，再按原来规则预热和计时。每轮保存源码 SHA-256、安装微秒和实际帧数据。
+
+在 `xgc/` 构建，保留本树基线 `slices.exe` 与本次程序 `surface.exe`。以下采集命令需在[独占区间](../../tools/README.md#同机验证互斥)运行，输出目录须不存在。只运行雨湿示例时无需基线程序。读回 `16128-3.png` 看计时配置的相位 0，另有 16 张 RGBA 原始图。
+
+```powershell
+cargo +1.95.0 build --locked --release -p xgc-player --example grid_bench
+Copy-Item -LiteralPath target/release/examples/grid_bench.exe -Destination ../tmp/surface.exe
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/rain ../tmp/surface.exe --count 16128 --identical --surface crates/xgc-render/examples/rain.wgsl
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/builtin ../tmp/slices.exe ../tmp/surface.exe --count 16128 --identical --rounds 20
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/identity ../tmp/slices.exe ../tmp/surface.exe --count 16128 --identical --rounds 20 --surface crates/xgc-render/src/surface_default.wgsl
+python -B -X utf8 bench/engines/surface_report.py ../tmp/builtin/samples.jsonl ../tmp/identity/samples.jsonl ../tmp/rain/samples.jsonl
+```
+
+`--identical` 要求同轮次所有程序和各自重复运行的 16 张图一致。雨湿示例单测，不与恒等表面强求相等。[复算](engines/surface_report.py)按每轮两份程序的相对变化取中位，固定种子 5752，按整对有放回抽取 10,000 次，报告百分位区间。这个区间描述本机采集波动，不能消除背景负载偏差。统计安装时间不包含文件读取、下一帧等待或上屏延迟。
 
 ### 多模型运动与阴影
 

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import tempfile
@@ -130,15 +131,61 @@ class GridTests(unittest.TestCase):
         self.assertEqual(isolated, repeat)
         monitored = self.check_dynamic("p99-parallel-monitored", names[1:], 8, 175000, images)
         self.assertEqual(monitored, repeat)
+        binaries = json.loads((EVIDENCE / "surface-builtin.jsonl").read_text().splitlines()[0])["binaries"]
+        for count, threads in [(100000, 1), (175000, 8), (200000, 8)]:
+            # 扩展到二十万时第三轮与长测均超限。复算必须还原两次失败。
+            challenge = count == 200000
+            grid = self.check_dynamic(f"surface-grid-{count}", ["slices", "surface"], threads, count,
+                                      images, long_pass=not challenge, missed=(3,) if challenge else ())
+            self.assertEqual(grid["percentile"], 99)
+            self.assertEqual(grid["binaries"], binaries)
+            self.assertEqual(grid["default_threads"], threads == 1)
+        transition = self.check_dynamic("surface-transition", ["slices", "surface"], 1, 100000,
+                                        images, static_frames=1000)
+        self.assertEqual(transition["binaries"], binaries)
+        self.assertTrue(transition["default_threads"])
+        self.assertEqual(transition["percentile"], 99)
 
-    def check_shadow_windows(self, file, names, binaries):
+    def test_surface_shader_and_larger_shadow_workload(self):
+        def header(file):
+            return json.loads((EVIDENCE / f"{file}.jsonl").read_text().splitlines()[0])
+
+        previous = header("p99-parallel-monitored")["binaries"]["slices"]
+        current = header("surface-builtin")["binaries"]["surface"]
+        self.assertNotEqual(previous, current)
+        base = self.check_shadow_windows("surface-before", ["slices"], {"slices": previous}, 16128)
+        for name, shader in [("builtin", None), ("identity", "src/surface_default.wgsl")]:
+            actual = self.check_shadow_windows(f"surface-{name}", ["slices", "surface"],
+                                               {"slices": previous, "surface": current}, 16128, 20, shader)
+            self.assertEqual(actual, base)
+        rain = self.check_shadow_windows("surface-rain", ["surface"], {"surface": current},
+                                         16128, 5, "examples/rain.wgsl")
+        for key, value in base[0].items():
+            self.assertNotEqual(rain[0][key], value)
+
+    def check_shadow_windows(self, file, names, binaries, count=9216, rounds=5, shader=None):
         path = EVIDENCE / f"{file}.jsonl"
         header, *data = map(json.loads, path.read_text().splitlines())
         self.assertEqual(header["binaries"], binaries)
-        self.assertEqual(header["plan"], "9216 3 128 72 24 100\n")
+        plan = "9216 3 128 72 24 100\n" if count == 9216 else "16128 3 168 96 24 100\n"
+        self.assertEqual(window_shadows.plan(count), plan)
+        self.assertEqual(header["plan"], plan)
+        if count == 16128:
+            self.assertTrue(header["identical"])
+            self.assertEqual(header["rounds"], rounds)
+            if shader:
+                source = EVIDENCE.parents[1] / "crates" / "xgc-render" / shader
+                # 工作树行尾由 Git 配置决定，证据保留当时实际加载的文件摘要。
+                text = source.read_text(encoding="utf-8")
+                self.assertIn(header["surface_sha256"], {
+                    hashlib.sha256(text.replace("\n", eol).encode()).hexdigest()
+                    for eol in ("\n", "\r\n")
+                })
+            else:
+                self.assertIsNone(header["surface_sha256"])
         self.assertEqual([header[k] for k in ("threads", "bodies", "receivers", "models",
                                                "materials", "cascades", "resolution")],
-                         [8, 9216, 1, 3, 8, 4, 1024])
+                         [8, count, 1, 3, 8, 4, 1024])
         records = {r["side"]: r for r in data if "errors" in r}
         base, final = records[names[0]], records[names[-1]]
         for name in names[1:-1]:
@@ -153,21 +200,28 @@ class GridTests(unittest.TestCase):
                     values = r["errors"][f"{size}-{f}"]
                     self.assertEqual(len(values), 3 if f else 2)
                     self.assertGreater(min(values), 0)
-        if len(names) > 1:
+        if count == 16128:
+            self.assertEqual(base["rgba_sha256"], final["rgba_sha256"])
+            self.assertEqual(base["errors"], final["errors"])
+        elif len(names) > 1:
             for size in (512, 1024):
                 before, after = (window_shadows.totals(r["errors"], size) for r in (base, final))
                 self.assertTrue(all(x < y for x, y in zip(after, before, strict=True)))
         rows = iter(r for r in data if "round" in r)
         devices = set()
-        for i in range(1, 6):
+        for i in range(1, rounds + 1):
             for side in names if i % 2 else names[::-1]:
                 r = next(rows)
                 self.assertEqual((r["round"], r["side"], r["draws"]), (i, side, 3))
+                if shader and side == names[-1]:
+                    self.assertGreater(r["compile_us"], 0)
+                else:
+                    self.assertNotIn("compile_us", r)
                 self.assertIn("threads=8", r["device"].split())
                 devices.add(r["device"])
                 dt = r["frame_us"]
                 self.assertEqual(len(dt), 100)
-                check_workers(window_shadows.KEY, r["workers"], 8, 100)
+                check_workers(f"{count}-3", r["workers"], 8, 100)
                 self.assertTrue(all(0 < u <= t for u, t in zip(r["update_us"], dt, strict=True)))
                 for field, expected in stability.frame_stats(dt).items():
                     self.assertEqual(r[field], expected)
@@ -242,7 +296,8 @@ class GridTests(unittest.TestCase):
                         self.assertEqual(sample["draws"], 1)
             self.assertIsNone(next(rows, None))
 
-    def check_dynamic(self, file, names, threads, count, images, long_pass=True, missed=(), long_frames=6000):
+    def check_dynamic(self, file, names, threads, count, images, long_pass=True, missed=(),
+                      long_frames=6000, static_frames=100):
         rows = iter(map(json.loads, (EVIDENCE / f"{file}.jsonl").read_text().splitlines()))
         header = next(rows)
         self.assertEqual(list(header["binaries"]), names)
@@ -250,7 +305,8 @@ class GridTests(unittest.TestCase):
         self.assertEqual(header["threads"], threads)
         target = f"{count}d"
         counts = list(dict.fromkeys([target, *stability.CASES]))
-        self.assertEqual(header["plan"], run.plan(counts, 24, 100))
+        expected = run.plan(counts[:-1], 24, 100) + run.plan(["100000s"], 24, static_frames)
+        self.assertEqual(header["plan"], expected)
         self.assertEqual(header["long_plan"], run.plan([target], 24, long_frames))
         devices = set()
         for r in range(1, 7):
@@ -285,6 +341,8 @@ class GridTests(unittest.TestCase):
                         self.assertEqual(sample[field], value)
                     if side == names[-1] and key == f"{count}-1":
                         self.assertEqual(sample["passed"], long_pass if r == 6 else r not in missed)
+                    if static_frames == 1000 and key == "100000-0":
+                        self.assertTrue(sample["passed"])
         self.assertEqual(len(devices), 1)
         self.assertIsNone(next(rows, None))
         return header

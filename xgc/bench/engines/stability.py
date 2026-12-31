@@ -26,7 +26,7 @@ def frame_stats(dt, percentile=99):
                 passed=pct(percentile) * 60 <= 1_000_000 and sum(dt) * 60 <= len(dt) * 1_000_000)
 
 
-def measure(folder, programs, threads, frames, long_frames, count):
+def measure(folder, programs, threads, frames, long_frames, count, static_frames=None):
     paths = {p.stem: p.resolve(strict=True) for p in programs}
     hashes = {name: digest(path) for name, path in paths.items()}
     if len(set(hashes.values())) != len(programs):
@@ -41,7 +41,8 @@ def measure(folder, programs, threads, frames, long_frames, count):
             print(json.dumps(fields, separators=(",", ":")), file=out, flush=True)
 
         target = f"{count}d"
-        short = plan(list(dict.fromkeys([target, *CASES])), 24, frames)
+        counts = list(dict.fromkeys([target, *CASES]))
+        short = plan(counts[:-1], 24, frames) + plan(counts[-1:], 24, static_frames or frames)
         long = plan([target], 24, long_frames)
         record(binaries=hashes, threads=threads or 1, default_threads=threads is None, percentile=99,
                plan=short, long_plan=long)
@@ -87,12 +88,16 @@ if __name__ == "__main__":
     parser.add_argument("--threads", type=int, help="省略时从子进程环境移除 XGC_THREADS，验证默认单线程")
     parser.add_argument("--count", type=int, default=100000)
     parser.add_argument("--frames", type=int, default=100)
+    parser.add_argument("--static-frames", type=int, help="单独延长每轮切场后的静态采样")
     parser.add_argument("--long-frames", type=int, default=6000)
     opts = parser.parse_args()
+    if opts.static_frames is not None and opts.static_frames < opts.frames:
+        parser.error("静态采样不能短于动态短测")
     if not 100 <= opts.count <= 800000:
         parser.error("独立动态物体数量应在 100 到 800000 之间")
     if ((opts.threads is not None and not 1 <= opts.threads <= 64)
             or opts.frames < 100 or opts.long_frames < 1000):
         parser.error("线程数须在 1 到 64 之间，短测至少 100 帧，长测至少 1000 帧")
-    if not measure(opts.folder, opts.programs, opts.threads, opts.frames, opts.long_frames, opts.count):
+    if not measure(opts.folder, opts.programs, opts.threads, opts.frames, opts.long_frames,
+                   opts.count, opts.static_frames):
         raise SystemExit(f"候选未达到 {opts.count} 动态物体每轮 60 FPS 和 P99 预算")

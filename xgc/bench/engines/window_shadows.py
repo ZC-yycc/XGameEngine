@@ -11,12 +11,18 @@ from run import PROGRAMS, run
 from stability import frame_stats
 
 PHASES = range(4)
-PLAN = "9216 3 128 72 24 100\n"
-KEY = "9216-3"
+GRIDS = {9216: (128, 72), 16128: (168, 96)}
 
 
-def image(folder, size, phase):
-    raw = (folder / f"9216-{size}-{phase}.rgba").read_bytes()
+def plan(count):
+    cols, rows = GRIDS[count]
+    if cols * rows != count:
+        raise ValueError("测试网格与实体数不匹配")
+    return f"{count} 3 {cols} {rows} 24 100\n"
+
+
+def image(folder, count, size, phase):
+    raw = (folder / f"{count}-{size}-{phase}.rgba").read_bytes()
     if len(raw) != 1280 * 720 * 4:
         raise ValueError("回读尺寸错误")
     return Image.frombytes("RGBA", (1280, 720), raw).convert("RGB")
@@ -28,14 +34,14 @@ def residual(a, b):
     return ImageChops.subtract(a, b), ImageChops.subtract(b, a)
 
 
-def score(folder, reference):
+def score(folder, reference, count):
     scores = {}
     for size in (512, 1024):
         previous = None
         for phase in PHASES:
-            ref = image(reference, 4096, phase)
-            test = image(folder, size, phase)
-            off = image(folder, 0, phase)
+            ref = image(reference, count, 4096, phase)
+            test = image(folder, count, size, phase)
+            off = image(folder, count, 0, phase)
             if min(error(ref, off)[0], error(test, off)[0]) < CHANNELS:
                 raise ValueError("缺少足够投影")
             values = error(test, ref)
@@ -52,7 +58,12 @@ def totals(scores, size):
     return [sum(row[i] for row in rows if i < len(row)) for i in range(3)]
 
 
-def measure(folder, programs):
+def measure(folder, programs, count, identical, rounds, surface):
+    if rounds < 5:
+        raise ValueError("至少交替五轮")
+    key = f"{count}-3"
+    cases = plan(count)
+    shader = digest(surface) if surface else None
     paths = {p.stem: p.resolve(strict=True) for p in programs}
     hashes = {name: digest(path) for name, path in paths.items()}
     if len(set(hashes.values())) != len(programs):
@@ -65,35 +76,47 @@ def measure(folder, programs):
         def record(**row):
             print(json.dumps(row, separators=(",", ":")), file=out, flush=True)
 
-        record(binaries=hashes, plan=PLAN, threads=8, bodies=9216, receivers=1, models=3,
+        record(binaries=hashes, plan=cases, identical=identical, rounds=rounds,
+               surface_sha256=shader, threads=8, bodies=count, receivers=1, models=3,
                materials=8, cascades=4, resolution=1024)
-        for r in range(1, 6):
+        for r in range(1, rounds + 1):
             for name in (paths if r % 2 else reversed(paths)):
                 batch = folder / f"{r}-{name}"
                 PROGRAMS["xgc"] = paths[name]
-                report = run(batch, "xgc", PLAN, 180, 8)
+                author = surface if name == final else None
+                if author and digest(author) != shader:
+                    raise ValueError("表面源码发生变化")
+                report = run(batch, "xgc", cases, 180, 8, surface=author)
+                if author:
+                    if digest(author) != shader:
+                        raise ValueError("表面源码发生变化")
+                    report["compile_us"] = int((batch / f"{key}.compile").read_text())
                 if digest(paths[name]) != hashes[name] or device not in (None, report["device"]):
                     raise ValueError(batch)
                 device = report["device"]
-                sample = report.pop("cases")[KEY]
+                sample = report.pop("cases")[key]
                 if sample["draws"] != 3:
                     raise ValueError("主绘制次数不符")
-                shots = {f"{size}-{f}": digest(batch / f"9216-{size}-{f}.rgba")
+                shots = {f"{size}-{f}": digest(batch / f"{count}-{size}-{f}.rgba")
                          for size in SIZES for f in PHASES}
                 if len(set(shots.values())) != len(shots) or images.setdefault(name, shots) != shots:
                     raise ValueError("相位、阴影级别或画面确定性异常")
                 if any(shots[f"0-{f}"] != images[base][f"0-{f}"] for f in PHASES):
                     raise ValueError("无阴影画面发生变化")
                 if name not in scores:
-                    scores[name] = score(batch, folder / f"1-{base}")
+                    scores[name] = score(batch, folder / f"1-{base}", count)
                     record(side=name, rgba_sha256=shots, errors=scores[name])
-                data = (batch / f"{KEY}.csv").read_text().splitlines()
+                data = (batch / f"{key}.csv").read_text().splitlines()
                 dt, update = zip(*(map(int, l.split(",")) for l in data[1:]))
-                workers = json.loads((batch / f"{KEY}.workers").read_text())
-                check_workers(KEY, workers, 8, 100)
+                workers = json.loads((batch / f"{key}.workers").read_text())
+                check_workers(key, workers, 8, 100)
                 record(round=r, side=name, frame_us=dt, update_us=update, workers=workers,
                        setup_us=int(data[0].split(",")[0]), draws=sample["draws"],
                        **report, **frame_stats(dt))
+    if identical:
+        if any(value != images[base] for value in images.values()):
+            raise ValueError("等价改动后 RGBA 输出改变")
+        return
     # 顺序为基线、若干性能版、画质版及其后续性能改动。只允许一次整体画质变化。
     changed = False
     for name in paths:
@@ -111,5 +134,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("programs", type=Path, nargs="+")
+    parser.add_argument("--count", type=int, choices=GRIDS, default=9216)
+    parser.add_argument("--identical", action="store_true", help="纯性能或等价材质改动要求全部像素一致")
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--surface", type=Path, help="仅在末项程序加载指定的可信 WGSL 表面函数")
     opts = parser.parse_args()
-    measure(opts.folder, opts.programs)
+    measure(opts.folder, opts.programs, opts.count, opts.identical, opts.rounds, opts.surface)

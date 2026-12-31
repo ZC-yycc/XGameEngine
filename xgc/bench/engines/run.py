@@ -67,13 +67,17 @@ def cpu_times(handle):
     return system[1] + system[2], system[0], process[2] + process[3]
 
 
-def run(folder, engine, cases, timeout, threads=None):
+def run(folder, engine, cases, timeout, threads=None, *, surface=None):
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
     folder = folder.resolve()
     folder.mkdir(parents=True)
     (folder / "plan.txt").write_bytes(cases.encode())
     player = PROGRAMS[engine]
     args = [player]
+    if surface is not None:
+        if engine != "xgc":
+            raise ValueError("只有 XGC 实窗夹具支持作者表面函数")
+        args.append(surface.resolve(strict=True))
     if engine == "unity":
         args += ["-force-vulkan", "-screen-fullscreen", "0", "-screen-width", "1280",
                  "-screen-height", "720", "-logFile", folder / "player.log"]

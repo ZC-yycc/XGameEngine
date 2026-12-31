@@ -11,6 +11,7 @@
 | 改哪个模块、守哪些约束 | [源码与回归](../xgc/AGENTS.md#按任务查源码)、[运行流程](../FLOW.md)、[决策记录](决策记录.md)、[迁移约定](架构收敛约定.md) |
 | 查询外部契约 | [脚本 API](脚本API.md)、[CLI、MCP、数据格式](../xgc/docs/reference.md)。目标构建可用 `tools/list`、`xgc plan` 和 `xgc schema` 复核 |
 | 查性能预算、验收和未通过项 | [验收入口](../xgc/acceptance/README.md)、[微基准](../xgc/bench/README.md)、[交付证据](../ROADMAP.md#验收状态) |
+| 高端写实开放世界如何验收 | [世界样板、画质预算与作者 Shader](../xgc/acceptance/开放世界.md)、[Core 顺序](差距分析.md#写实开放世界) |
 
 ## 维护规则
 
