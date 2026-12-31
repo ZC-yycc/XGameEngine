@@ -151,7 +151,12 @@ impl CellStream {
                 base.position[0] = xz[0];
                 base.position[2] = xz[1];
                 world.get_mut::<Transform>(row.key).unwrap().position = base.position;
-                sync |= sync_pose(world, None, row);
+                if world.has::<PhysicsBody>(row.key) {
+                    sync |= sync_pose(world, None, row);
+                } else if let Some(global) = world.get_mut::<GlobalTransform>(row.key) {
+                    // 无父节点的静物只改变平移，不必分配父链、合成矩阵再分解。
+                    global.position = base.position;
+                }
                 corrected = true;
             }
             if corrected && children {

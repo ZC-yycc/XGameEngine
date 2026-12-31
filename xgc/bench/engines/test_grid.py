@@ -85,6 +85,11 @@ class GridTests(unittest.TestCase):
         self.assertEqual(grid["sha256"][0], before["sha256"][0])
         self.assertEqual(len(cell_packages.paired(before, data)), 9)
         self.assertEqual(data["offset_metres"], 0.1)
+        prior = json.loads((EVIDENCE / "cell-static.before.json").read_text(encoding="utf8"))
+        final = json.loads((EVIDENCE / "cell-static.json").read_text(encoding="utf8"))
+        self.assertEqual(data["sha256"][0], prior["sha256"][0])
+        self.assertEqual(len(cell_packages.paired(prior, final)), 9)
+        self.assertEqual(final["trials"][0]["stats"]["bytes_read"], 30_188_450)
         groups = cell_packages.verify(data)
         self.assertEqual(len(groups), 9)
         for (source, workers), trials in groups.items():
@@ -117,6 +122,9 @@ class GridTests(unittest.TestCase):
         self.assertEqual(len({row["player_sha256"] for row in stages}), 3)
         self.assertEqual([row["pixels"] for row in stages], [[335629, 618776], [261, 261], [0, 0]])
         self.assertEqual(stages[-1]["player_sha256"], data["files"]["xgc-player.exe"])
+        final = json.loads((EVIDENCE / "cell-static-frames.json").read_text(encoding="utf8"))
+        for key in ("travel", "reload", "changed_pixels"):
+            self.assertEqual(data[key], final[key])
         self.assertEqual(set(stages[-1]["frames"].values()), {trip["frames"][4]})
         changes = data["changed_pixels"]
         self.assertEqual(changes["identity"][:2], [0, 0])
