@@ -1,6 +1,8 @@
 //! 山路分区基准。每进程从相同静态文件起步，单独回读画面，不把回读阻塞计入 CPU 对照。
 #[path = "cell_route/fixture.rs"]
 mod fixture;
+#[path = "cell_route/motion.rs"]
+mod motion;
 use fixture::{Entry, COUNT, HOME};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,11 +35,56 @@ fn near(here: WorldCell) -> BTreeSet<WorldCell> {
     cells
 }
 
+fn prepare(
+    root: &Path,
+    entries: &[Entry],
+    first: WorldCell,
+) -> (Simulation, CellStream, xgc_base::EntityKey) {
+    let mut world = World::new_in_cell(first);
+    let camera = world.spawn((
+        Transform {
+            rotation: [
+                -std::f32::consts::FRAC_1_SQRT_2,
+                0.,
+                0.,
+                std::f32::consts::FRAC_1_SQRT_2,
+            ],
+            ..Default::default()
+        },
+        GlobalTransform::default(),
+        Camera::default(),
+    ));
+    let files = entries.iter().map(|e| CellFile {
+        cell: e.cell,
+        first: EntityId::from_raw(e.first),
+        count: COUNT as usize,
+        path: root.join(&e.file),
+        bytes: e.bytes,
+        digest: e.digest.clone(),
+    });
+    let stream = CellStream::new(
+        &mut world,
+        files,
+        CellLimits {
+            workers: 3,
+            slots: 12,
+            source_bytes: 1_500_000,
+            entities: 12 * COUNT as usize,
+        },
+    )
+    .unwrap();
+    (Simulation::new(world), stream, camera)
+}
+
 fn main() {
     let args = std::env::args().collect::<Vec<_>>();
     let root = Path::new(&args[1]);
     if args[2] == "make" {
         fixture::make(root);
+        return;
+    }
+    if args[2] == "motion" {
+        motion::check(root);
         return;
     }
     let visual = args[2] == "images";
@@ -66,44 +113,11 @@ fn main() {
     if args[2] == "paced" {
         steps.truncate(321);
     }
-    let mut world = World::new_in_cell(cell(steps[0]));
-    let camera = world.spawn((
-        Transform {
-            rotation: [
-                -std::f32::consts::FRAC_1_SQRT_2,
-                0.,
-                0.,
-                std::f32::consts::FRAC_1_SQRT_2,
-            ],
-            ..Default::default()
-        },
-        GlobalTransform::default(),
-        Camera::default(),
-    ));
-    let files = entries.iter().map(|e| CellFile {
-        cell: e.cell,
-        first: EntityId::from_raw(e.first),
-        count: COUNT as usize,
-        path: root.join(&e.file),
-        bytes: e.bytes,
-        digest: e.digest.clone(),
-    });
-    let mut stream = CellStream::new(
-        &mut world,
-        files,
-        CellLimits {
-            workers: 3,
-            slots: 12,
-            source_bytes: 1_500_000,
-            entities: 12 * COUNT as usize,
-        },
-    )
-    .unwrap();
+    let (mut sim, mut stream, camera) = prepare(root, &entries, cell(steps[0]));
     let mut targets = steps.iter().map(|p| cell(*p)).collect::<Vec<_>>();
     targets.dedup();
     let mut targets = targets.into_iter();
     let first = targets.next().unwrap();
-    let mut sim = Simulation::new(world);
     let mut live = BTreeSet::new();
     let mut late = 0;
     let mut frames = Vec::new();
