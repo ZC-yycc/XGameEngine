@@ -10,6 +10,7 @@ from unittest.mock import patch
 import cell_commit
 import cell_journey
 import cell_motion
+import cell_packages
 import cell_route
 import frame_phases
 import origin_route
@@ -74,6 +75,53 @@ class GridTests(unittest.TestCase):
         measured["runs"][0] = measured["runs"][1]
         with self.assertRaises(AssertionError):
             list(cell_journey.samples(measured))
+
+    def test_streamed_project_trials(self):
+        data = json.loads((EVIDENCE / "cell-packages.json").read_text(encoding="utf8"))
+        grid = json.loads((EVIDENCE / "cell-packages-grid.json").read_text(encoding="utf8"))
+        before = json.loads((EVIDENCE / "cell-packages.before.json").read_text(encoding="utf8"))
+        cell_packages.verify(grid)
+        self.assertEqual(grid["trials"][0]["stats"]["bytes_read"], 28_584_650)
+        self.assertEqual(grid["sha256"][0], before["sha256"][0])
+        self.assertEqual(len(cell_packages.paired(before, data)), 9)
+        self.assertEqual(data["offset_metres"], 0.1)
+        groups = cell_packages.verify(data)
+        self.assertEqual(len(groups), 9)
+        for (source, workers), trials in groups.items():
+            self.assertEqual(len(trials), 5)
+            for trial in trials:
+                stats = trial["stats"]
+                self.assertGreater(stats["bytes_read"], 28_584_650)
+                self.assertEqual(stats["peak_slots"], 12)
+                self.assertEqual(stats["peak_entities"], 1536)
+                self.assertGreater(trial["peak_ws"], stats["peak_source_bytes"])
+                self.assertEqual(stats["lock_wait_ns"] > 0, source == "archive")
+                self.assertGreaterEqual(stats["commit_ns"], sum(r[2] for r in trial["events"]))
+                self.assertGreaterEqual(stats["wait_ns"], sum(r[1] for r in trial["events"]))
+        data["trials"][1]["stats"]["bytes_read"] += 1
+        with self.assertRaises(ValueError):
+            cell_packages.verify(data)
+
+    def test_cell_package_frames(self):
+        data = json.loads((EVIDENCE / "cell-frames.json").read_text(encoding="utf8"))
+        trip, restart = data["travel"], data["reload"]
+        self.assertEqual(trip["gpu"], restart["gpu"])
+        self.assertEqual(trip["save"], restart["save"])
+        self.assertEqual(len(trip["frames"]), 8)
+        self.assertEqual(len(restart["frames"]), 2)
+        self.assertEqual(trip["frames"][4], trip["frames"][6])
+        self.assertEqual(trip["frames"][6:8], restart["frames"])
+        self.assertEqual(trip["frames"][0], trip["frames"][7])
+        stages = json.loads((EVIDENCE / "cell-restore.json").read_text(encoding="utf8"))
+        self.assertEqual(len({row["source_sha256"] for row in stages}), 1)
+        self.assertEqual(len({row["player_sha256"] for row in stages}), 3)
+        self.assertEqual([row["pixels"] for row in stages], [[335629, 618776], [261, 261], [0, 0]])
+        self.assertEqual(stages[-1]["player_sha256"], data["files"]["xgc-player.exe"])
+        self.assertEqual(set(stages[-1]["frames"].values()), {trip["frames"][4]})
+        changes = data["changed_pixels"]
+        self.assertEqual(changes["identity"][:2], [0, 0])
+        self.assertGreater(changes["identity"][2], 0)
+        self.assertGreater(min(changes["unshadowed"]), 0)
 
     def test_save_worker_trials(self):
         base, paired = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))

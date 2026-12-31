@@ -237,7 +237,9 @@ impl ScriptedRunner {
     pub fn rebase(&mut self, next: xgc_world::WorldCell) -> [f32; 3] {
         let shift = self.simulation.rebase(next);
         if let Some(cells) = &mut self.cells {
-            cells.align_reference(next);
+            if cells.align_reference(next, self.simulation.world_mut()) {
+                self.simulation.restore_body_queries();
+            }
         }
         self.translate_stages(shift);
         shift

@@ -5,20 +5,27 @@ use crate::save::normalized_rotation;
 use xgc_reflect::Component;
 use xgc_world::{ComponentData, GlobalTransform, PhysicsBody, Transform, Velocity};
 
-fn sync_pose(world: &mut World, progress: &Progress, member: &state::Member) -> bool {
+fn sync_pose(world: &mut World, progress: Option<&Progress>, member: &state::Member) -> bool {
     let Some(pose) = xgc_sim::body_world_transform(world, member.key) else {
         return false;
     };
     if let Some(global) = world.get_mut::<GlobalTransform>(member.key) {
         *global = GlobalTransform::from_local(&pose);
     }
-    let Some(c) = progress.changed.get(&member.id) else {
-        return false;
-    };
     if !world.has::<PhysicsBody>(member.key) {
         return false;
     }
-    let saved = &c.saved.entity;
+    let current;
+    let saved = if let Some(progress) = progress {
+        let Some(c) = progress.changed.get(&member.id) else {
+            return false;
+        };
+        &c.saved.entity
+    } else {
+        // 精度修正只改空间位置，速度仍取本步实际值。
+        current = crate::save::capture_entity(world, member.id, member.key);
+        &current
+    };
     world.queue_body_restore(
         member.id,
         pose,
@@ -94,6 +101,7 @@ impl Loaded {
         for member in &mut output.members {
             if let Ok(i) = self.members.binary_search_by_key(&member.id, |m| m.id) {
                 member.base = self.members[i].base;
+                member.original_xz = self.members[i].original_xz;
                 member.motion = self.members[i].motion;
             } else {
                 member.imported = true;
@@ -104,6 +112,59 @@ impl Loaded {
 }
 
 impl CellStream {
+    /// 同一单元先作为邻区装入再成为中心时，两次 f32 平移可能不能抵消。
+    /// 对未改动的根，直接从原文坐标投影，只有实际产生舍入差时才写回。
+    pub(crate) fn align_reference(&mut self, next: WorldCell, world: &mut World) -> bool {
+        if self.reference == next {
+            return false;
+        }
+        let delta = self.reference.relative_to(next).map(|v| v as f32);
+        self.reference = next;
+        let mut sync = false;
+        for (cell, rows) in &mut self.live {
+            let offset = cell.relative_to(next).map(|v| v as f32);
+            let mut corrected = false;
+            let mut children = false;
+            for row in rows.iter_mut() {
+                if row.parent.is_some() {
+                    children = true;
+                    continue;
+                }
+                row.shift(delta);
+                let Some(base) = &mut row.base else { continue };
+                let xz = [
+                    row.original_xz[0] + offset[0],
+                    row.original_xz[1] + offset[2],
+                ];
+                if xz == [base.position[0], base.position[2]]
+                    || row.imported
+                    || !self.catalog[cell].range().contains(&row.id.raw())
+                {
+                    continue;
+                }
+                // 手动平移时允许实体刚被销毁，且不能把玩家改过的位姿还原到原文。
+                if world.entity(row.key) != Some(row.id)
+                    || world.get::<Transform>(row.key) != Some(base)
+                {
+                    continue;
+                }
+                base.position[0] = xz[0];
+                base.position[2] = xz[1];
+                world.get_mut::<Transform>(row.key).unwrap().position = base.position;
+                sync |= sync_pose(world, None, row);
+                corrected = true;
+            }
+            if corrected && children {
+                for row in rows.iter().filter(|m| m.parent.is_some()) {
+                    if world.entity(row.key) == Some(row.id) {
+                        sync |= sync_pose(world, None, row);
+                    }
+                }
+            }
+        }
+        sync
+    }
+
     pub(super) fn publish(
         &mut self,
         sim: &mut Simulation,
@@ -182,9 +243,8 @@ impl CellStream {
         });
         self.stats.unloaded += (before - self.live.len()) as u64;
         let transfer_shift = self.reference.relative_to(next).map(|v| v as f32);
-        self.align_reference(next);
-        let mut sync = false;
         let world = sim.world_mut();
+        let mut sync = self.align_reference(next, world);
         for ((cell, mut rows), mut keys) in members.into_iter().zip(exchange.added) {
             keys.sort_unstable_by_key(|&(id, _)| id);
             let shift = cell.relative_to(next).map(|v| v as f32);
@@ -193,7 +253,7 @@ impl CellStream {
                 m.key = key;
                 m.shift(shift);
                 if !progress.changed.is_empty() {
-                    sync |= sync_pose(world, &progress, m);
+                    sync |= sync_pose(world, Some(&progress), m);
                 }
             }
             self.live.insert(cell, rows);
@@ -202,7 +262,7 @@ impl CellStream {
         for (cell, mut m) in transfers {
             m.shift(transfer_shift);
             // 保留句柄时 Rapier 不会重新建体。位置可能刚由玩法改写，不能只平移旧碰撞体。
-            sync |= sync_pose(world, &progress, &m);
+            sync |= sync_pose(world, Some(&progress), &m);
             let rows = self.live.get_mut(&cell).expect("迁移目标已装入");
             let index = rows.partition_point(|row| row.id < m.id);
             rows.insert(index, m);

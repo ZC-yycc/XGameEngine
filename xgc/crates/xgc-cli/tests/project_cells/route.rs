@@ -25,7 +25,8 @@ fn setup(root: &Path) {
     manifest.next_entity_id = 1 + fixture::COUNT * (fixture::SIDE as u64).pow(2);
     save_project(project.manifest_path(), &manifest).unwrap();
     let cells = source.join("Cells");
-    fixture::make(&cells);
+    // 打破半米网格的可精确表示特性，覆盖反复跨界时的舍入修正。
+    fixture::make(&cells, 0.1);
     let entries: Vec<fixture::Entry> =
         serde_json::from_slice(&fs::read(cells.join("fixture.json")).unwrap()).unwrap();
     let workers = std::env::var("XGC_WORKERS").unwrap().parse().unwrap();
@@ -35,7 +36,7 @@ fn setup(root: &Path) {
             workers,
             slots: 12,
             entities: 12 * fixture::COUNT as usize,
-            source_bytes: 1_500_000,
+            source_bytes: 1_600_000,
         },
         files: entries
             .into_iter()

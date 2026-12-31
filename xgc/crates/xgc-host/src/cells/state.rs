@@ -11,6 +11,7 @@ pub(super) struct Member {
     pub id: EntityId,
     pub key: EntityKey,
     pub base: Option<Transform>,
+    pub original_xz: [f32; 2],
     pub parent: Option<EntityId>,
     pub motion: Option<[f32; 3]>,
     pub imported: bool,
@@ -63,6 +64,9 @@ impl Loaded {
                     id,
                     key,
                     base: row.local.copied(),
+                    original_xz: row
+                        .local
+                        .map_or([0.; 2], |t| [t.position[0], t.position[2]]),
                     parent: row.parent,
                     motion: w.get::<Velocity>(key).map(|v| v.linear).or_else(|| {
                         (w.has::<PhysicsBody>(key) || w.has::<CharacterController>(key))
@@ -102,17 +106,6 @@ impl Progress {
 }
 
 impl CellStream {
-    // 同步经历世界每次 f32 平移，避免把往返舍入误差记成玩法改动。
-    pub(crate) fn align_reference(&mut self, next: WorldCell) {
-        if self.reference != next {
-            let shift = self.reference.relative_to(next).map(|v| v as f32);
-            for m in self.live.values_mut().flatten() {
-                m.shift(shift);
-            }
-            self.reference = next;
-        }
-    }
-
     pub(crate) fn home(&self, id: EntityId) -> Option<WorldCell> {
         let at = self.ranges.partition_point(|r| r.1 <= id.raw());
         self.ranges.get(at).filter(|r| r.0 <= id.raw()).map(|r| r.2)

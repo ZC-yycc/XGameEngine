@@ -18,7 +18,7 @@ pub struct Entry {
     pub digest: String,
 }
 
-pub fn make(root: &Path) {
+pub fn make(root: &Path, offset: f32) {
     std::fs::create_dir(root).unwrap();
     let mut index = Vec::new();
     for z in 0..SIDE {
@@ -53,7 +53,9 @@ pub fn make(root: &Path) {
                 let n = ordinal * COUNT + j;
                 let model =
                     ["builtin://cube", "builtin://cylinder", "builtin://sphere"][(n % 3) as usize];
-                let axis = |i: u64| 4. + 7.5 * (i % 16) as f32 + if i % 16 >= 8 { 7.5 } else { 0. };
+                let axis = |i: u64| {
+                    4. + offset + 7.5 * (i % 16) as f32 + if i % 16 >= 8 { 7.5 } else { 0. }
+                };
                 let h = 1. + (n * 31 % 123) as f32 / 12.;
                 let pose = Transform {
                     position: [axis(j), h / 2., axis((j / 16) * 2 + (n % 2))],

@@ -81,7 +81,7 @@ fn main() {
     let args = std::env::args().collect::<Vec<_>>();
     let root = Path::new(&args[1]);
     if args[2] == "make" {
-        fixture::make(root);
+        fixture::make(root, 0.);
         return;
     }
     if args[2] == "motion" {

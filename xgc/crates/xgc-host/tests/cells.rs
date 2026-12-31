@@ -36,10 +36,13 @@ impl Map {
         Self(dir)
     }
     fn file(&self, cell: WorldCell, first: u64) -> CellFile {
+        self.file_at(cell, first, 8.)
+    }
+    fn file_at(&self, cell: WorldCell, first: u64, x: f32) -> CellFile {
         let mut w = World::new();
         w.reserve_entity_ids(first);
         let pose = Transform {
-            position: [8., -0.5, 4.],
+            position: [x, -0.5, 4.],
             ..Default::default()
         };
         let key = w.spawn((
@@ -179,6 +182,46 @@ fn ray(w: &World, x: f32) -> Option<u64> {
         exclude_entity: None,
     })
     .and_then(|hit| hit.entity.map(EntityId::raw))
+}
+
+#[test]
+fn retained_fractional_root_returns_to_source_without_overwriting_gameplay() {
+    let map = Map::new("fraction");
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [map.file(A, 1), map.file_at(B, 3, 6.6)],
+        LIMIT,
+    )
+    .unwrap();
+    let center = |stream: &mut CellStream, sim: &mut Simulation, cell| {
+        stream.request(cell, [A, B]).unwrap();
+        stream.wait_ready().unwrap();
+        stream.try_commit(sim).unwrap().unwrap();
+    };
+    center(&mut stream, &mut sim, A);
+    let root = sim.world().key(EntityId::from_raw(3)).unwrap();
+    let child = sim.world().key(EntityId::from_raw(4)).unwrap();
+    for _ in 0..3 {
+        center(&mut stream, &mut sim, B);
+        let w = sim.world();
+        assert_eq!(w.get::<Transform>(root).unwrap().position[0], 6.6);
+        assert_eq!(
+            w.get::<GlobalTransform>(child).unwrap().position[0],
+            6.6 + 0.5
+        );
+        assert_eq!(ray(w, 6.6), Some(3));
+        assert!(stream.saved_progress().changed.is_empty());
+        center(&mut stream, &mut sim, A);
+    }
+    sim.world_mut().get_mut::<Transform>(root).unwrap().position[0] = 128. + 19.25;
+    center(&mut stream, &mut sim, B);
+    assert_eq!(
+        sim.world().get::<Transform>(root).unwrap().position[0],
+        19.25
+    );
+    assert!(!stream.saved_progress().changed.is_empty());
 }
 
 #[test]

@@ -242,6 +242,16 @@ fn check(r: &mut ScriptedRunner, expected: i32) {
         let id = EntityId::from_raw(10 + x as u64 * 10);
         assert_eq!(r.world().key(id).is_some(), cells.contains(&x));
     }
+    // 左球的 6.6 米在邻区经历 128 米加减后不能直接用 f32 抵消。
+    let model = r
+        .world()
+        .key(EntityId::from_raw(11 + expected as u64 * 10))
+        .unwrap();
+    assert_eq!(r.world().get::<Transform>(model).unwrap().position[0], 6.6);
+    assert_eq!(
+        r.world().get::<GlobalTransform>(model).unwrap().position[0],
+        6.6
+    );
     let hit = r
         .world()
         .raycast(&RaycastQuery {
