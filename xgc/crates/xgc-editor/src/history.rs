@@ -106,7 +106,10 @@ impl EditorState {
             self.saved_at = None;
         }
         self.checkpoint_pending = false;
-        self.redo.clear();
+        if !self.redo.is_empty() {
+            self.history_branch = self.history_branch.wrapping_add(1);
+            self.redo.clear();
+        }
         self.undo.push(before);
         if self.undo.len() > 64 {
             self.undo.remove(0);

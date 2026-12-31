@@ -1,8 +1,8 @@
 //! 共享影响按场景根去重，保存态与草稿分开标记。依赖方向与提交时的变体解析一致。
 use super::{EntityId, Path, PathBuf, PrefabApply, PrefabInstance, ProjectPrefabs, WorldData};
 use std::collections::{BTreeMap, BTreeSet};
-use xgc_reflect::Component;
-use xgc_store::{decode_prefab, is_prefab_path};
+use xgc_reflect::{Component, Registry};
+use xgc_store::{decode_prefab, encode_prefab, is_prefab_path, PrefabDefinition, StoreError};
 
 pub struct SharedInstance {
     pub scene: String,
@@ -18,6 +18,7 @@ pub(super) struct Impact {
     dependencies: BTreeMap<PathBuf, Vec<u8>>,
     bindings: BTreeMap<String, Option<PathBuf>>,
     root: PathBuf,
+    conflict: Option<(PathBuf, String)>,
 }
 
 impl PrefabApply {
@@ -30,6 +31,13 @@ impl PrefabApply {
             .dependencies
             .keys()
             .map(|path| path.strip_prefix(&self.impact.root).unwrap_or(path))
+    }
+
+    pub fn blocked_variant(&self) -> Option<(&Path, &str)> {
+        self.impact
+            .conflict
+            .as_ref()
+            .map(|(file, error)| (file.as_path(), error.as_str()))
     }
 
     pub fn registered_scenes(&self) -> bool {
@@ -74,6 +82,54 @@ impl Impact {
             }
         }
         Ok(result)
+    }
+
+    pub(super) fn preview(
+        &mut self,
+        catalog: &ProjectPrefabs,
+        target: &Path,
+        candidate: &PrefabDefinition,
+        registry: &Registry,
+    ) -> Result<(), String> {
+        if !self.dependencies.is_empty() {
+            let bytes = encode_prefab(candidate).map_err(|e| e.to_string())?;
+            self.conflict = self
+                .validate_dependents(catalog, target, &bytes, registry)
+                .err();
+        }
+        Ok(())
+    }
+
+    // 预览与持锁复核共用依赖解析。提交时先验证登记范围与文件字节，再验证投影后的变体。
+    pub(super) fn validate_dependents(
+        &self,
+        catalog: &ProjectPrefabs,
+        target: &Path,
+        candidate: &[u8],
+        registry: &Registry,
+    ) -> Result<(), (PathBuf, String)> {
+        for variant in self.dependencies.keys() {
+            catalog
+                .resolve(variant, registry, |path| {
+                    if path == target {
+                        Ok(candidate.to_vec())
+                    } else if let Some(bytes) = self.dependencies.get(path) {
+                        Ok(bytes.clone())
+                    } else {
+                        std::fs::read(path).map_err(StoreError::Io)
+                    }
+                })
+                .map_err(|err| {
+                    (
+                        variant
+                            .strip_prefix(&self.root)
+                            .unwrap_or(variant)
+                            .to_owned(),
+                        err.to_string(),
+                    )
+                })?;
+        }
+        Ok(())
     }
 
     fn resolve(&self, catalog: &ProjectPrefabs, target: &Path, source: &str) -> Option<PathBuf> {

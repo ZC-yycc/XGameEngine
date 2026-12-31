@@ -222,6 +222,8 @@ for line in p.stdout.splitlines():
 
 场景组件 `prefab.instance` 只标记外层实例。资产的映射保存每层身份，整树还原按外层源 ID 认回已有场景实体。检查与打包统计各文件发行的 ID，继承行不会重复占号。循环、重复映射、失效的字段覆盖和不完整的映射都会被拒绝。内层成员集合发生变化时，需要同步更新挂载映射，不能靠文件顺序推断。
 
+变体中 Animator 的 `events` 覆盖使用[定位键](../crates/xgc-world/src/prefab_ops/events.rs)。`events["name:Land"].time` 按名称改时间，`events["time:0.125"].name` 按精确单精度时刻改名称，`events["pair:0.125:Land"]` 匹配原行并替换两列。`single` 仅用于基底恰有一行的情况。键使用 JSON 字符串转义。增删或移动完整记录时用 `events` 覆盖整表。变体文件对动画事件的数字下标覆盖一律拒绝，已有这类文件须核对基底后重新写明定位键。场景实例编辑仍使用当前行的数字下标。依赖冲突时 `edit.plan_prefab_apply` 返回 `valid=false` 和 `EDIT.APPLY_FAILED` 诊断，保留差异预览。
+
 **`sim.run`** 示例以已加载的 XGame 入口场景为准。原生行为预览需在启动 MCP 时按[用户指南](user-guide.md) §7.2 授权。
 
 ```json

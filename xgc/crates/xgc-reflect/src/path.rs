@@ -69,6 +69,15 @@ impl FieldPath {
         Ok(path)
     }
 
+    /// 返回单个键及可选的直属字段。交给调用者判断键的语义，保留 JSON 转义后的原文。
+    pub fn keyed_member(&self) -> Option<(&str, Option<&str>)> {
+        match self.steps.as_slice() {
+            [Step::Key(key)] => Some((key, None)),
+            [Step::Key(key), Step::Field(field)] => Some((key, Some(field))),
+            _ => None,
+        }
+    }
+
     pub fn root(&self) -> &str {
         &self.root
     }

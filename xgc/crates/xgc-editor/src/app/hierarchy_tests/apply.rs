@@ -5,6 +5,8 @@ use std::{fs, path::Path};
 use xgc_reflect::{Component, Value};
 use xgc_world::{Name, Parent, PrefabInstance};
 
+mod events;
+
 const ASSET: &str = "Prefabs/Pillar.prefab.json";
 const META: &str = "Prefabs/Pillar.prefab.json.meta";
 const SCENE: &str = "showcase.json";

@@ -238,6 +238,8 @@ fn invalid_variant_does_not_change_the_project_cursor_draft_or_history() {
 
 #[path = "prefab_variants/apply.rs"]
 mod apply;
+#[path = "prefab_variants/events.rs"]
+mod events;
 
 #[test]
 fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths() {
@@ -260,7 +262,7 @@ fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths()
             vec![PrefabFieldOverride {
                 source_id: EntityId::from_raw(SOURCE_ROOT),
                 component: Animator::ID,
-                field_path: "events[0].time".into(),
+                field_path: r#"events["single"].time"#.into(),
                 value: Value::F64(1.25),
             }],
         );
@@ -297,7 +299,7 @@ fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths()
 
         let error = editor.apply_selected_prefab().unwrap_err();
         assert!(
-            error.contains("leaf.prefab.json") && error.contains("events[0].time"),
+            error.contains("leaf.prefab.json") && error.contains(r#"events["single"].time"#),
             "{error}"
         );
         assert_eq!(fs::read(&file).unwrap(), scene);

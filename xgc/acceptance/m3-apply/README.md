@@ -23,6 +23,21 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib preview_x
 
 继续执行[三入口复验](#原生项目三入口复验)，比对两轮组件增删、脚本路径预览与保存后摘要。结果见[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
+## 变体动画事件
+
+在仓库根目录沿用上节的三个环境变量，运行[写回窗口](../../crates/xgc-editor/src/app/hierarchy_tests/apply/events.rs)、[继承与撤销](../../crates/xgc-editor/tests/prefab_variants/events.rs)和[两种协议复验](events.py)。输出目录须为新路径。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --test prefab_variants
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hierarchy_tests::apply:: prefab_event_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-cli
+python -B -X utf8 xgc/acceptance/m3-apply/events.py outputs/VariantEventsCheck
+```
+
+- 三档检查 `variant-binding` 和 `variant-order` 的定位键与整表提示。写回时间后仅变体变化，取消重排不改变文件。
+- 在基底增加同名事件，核对 `variant-blocked` 指向依赖文件，点击禁用按钮后原件与草稿不变。撤销后另改名称，在 `variant-stale` 检查旧预览失效。刷新得到 `variant-retry`，确认后重新实例化，检查改名与时间覆盖同时生效。
+- 港口工程分别通过 JSON-RPC 和 MCP 写回，检查冲突计划、交换基底事件顺序、重开还原和工程体检。两端的场景、基底、变体和清单必须逐字节一致。另在两个独立副本设置一秒动画时长，运行整包 60 步。脚本动态生成变体，核对同一实例依次在第 16、46 步收到 Jump 和 Land。
+
 ## 2026-12-26 变体结构和嵌套实例
 
 格式与写回步骤见[预制体格式与挂载](../../docs/reference.md#预制体格式与挂载)。交付范围是变体的结构编辑和嵌套资产生命周期。实窗合成和 present 另行验收。

@@ -5,7 +5,7 @@ use eframe::egui::{self, RichText, Ui};
 use std::path::{Path, PathBuf};
 use xgc_base::EntityId;
 use xgc_host::prefab::{PrefabApply, PrefabChange};
-use xgc_world::{Parent, Transform, WorldData};
+use xgc_world::{Animator, Component, Parent, Transform, WorldData};
 
 pub(super) struct Review {
     plan: PrefabApply,
@@ -15,13 +15,16 @@ pub(super) struct Review {
     parent: Option<EntityId>,
     file: PathBuf,
     draft: WorldData,
+    branch: u64,
 }
 
 fn message(error: String) -> String {
     if error.is_ascii() {
         return error;
     }
-    if error.contains("尚未恢复") {
+    if error.contains("动画事件") {
+        "Check variant event names and times. Each binding needs one match.".into()
+    } else if error.contains("尚未恢复") {
         "Pending prefab transaction. Reopen the project to recover it.".into()
     } else if error.contains("外部修改") || error.contains("已变") || error.contains("过期")
     {
@@ -41,6 +44,7 @@ impl EditorApp<'_> {
         match Review::create(&self.state) {
             Err(err) => self.status = Some(message(err)),
             Ok(review) => {
+                self.status = None;
                 self.windows.review = Some(Box::new(review));
                 self.open_tab(Tab::PrefabReview);
             }
@@ -65,13 +69,14 @@ impl EditorApp<'_> {
             return;
         };
         let stale = self.state.is_playing() || !review.matches(&self.state);
+        let conflict = review.plan.blocked_variant();
         let mut apply = false;
         let mut refresh = false;
         let mut cancel = false;
         let narrow = ui.available_width() < 850.;
         let warning = "Undo cannot restore shared files. Save scene edits separately.";
         ui.horizontal_wrapped(|ui| {
-            let ready = !stale && !review.plan.changes().is_empty();
+            let ready = !stale && conflict.is_none() && !review.plan.changes().is_empty();
             apply = ui
                 .add_enabled_ui(ready, |ui| {
                     tool(ui, Icon::Save, "Apply Changes", INK, ready)
@@ -91,6 +96,22 @@ impl EditorApp<'_> {
         });
         if stale {
             ui.colored_label(GOLD, "Scene, selection or draft changed. Preview again.");
+        } else if let Some((file, reason)) = conflict {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(AXES[0], "Variant blocked");
+                ui.add(
+                    egui::Label::new(display_path(file).replace('\\', "/"))
+                        .selectable(true)
+                        .wrap(),
+                );
+                ui.label(if reason.contains("多个动画事件") {
+                    "Multiple events match. Resolve duplicate names or times and preview again."
+                } else if reason.contains("动画事件") {
+                    "Check event names and times, then preview again."
+                } else {
+                    "Check overrides and nested assets, then preview again."
+                });
+            });
         } else if narrow {
             ui.colored_label(GOLD, warning);
         }
@@ -130,17 +151,19 @@ impl Review {
             placement: world.get::<Transform>(key).cloned(),
             file: state.path().expect("Plan verified scene").to_owned(),
             draft: world.world_data(),
+            branch: state.history_branch,
         })
     }
 
     fn matches(&self, state: &EditorState) -> bool {
         state.selected() == Some(self.selection)
             && state.path() == Some(&self.file)
+            && state.history_branch == self.branch
             && state.world().revision() == self.draft.revision
     }
 
     fn commit(self, state: &mut EditorState) -> Result<String, String> {
-        // 撤销后可走到修订号相同的另一条分支，不能只依赖 revision。
+        // 预览期间按分支和修订号判断，确认仍逐项复核，覆盖没有记录历史的变更。
         if !self.matches(state) || state.world().world_data() != self.draft {
             return Err("Scene, selection or draft changed. Preview again.".into());
         }
@@ -217,6 +240,27 @@ impl Review {
         });
         if plan.source().starts_with("guid://") {
             ui.colored_label(MUTED, plan.source());
+        }
+        let mut events = plan
+            .variant_overrides()
+            .iter()
+            .filter(|o| {
+                o.component == Animator::ID
+                    && (o.field_path == "events" || o.field_path.starts_with("events["))
+            })
+            .peekable();
+        if events.peek().is_some() {
+            ui.strong("Event bindings");
+            for entry in events {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(MUTED, format!("#{}", entry.source_id));
+                    if entry.field_path == "events" {
+                        ui.colored_label(GOLD, "Replace entire event list");
+                    } else {
+                        ui.add(egui::Label::new(&entry.field_path).selectable(true).wrap());
+                    }
+                });
+            }
         }
         if let (Some(first), Some(last)) = (plan.added_source(), plan.last_added_source()) {
             ui.horizontal_wrapped(|ui| {
@@ -335,7 +379,7 @@ impl Review {
             ui.separator();
             ui.strong("Dependent variants");
             for path in assets {
-                ui.label(display_path(path));
+                ui.label(display_path(path).replace('\\', "/"));
             }
         }
     }

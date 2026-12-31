@@ -130,6 +130,8 @@ pub struct EditorState {
     redo: Vec<HistoryEntry>,
     /// 保存点在当前历史分支的步数。被新分支覆盖或被历史上限裁掉时为 None。
     saved_at: Option<usize>,
+    /// 撤销后新编辑可能复用修订号。预览用分支号识别已丢弃的重做历史。
+    history_branch: u64,
     checkpoint_pending: bool,
 }
 
@@ -151,6 +153,7 @@ impl EditorState {
             group: Vec::new(),
             inspector_pin: None,
             saved_at: Some(0),
+            history_branch: 0,
             checkpoint_pending: false,
             play: None,
             play_log: Default::default(),

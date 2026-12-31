@@ -108,7 +108,7 @@ fn apply_inherits_unchanged_nested_fields_and_preserves_override_addresses() {
             overrides: vec![PrefabFieldOverride {
                 source_id: EntityId::from_raw(SOURCE_ROOT),
                 component: Animator::ID,
-                field_path: "events[0].time".into(),
+                field_path: r#"events["single"].time"#.into(),
                 value: Value::F64(1.25),
             }],
         }

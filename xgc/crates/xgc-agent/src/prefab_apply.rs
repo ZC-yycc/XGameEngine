@@ -70,9 +70,16 @@ impl Agent<'_> {
             "last_added_source": plan.last_added_source().map(|id| id.to_string()),
             "removed_sources": plan.removed_sources().iter().map(EntityId::to_string).collect::<Vec<_>>(),
         });
+        // 与工作窗口共用同一份预检，保留差异供作者定位冲突。
+        let diagnostics:Vec<_> = plan.blocked_variant().map(|(file,error)| json!({
+            "code": xgc_base::diagnostics::EDIT_APPLY_FAILED,
+            "severity": xgc_base::Severity::Error.to_string(),
+            "subject": entity.to_string(),
+            "message": format!("依赖变体 {} 无法解析：{error}",file.to_string_lossy().replace('\\',"/")),
+        })).into_iter().collect();
         let id = self.enqueue(PendingPlan::Prefab(Box::new(plan)));
         Ok(json!({
-            "valid": true, "diagnostics": [], "commands": 1, "plan_id": id,
+            "valid": diagnostics.is_empty(), "diagnostics": diagnostics, "commands": 1, "plan_id": id,
             "base_revision": self.world.revision(), "preview": [preview],
         }))
     }

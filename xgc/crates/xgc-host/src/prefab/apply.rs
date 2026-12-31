@@ -108,6 +108,7 @@ impl PrefabApply {
         } else {
             Impact::default()
         };
+        impact.preview(&catalog, &path, &candidate, registry)?;
         let active = scene
             .map(str::to_owned)
             .unwrap_or_else(|| file.display().to_string());
@@ -207,6 +208,14 @@ impl PrefabApply {
         matches!(self.candidate, PrefabDefinition::Variant { .. })
     }
 
+    /// 本次候选文件真正会保存的覆盖。编辑器据此区分继承与整表替换。
+    pub fn variant_overrides(&self) -> &[xgc_world::PrefabFieldOverride] {
+        match &self.candidate {
+            PrefabDefinition::Variant { overrides, .. } => overrides,
+            PrefabDefinition::Flat { .. } => &[],
+        }
+    }
+
     pub fn writes_manifest(&self) -> bool {
         self.writes_manifest
     }
@@ -248,6 +257,12 @@ impl PrefabApply {
     ) -> Result<ApplyResult, String> {
         if world.revision() != self.revision {
             return Err("预制体 Apply 计划的世界版本已过期，请重新规划".into());
+        }
+        if let Some((path, error)) = self.blocked_variant() {
+            return Err(format!(
+                "Apply 后预制体变体 {} 无法解析：{error}",
+                path.display()
+            ));
         }
         let mut updated_world = None;
         let mut added = None;
@@ -503,18 +518,11 @@ fn check_dependencies(
         super::variant::check_layers(&sources.project, target, candidate, draft.layers, registry)?;
     }
     let affected = impact.verify(&sources.project, target)?;
-    for variant in &affected {
-        sources
-            .project
-            .resolve(variant, registry, |path| {
-                if path == target {
-                    Ok(candidate.to_vec())
-                } else {
-                    std::fs::read(path).map_err(StoreError::Io)
-                }
-            })
-            .map_err(|err| format!("Apply 后预制体变体 {} 无法解析：{err}", variant.display()))?;
-    }
+    impact
+        .validate_dependents(&sources.project, target, candidate, registry)
+        .map_err(|(path, error)| {
+            format!("Apply 后预制体变体 {} 无法解析：{error}", path.display())
+        })?;
     if !removed.is_empty() && !affected.is_empty() {
         let draft = draft.ok_or("结构性 Apply 缺少场景基准")?;
         check_variant_sources(&mut sources, &affected, removed, draft)?;

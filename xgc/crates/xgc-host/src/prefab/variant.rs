@@ -8,7 +8,7 @@ use xgc_store::{
     decode_prefab, encode_prefab, PrefabDefinition, PrefabLayer, PrefabOp, ResolvedPrefab,
     StoreError,
 };
-use xgc_world::{GlobalTransform, Parent, PrefabFieldOverride, World, WorldData};
+use xgc_world::{Animator, GlobalTransform, Parent, PrefabFieldOverride, World, WorldData};
 
 use super::ProjectPrefabs;
 
@@ -65,6 +65,10 @@ pub(super) fn definition(
         changed.insert(address.clone());
         let (entity, component, name) = address;
         let before = parent_fields.get(address).ok_or("结构增量缺少字段")?;
+        if *component == Animator::ID && name == "events" {
+            projected.extend(PrefabFieldOverride::event_changes(*entity, before, value)?);
+            continue;
+        }
         diff(name, before, value, &mut |path, _, value| {
             projected.push(PrefabFieldOverride {
                 source_id: *entity,
