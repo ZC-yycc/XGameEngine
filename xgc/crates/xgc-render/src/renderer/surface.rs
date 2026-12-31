@@ -21,6 +21,25 @@ pub struct MaterialUpdateStats {
 }
 
 impl Renderer {
+    /// 在首次绘制前合并沿线表面函数，延迟读取纹理。切场时传入新目录，原目录复用同一个 Arc。
+    /// 本次绘制仍按实际模型和材质建表。拒绝无效目录时保持先前已安装的管线。
+    pub fn plan_project_materials(
+        &mut self,
+        materials: Option<&std::sync::Arc<[String]>>,
+    ) -> Result<(), String> {
+        if self.meshes.materials.planned(materials) {
+            return Ok(());
+        }
+        let mut next = self.meshes.materials.clone();
+        next.plan(
+            &self.meshes.reader.paths,
+            &materials.cloned().unwrap_or_default(),
+        )?;
+        self.material_worker.cancel();
+        self.meshes.materials = next;
+        Ok(())
+    }
+
     pub fn material_update_stats(&self) -> MaterialUpdateStats {
         self.material_stats
     }
@@ -80,7 +99,8 @@ impl Renderer {
     pub(super) fn ensure_project_surfaces(&mut self, context: &GpuContext) -> Result<(), String> {
         let count = self.surface_maps.as_ref().map_or(0, |maps| maps.count);
         let sources_changed = self.project_surfaces != self.meshes.materials.sources.len();
-        let maps_changed = count != self.meshes.materials.maps.rows().len();
+        let maps_changed = self.surface_maps.is_some() != self.meshes.materials.mapped()
+            || count != self.meshes.materials.maps.rows().len();
         if self.host_surface || (!sources_changed && !maps_changed) {
             return Ok(());
         }

@@ -1,13 +1,17 @@
 //! 载入材质时分配稳定的程序槽号。每个实例只复制数值，不复制路径或源码。
 use super::{mesh_path_error, MeshCache, MeshError};
 use crate::MaterialAsset;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 use xgc_asset::AssetPaths;
 
 type Factors = ([f32; 4], f32, f32, [f32; 2]);
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Materials {
+    // 目录声明的材质只读原文和程序。第一次实际绘制时才登记贴图并占用数组行。
+    plan: Arc<[String]>,
+    pending: HashMap<String, MaterialAsset>,
+    mapped_layout: bool,
     assets: HashMap<String, (MaterialAsset, [f32; 2])>,
     slots: HashMap<String, usize>,
     pub(crate) sources: Vec<(String, String)>,
@@ -21,21 +25,67 @@ impl Materials {
     }
 
     fn load(&mut self, paths: &AssetPaths, reference: &str) -> Result<(), MeshError> {
+        self.discover(paths, reference, false)
+    }
+
+    pub(crate) fn mapped(&self) -> bool {
+        self.mapped_layout || !self.maps.rows().is_empty()
+    }
+
+    pub(crate) fn planned(&self, materials: Option<&Arc<[String]>>) -> bool {
+        materials.map_or_else(
+            || self.plan.is_empty(),
+            |list| Arc::ptr_eq(&self.plan, list),
+        )
+    }
+
+    pub(crate) fn plan(
+        &mut self,
+        paths: &AssetPaths,
+        materials: &Arc<[String]>,
+    ) -> Result<(), String> {
+        self.pending.clear();
+        self.mapped_layout = false;
+        for name in materials.iter() {
+            self.discover(paths, name, true)
+                .map_err(|e| e.to_string())?;
+            self.mapped_layout |= self
+                .assets
+                .get(name)
+                .is_some_and(|(asset, _)| asset.maps.is_some());
+            if !self.pending.contains_key(name) && !self.assets.contains_key(name) {
+                return Err(format!("分区目录中找不到材质 {name}"));
+            }
+        }
+        self.plan = Arc::clone(materials);
+        Ok(())
+    }
+
+    fn discover(
+        &mut self,
+        paths: &AssetPaths,
+        reference: &str,
+        defer: bool,
+    ) -> Result<(), MeshError> {
         if self.assets.contains_key(reference) {
             return Ok(());
         }
-        let path = match paths.resolve_direct(reference) {
-            Ok(path) => path,
-            Err(err) => match mesh_path_error(err) {
-                // 资产缺失仍按模型材质显示，项目体检负责报告悬空引用。
-                MeshError::Missing(_) => return Ok(()),
-                err => return Err(err),
-            },
-        };
         let problem = |reason: String| MeshError::Io(format!("材质 {reference}：{reason}"));
-        let bytes = paths.read_file(&path).map_err(problem)?;
-        let text = std::str::from_utf8(&bytes).map_err(|e| problem(e.to_string()))?;
-        let asset = MaterialAsset::from_ron(text).map_err(problem)?.sanitized();
+        let asset = if let Some(asset) = self.pending.get(reference) {
+            asset.clone()
+        } else {
+            let path = match paths.resolve_direct(reference) {
+                Ok(path) => path,
+                Err(err) => match mesh_path_error(err) {
+                    // 资产缺失仍按模型材质显示，项目体检负责报告悬空引用。
+                    MeshError::Missing(_) => return Ok(()),
+                    err => return Err(err),
+                },
+            };
+            let bytes = paths.read_file(&path).map_err(problem)?;
+            let text = std::str::from_utf8(&bytes).map_err(|e| problem(e.to_string()))?;
+            MaterialAsset::from_ron(text).map_err(problem)?.sanitized()
+        };
         let mut slot = 0;
         let mut strength = 0.;
         let mut pending = None;
@@ -52,7 +102,7 @@ impl Materials {
                 self.sources.len() + 1
             };
         }
-        let maps = match &asset.maps {
+        let maps = match asset.maps.as_ref().filter(|_| !defer) {
             Some(maps) => self.maps.register(paths, maps).map_err(problem)?,
             None => 0,
         };
@@ -60,6 +110,12 @@ impl Materials {
             self.sources.push(source);
             self.slots.insert(reference, slot);
         }
+        if defer {
+            self.mapped_layout |= asset.maps.is_some();
+            self.pending.insert(reference.to_owned(), asset);
+            return Ok(());
+        }
+        self.pending.remove(reference);
         // 浮点精确表示 24 位无符号整数。低 16 位程序编号，高 8 位贴图表行号。
         let surface = [(slot | (maps << 16)) as f32, strength];
         self.order.push(reference.to_owned());
@@ -70,6 +126,9 @@ impl Materials {
     // 首次按需发现的代码若未通过校验，下次绘制必须重新读盘。
     // 已安装的编号保持不变，避免旧实例引用其他程序。
     pub(crate) fn discard_uninstalled(&mut self, count: usize, map_count: usize) {
+        self.plan = Arc::default();
+        self.pending.clear();
+        self.mapped_layout = false;
         self.maps.truncate(map_count);
         self.sources.truncate(count);
         self.slots.retain(|_, slot| *slot <= count);
@@ -82,6 +141,7 @@ impl Materials {
 
     pub(crate) fn reload(&self, paths: &AssetPaths) -> Result<Self, String> {
         let mut next = Self::default();
+        next.plan(paths, &self.plan)?;
         next.preload(paths, self.order.iter().map(String::as_str))?;
         Ok(next)
     }

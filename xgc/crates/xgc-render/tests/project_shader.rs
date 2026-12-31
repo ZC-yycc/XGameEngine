@@ -131,6 +131,9 @@ fn png_file(root: &Path, n: u32, rgba: [u8; 4], side: u32) {
         .unwrap();
 }
 
+#[path = "project_shader/plan.rs"]
+mod plan;
+
 #[test]
 fn linear_maps_and_normal_reach_lighting_in_one_draw() {
     let (root, world) = fixture();

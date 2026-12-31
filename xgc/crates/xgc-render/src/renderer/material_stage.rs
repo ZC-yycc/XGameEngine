@@ -64,8 +64,8 @@ impl Stage {
         stats.read_us = start.elapsed().as_micros() as u64;
         let mut next = result?;
         // CPU 缓存可能先于渲染器加载，也可能刚撤下整帧覆盖。预热还要核对已安装的 GPU 状态。
-        let missing_maps =
-            self.maps.as_ref().map_or(0, |maps| maps.count) != next.maps.rows().len();
+        let missing_maps = self.maps.is_some() != next.mapped()
+            || self.maps.as_ref().map_or(0, |maps| maps.count) != next.maps.rows().len();
         let missing_sources = self.sources != next.sources.len();
         if (self.host || (!missing_maps && !missing_sources)) && next == *base {
             return Ok(None);
@@ -91,7 +91,7 @@ impl Stage {
         if self.host {
             return crate::validate_project_surfaces(&next.sources, &next.maps);
         }
-        let mapped = !next.maps.rows().is_empty();
+        let mapped = next.mapped();
         let recompile = sources_changed || mapped != self.maps.is_some();
         if recompile && next.sources.is_empty() && !mapped {
             self.change = PipelineChange::Remove;

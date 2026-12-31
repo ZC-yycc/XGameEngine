@@ -67,6 +67,7 @@ pub(crate) fn render_to(
     target: &wgpu::Texture,
     runner: &ScriptedRunner,
 ) -> Result<xgc_render::RenderStats, String> {
+    renderer.plan_project_materials(runner.cell_materials())?;
     renderer.set_particles(runner.particle_quads().to_vec());
     renderer
         .render_game(context, target, runner.world(), runner.game_text())
