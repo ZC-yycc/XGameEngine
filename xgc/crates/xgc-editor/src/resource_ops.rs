@@ -295,8 +295,15 @@ fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, S
     Ok(reference)
 }
 
+struct Scan {
+    world: crate::WorldSource,
+    picker: bool,
+}
+
 #[derive(Clone)]
 pub struct Usage {
+    scan: Arc<Scan>,
+    ordinal: usize,
     pub slot: Binding,
     pub source: String,
     pub entity: EntityId,
@@ -415,6 +422,10 @@ impl References {
 
     fn finish(&mut self) {
         for (path, rows) in &mut self.by_path {
+            // 排序完成后固定原行。两个挂载的引用原文和实体都可能相同。
+            for (ordinal, row) in rows.iter_mut().enumerate() {
+                row.ordinal = ordinal;
+            }
             // 引用已按文件及实体连续写入。同一资产的 GUID 和路径按解析结果合并，失效引用仍按原文区分。
             for group in rows.chunk_by_mut(|a, b| {
                 a.entity == b.entity && a.source == b.source && a.prefab == b.prefab
@@ -438,6 +449,7 @@ impl References {
 
     fn stored(
         &mut self,
+        scan: &Arc<Scan>,
         slot: Binding,
         library: &Library,
         source: &str,
@@ -476,6 +488,8 @@ impl References {
                     self.add(
                         library,
                         Usage {
+                            scan: scan.clone(),
+                            ordinal: 0,
                             slot,
                             source: source.to_owned(),
                             entity: e.id,
@@ -519,6 +533,20 @@ impl EditorState {
         library: &Library,
         assets: &[AssetEntry],
     ) -> References {
+        self.scan_references(slot, library, assets, false)
+    }
+
+    fn scan_references(
+        &self,
+        slot: Binding,
+        library: &Library,
+        assets: &[AssetEntry],
+        picker: bool,
+    ) -> References {
+        let scan = Arc::new(Scan {
+            world: crate::WorldSource::capture(self),
+            picker,
+        });
         let mut report = References::default();
         let Some(project) = self.project.as_ref() else {
             return report;
@@ -543,6 +571,8 @@ impl EditorState {
                     report.add(
                         library,
                         Usage {
+                            scan: scan.clone(),
+                            ordinal: 0,
                             slot,
                             source: self.current_scene().unwrap_or_default().into(),
                             entity: id,
@@ -574,6 +604,7 @@ impl EditorState {
         }
         for scene in self.scenes().filter(|s| Some(*s) != self.current_scene()) {
             report.stored(
+                &scan,
                 slot,
                 library,
                 scene,
@@ -597,7 +628,7 @@ impl EditorState {
                                 report.origins.index(&entry.path, &p, slot);
                                 p.world
                             });
-                        report.stored(slot, library, &entry.path, true, result);
+                        report.stored(&scan, slot, library, &entry.path, true, result);
                     }
                     report.resolve_sources(&reader);
                 }

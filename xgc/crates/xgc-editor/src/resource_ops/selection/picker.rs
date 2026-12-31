@@ -62,6 +62,7 @@ impl Picker {
             candidate: None,
             query: String::new(),
             report: Default::default(),
+            group: Default::default(),
             revision: state.world().revision(),
         };
         selection.refresh_report(state, library, assets);
@@ -73,6 +74,7 @@ impl Picker {
                 actual.to_owned(),
             ));
         }
+        state.reference_return = None;
         state.resource_picker = Some(Box::new(selection));
         Ok(owner)
     }
@@ -93,7 +95,10 @@ impl Picker {
             .ok_or(CLOSED)
     }
 
-    fn active<'a>(&self, state: &'a mut EditorState) -> Result<&'a mut Selection, &'static str> {
+    pub(super) fn active<'a>(
+        &self,
+        state: &'a mut EditorState,
+    ) -> Result<&'a mut Selection, &'static str> {
         self.selection(state)?;
         state.resource_picker.as_deref_mut().ok_or(CLOSED)
     }

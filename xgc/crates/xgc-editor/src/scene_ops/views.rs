@@ -1,22 +1,29 @@
 //! 同一工程中各场景的创作视图。切场只保存作者的选择和显示设置，返回时从已验证的世界重建派生数据。
-use super::LeaveScene;
+use super::{
+    draft::{Destination, Review},
+    LeaveScene,
+};
 pub mod navigation;
 use crate::{
     hierarchy::outline::Outline,
-    resource_ops::Usage,
+    resource_ops::{
+        selection::{FieldTarget, Visit},
+        Binding, Usage,
+    },
     scene_view::{
         flags::{Column, SceneFlags},
         Orbit,
     },
     EditorState,
 };
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use xgc_base::EntityId;
 use xgc_world::World;
 
 #[derive(Default)]
 pub(crate) struct Session {
     active: Option<Box<View>>,
+    focus: Option<(FieldTarget, Arc<()>)>,
     saved: HashMap<PathBuf, Bookmark>,
     changed: bool,
 }
@@ -222,6 +229,7 @@ impl EditorState {
     }
 
     pub(super) fn leave_view(&mut self, discard: bool) {
+        self.views.focus = None;
         let mut view = self.views.active.take();
         if discard || self.scene.is_none() {
             return;
@@ -271,26 +279,48 @@ impl EditorState {
         }
     }
 
-    /// 跨场定位沿用普通切场的草稿保护。有改动时由离开确认携带原引用再验证。
-    pub fn locate_resource(&mut self, row: &Usage) -> Result<(), String> {
-        if self.is_playing() || row.prefab {
-            return Err("Select a scene reference outside Play.".into());
-        }
+    /// 选择器携带返回位置，跨场景时把原行交给已有的草稿审核。普通定位仍要求场景干净。
+    pub fn locate_resource(&mut self, row: &Usage) -> Result<Visit, String> {
+        row.begin_visit(self)?;
         if self.current_scene() != Some(row.source.as_str()) {
-            return self.replace_scene(&row.source, LeaveScene::RequireClean, Some(row));
+            if self.is_dirty() && self.can_return_to_references() {
+                let next = Destination::Scene(row.source.clone(), Some(Box::new(row.clone())));
+                return Ok(Visit::Confirm(Box::new(Review::new(next, self))));
+            }
+            self.replace_scene(&row.source, LeaveScene::RequireClean, Some(row))?;
+        } else {
+            row.check_visit(self)?;
+            row.validate(&self.world)?;
+            self.focus_usage(row);
         }
-        row.validate(&self.world)?;
-        self.focus_usage(row);
-        Ok(())
+        if let Some(pin) = self.inspector_pin().filter(|&id| id != row.entity) {
+            return Ok(Visit::InspectorLocked(pin));
+        }
+        Ok(Visit::Located)
     }
 
     pub(super) fn focus_usage(&mut self, row: &Usage) {
         self.select(Some(row.entity));
         let mut view = self.take_view();
         view.reveal(self.world(), Some(row.entity));
+        self.views.focus = None;
         if self.inspector_pin.is_none_or(|id| id == row.entity) {
             view.field_query = row.slot.component_name().into();
+            self.views.focus = Some((
+                FieldTarget::capture(self, row.slot, row.entity),
+                self.edit_context.clone(),
+            ));
         }
         self.views.active = Some(view);
+    }
+
+    /// 精确到脚本挂载序号。选区往返、撤销或后续编辑不能让旧焦点复活。
+    pub fn focused_resource(&self) -> Option<(EntityId, Binding)> {
+        let (field, edit) = self.views.focus.as_ref()?;
+        (Arc::ptr_eq(edit, &self.edit_context)
+            && self.inspected() == Some(field.entity)
+            && self.views.active.as_ref()?.field_query == field.slot.component_name()
+            && field.current(self))
+        .then_some((field.entity, field.slot))
     }
 }

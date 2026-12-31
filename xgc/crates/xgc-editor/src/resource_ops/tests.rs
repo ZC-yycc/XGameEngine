@@ -1,4 +1,6 @@
 //! 用临时工程直接驱动资源选择、刷新、绑定与历史，测试不创建窗口或运行脚本。
+mod references;
+
 use super::{
     selection::{FieldTarget, Picker, Target},
     *,

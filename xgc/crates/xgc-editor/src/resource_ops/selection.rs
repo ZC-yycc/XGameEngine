@@ -6,6 +6,9 @@ use crate::{authoring::ObjectDraft, WorldSource};
 use std::sync::Arc;
 
 mod picker;
+mod references;
+pub(crate) use references::Trail;
+pub use references::{Group, Visit};
 
 /// 实体修订可能因撤销回退，重开后也可能有完全相同的编号、值和修订。
 pub struct FieldTarget {
@@ -184,6 +187,7 @@ pub struct Selection {
     candidate: Option<Candidate>,
     query: String,
     report: References,
+    group: Group,
     revision: u64,
 }
 
@@ -253,7 +257,7 @@ impl Selection {
 
     fn refresh_report(&mut self, state: &EditorState, library: &Library, assets: &[AssetEntry]) {
         if !matches!(self.target, Target::Create(_)) {
-            self.report = state.resource_references(self.slot(), library, assets);
+            self.report = state.scan_references(self.slot(), library, assets, true);
             self.revision = state.world().revision();
         }
     }

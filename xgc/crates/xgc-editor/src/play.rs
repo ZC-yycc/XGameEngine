@@ -213,6 +213,7 @@ impl EditorState {
         self.invalidate_previews();
         self.views.interrupt_navigation();
         self.resource_picker = None;
+        self.reference_return = None;
         self.play = Some(PlaySession {
             last_frame: None,
             next_script_scan: None,
@@ -388,6 +389,7 @@ impl EditorState {
     pub fn stop(&mut self) {
         if self.play.take().is_some() {
             self.resource_picker = None;
+            self.reference_return = None;
         }
     }
 }

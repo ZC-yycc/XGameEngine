@@ -80,6 +80,9 @@ impl EditorState {
         if focus.is_some_and(|row| row.prefab || row.source != scene) {
             return Err("Reference belongs to a different scene.".into());
         }
+        if let Some(row) = focus {
+            row.check_visit(self)?;
+        }
         // 再次打开当前登记场景时，预读磁盘得到的是保存前的旧值。验证定位后保留本次编辑世界和历史。
         if choice == LeaveScene::Save && self.current_scene() == Some(scene) {
             if let Some(row) = focus {
@@ -109,6 +112,9 @@ impl EditorState {
         self.leave_view(choice == LeaveScene::Discard || self.current_scene() == Some(scene));
         self.invalidate_previews();
         self.resource_picker = None;
+        if focus.is_none() {
+            self.reference_return = None;
+        }
         self.scene_context = Default::default();
         self.world = world;
         self.file = Some(SceneFile { path, bytes });

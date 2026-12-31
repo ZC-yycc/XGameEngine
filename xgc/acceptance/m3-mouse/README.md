@@ -693,7 +693,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 
 先从仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib resource_ops::tests::`。[无窗口回归](../../crates/xgc-editor/src/resource_ops/tests.rs)直接检查字段、脚本列表、资源标识、预览内容、清单和历史。重开同一场景后再用旧选择器提交或移除应失败。浏览器重建索引不能改变已预览的 GUID，只有显式刷新候选或重选才接受新身份。刷新不能把脚本写入已移位的槽位。
 
-另核对 18 项资源测试中的延迟单击、隐藏后找回和跨试玩拒绝。首次点击后先换选再返回也不得打开旧字段。双击截止时刻归双击，过期单击只打开仍有效的原字段。隐藏后按原候选和查询返回，改绑前核对 Inspector 实际目标。模型输入的替换、取消、重试和清单保护见[创建回归](#层级空白处创建)。
+另核对延迟单击、隐藏后找回和跨试玩拒绝。首次点击后先换选再返回也不得打开旧字段。双击截止时刻归双击，过期单击只打开仍有效的原字段。隐藏后按原候选和查询返回，改绑前核对 Inspector 实际目标。模型输入的替换、取消、重试和清单保护见[创建回归](#层级空白处创建)。
 
 以下为 UI19 恢复后的实窗验收。设置 `XGC_SAVE_PROJECT` 为本次准备好的 XGame 副本绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。资源窗口、引用定位、材质和模型实窗脚本都读取这份副本，脚本和音频实窗另用各自三档测试产出的工程。实窗需要 Pillow 与 100% 缩放，目标目录须不存在。
 
@@ -727,7 +727,13 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 资源引用分组与返回
 
-沿用[资源选择工作窗口](#资源选择工作窗口)的环境变量，在仓库根目录运行。GPU 用例只读 XGame，其余用例使用临时工程。
+在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib resource_ops::tests::references::`。这组[无窗口回归](../../crates/xgc-editor/src/resource_ops/tests/references.rs)使用临时工程。
+
+- 同一脚本用 GUID 和路径分别挂到第 0、2 项。定位第 2 项后，旧选择器不能再清除第 0 项。返回后保留 `sPiN` 查询和场景分组，只读查看。检查器锁在别处时，保留其对象和过滤词。
+- 草稿改挂另一脚本，确认切场期间把目标从第 0 项移至第 1 项。保存和放弃均应被拒绝。核对原场景字节、草稿和撤销记录，取消后返回再选新槽位，两条路径分别通过。刷新前的行、重开前的报告和变更身份的资源不能授权跳转。
+- 分开核对草稿、其他场景、预制体和已挂载脚本中的音频字面量。注释、动态拼接和未挂载脚本不产生可定位的音频字段。
+
+以下为 UI19 恢复后的实窗验收。沿用[资源选择工作窗口](#资源选择工作窗口)的环境变量，GPU 用例只读 XGame，其余用例使用临时工程。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored reference_group_ resident_panels_narrow_source

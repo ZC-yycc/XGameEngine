@@ -146,6 +146,7 @@ pub struct EditorState {
     scene_context: authoring::SceneToken,
     rename: Option<(authoring::Rename, String)>,
     resource_picker: Option<Box<resource_ops::selection::Selection>>,
+    reference_return: Option<Box<resource_ops::selection::Trail>>,
     /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
     project_context: Arc<()>,
     views: scene_ops::views::Session,
@@ -181,6 +182,7 @@ impl EditorState {
             scene_context: authoring::SceneToken::default(),
             rename: None,
             resource_picker: None,
+            reference_return: None,
             project_context: Arc::new(()),
             views: Default::default(),
             registry: world.registry(),
