@@ -1,0 +1,36 @@
+原入口	来源	任务编号	创作任务与预期结果	读写对象	取消与恢复要求	原测试	新入口	新测试
+Hierarchy	原有	UI17	编辑与试玩时滚动到首尾实体，切换选择不写入工程	层级选择、世界与撤销栈	退出试玩后保留编辑现场	app::hierarchy_tests::hierarchy_scrolls_and_selects_in_edit_and_play	待设计	未验
+Inspector	原有	UI18	锁定对象后切换层级选择，编辑仍命中锁定对象且可一次撤销	锁定实体的字段	撤销一次只还原本次修改	app::hierarchy_tests::inspector_target::inspector_target_pinned_edits_never_follow_hierarchy_and_undo_once	待设计	未验
+Assets	原有	UI19	按路径与类型联合筛选资源，保持工程只读	资源列表、筛选条件	清空搜索恢复列表，不写工程	app::assets_panel::tests::content_search_combines_path_and_kind_without_writing_the_project	待设计	未验
+Log	原有	UI23	从日志详情返回原筛选结果，双击定位正确实体	日志、筛选、目标实体	从详情返回保留原筛选	app::hierarchy_tests::console::console_narrow_log_returns_from_details_and_double_click_finds_the_entity	待设计	未验
+Occlusion	原有	UI17	关闭试玩再重启，不能沿用过期遮挡快照	本轮试玩的遮挡快照	停止时丢弃快照	app::hierarchy_tests::projects::occlusion::occlusion_window_clears_closed_play_snapshot_before_next_run	待设计	未验
+Stats	原有	UI23	无渲染数据时明确提示，换位置后仍可查看	渲染统计	无数据时显示缺测	app::hierarchy_tests::stats::stats_no_render_explains_missing_frame_and_redocking	待设计	未验
+Profiler	原有	UI23	复核离线采样，损坏文件不覆盖实时结果	实时采样、离线捕获文件	损坏文件不覆盖实时数据	app::hierarchy_tests::stats::profile_archive_review_preserves_live_and_recovers_from_damage	待设计	未验
+Gizmos	原有	UI17	查看真实标记类型，改变停靠后保持选择	标记类别、层级选择	改变停靠不改变选中对象	app::hierarchy_tests::projects::gizmos::gizmos_window_lists_real_types_and_preserves_selection_through_docking	待设计	未验
+Animation	分支新增	UI18	编辑动画事件，隐藏再打开后可撤销	事件草稿、动画资产	重开后仍能撤销	app::hierarchy_tests::models::animation::animation_event_authoring_survives_hide_and_reopens_with_undo	待设计	未验
+Animator	分支新增	UI18	切换动画层和状态选择，查看关系不写盘	图层、动画状态	查看不改资产	app::hierarchy_tests::models::animator::animator_graph_tracks_layers_and_selection_without_writes	待设计	未验
+Lighting	分支新增	UI17	改变光源优先级、撤销并保存	逐灯优先级、场景文件	撤销后再存核对顺序	app::hierarchy_tests::lighting::light_slots_change_priority_undo_and_save	待设计	未验
+Mixer	分支新增	UI20	试听总线独听与静音，恢复参考混音	总线监听、参考音频块	隐藏或复位后核对原混音	app::hierarchy_tests::audio::mixer::bus_monitor_solo_mute_and_hidden_restore_preserve_reference_blocks	待设计	未验
+Curves	分支新增	UI18	拖动粒子曲线，一次撤销并核对磁盘键值	粒子关键帧、场景文件	整次拖动只撤销一次	app::hierarchy_tests::particles::curves::particle_curve_drag_is_one_undo_and_keeps_authored_keys_on_disk	待设计	未验
+Timeline	分支新增	UI18	演出预览结束后恢复开始状态	演出状态、预览世界	停止还原世界	app::hierarchy_tests::cutscene::timeline_cutscene_author_preview_restore	待设计	未验
+Loading	分支新增	UI23	在模拟步之间切换 Dawnline 场景，核对交接	当前世界、目标场景	取消后旧世界继续可用	app::hierarchy_tests::loading::loading_scene_dawnline_between_steps	待设计	未验
+MaterialPlan	分支新增	UI20	对照材质批改与 MCP 保存的场景字节	场景材质覆盖、MCP 输出	确认前不覆盖来源	app::hierarchy_tests::material_plan::material_plan_compare_mcp_and_editor_saved_documents	待设计	未验
+ReplayReview	分支新增	UI23	从日志打开回放，错误路径允许恢复	回放报告、日志路径	错误后能重新选择路径	app::hierarchy_tests::replay_report::replay_report_open_from_log_and_recover_after_invalid_path	待设计	未验
+PrefabReview	原有	UI20	隐藏后保留预制体复核方案，关闭后丢弃，换目标要求刷新	实例来源、待写回方案	关闭后重新复核	app::hierarchy_tests::apply::review_survives_hiding_but_closing_forgets_the_plan_and_selection_requires_refresh	待设计	未验
+Placement	原有	UI20	精确输入放置位置，保留草稿且只提交一棵子树	放置草稿、实例子树	重开时检查位置和实例数	app::hierarchy_tests::placement::precise_coordinates_keep_draft_and_commit_exactly_one_tree	待设计	未验
+Projects	原有	UI21	创建或导入失败时保留草稿及原文件	目标目录、创建或导入草稿	失败不改已有文件	app::hierarchy_tests::projects::existing_files_and_draft_survive_create_or_import_errors	待设计	未验
+Copy	原有	UI21	另存工程复核后草稿或目标变化，拒绝旧确认	复制源、目标、复核结果	草稿或目标变化后重新复核	app::hierarchy_tests::projects::copy::changed_draft_or_new_destination_must_not_commit_a_stale_review	待设计	未验
+SaveScene	原有	UI21	首次保存拒绝已有文件，再次保存使用刚创建的路径	场景路径、首次落盘文件	冲突时保留草稿与旧文件	app::hierarchy_tests::unsaved::first_save_requires_a_new_file_then_regular_save_uses_that_path	待设计	未验
+Resources	原有	UI19	确认选择前复查文件和资源身份	资源身份、引用目标	文件变化后不提交旧选择	app::hierarchy_tests::materials::picker_rechecks_file_and_identity_before_committing	待设计	未验
+Dependencies	原有	UI19	查找脚本引用，缺失时刷新并返回仍保持只读	引用结果、脚本文件	返回保留上下文且不写入	app::assets_panel::tests::views::links_script_missing_literal_refresh_and_return_are_read_only	待设计	未验
+Import	原有	UI19	导入输入缺失或损坏时保留上次预览，可修复再试	导入源、上次有效预览	修复后重试	app::asset_import::tests::asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_files	待设计	未验
+Changes	分支新增	UI21	比较三方场景差异，冲突不覆盖草稿	磁盘、基点、场景草稿	冲突不覆盖草稿	app::hierarchy_tests::changes::scene_changes_compares_three_versions_and_keeps_conflicting_draft	待设计	未验
+Plugins	分支新增	UI21	复查并登记原生插件，登记过程不执行插件	插件说明、工程登记	复核期间不得运行插件	app::hierarchy_tests::registry::native_registry_review_is_read_only_then_registers_without_execution	待设计	未验
+Preferences	原有	UI22	保存、重置与重试个人工具选项，不写工程	用户偏好	重置或重试不写工程	app::hierarchy_tests::personal::personal_tools_save_reset_revert_and_retry_are_local	待设计	未验
+Project	原有	UI22	保存图形设置，保护场景历史和游戏身份	工程图形设置	保留场景历史和游戏身份	app::hierarchy_tests::projects::settings::project_settings_save_graphics_without_touching_scene_history_or_game_id	待设计	未验
+Scenes	原有	UI22	场景顺序草稿在隐藏、缩放和取消后仍受保护	场景顺序草稿	取消不得改磁盘顺序	app::hierarchy_tests::edges::left::left_dock_scene_list_draft_survives_hide_resize_and_cancel	待设计	未验
+Build	原有	UI22	构建前更改设置或场景时拒绝过期方案	导出方案、配置与场景	配置过期不导出	app::hierarchy_tests::projects::build::build_profiles_do_not_export_changed_settings_or_reuse_a_stale_scene	待设计	未验
+Scene	通用	UI17	拖动手柄后松开，随后悬停不得改变结果	目标变换和拖动事务	松手后悬停不再改变变换	app::gizmo_tests::handle_drag_uses_release_before_later_hover	待设计	未验
+Game	通用	UI16	试玩与独立播放器对照，停止后恢复创作状态	试玩世界、播放器结果	停止后恢复编辑现场	app::hierarchy_tests::game::game_window_matches_player_and_restores_edit_state	待设计	未验
+Menu	通用	UI13	窗口菜单关闭和找回面板，保留选择与文档	常驻面板、文档与选择	找回面板后核对选择	app::hierarchy_tests::projects::panels::resident_panels_tree_and_inspector_can_move_hide_and_restore	待设计	未验
+Overlay	通用	UI21	取消离开确认时保留原选择与路径	离开请求、场景路径、实体	取消后仍在原场景	app::hierarchy_tests::unsaved::leave_review_escape_does_not_clear_selected_entity_or_path_in_a_project_copy	待设计	未验
