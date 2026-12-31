@@ -11,6 +11,7 @@ import frame_phases
 import run
 import shadow_sweep
 import stability
+import surface_report
 import window_shadows
 from analyze import summarize
 from parallel import check_workers, paired_delta
@@ -163,6 +164,16 @@ class GridTests(unittest.TestCase):
         self.assertEqual(limit["binaries"], {k: programs[k] for k in ["surface", "resident"]})
         self.assertEqual(limit["percentile"], 99)
         self.assertFalse(limit["default_threads"])
+        for count in [100000, 175000, 200000, 300000]:
+            names = ["resident", "ordered"]
+            if count == 200000:
+                names.insert(0, "surface")
+            header = self.check_dynamic(f"span-order-{count}", names,
+                                        1 if count == 100000 else 8, count, images,
+                                        static_frames=1000)
+            self.assertEqual(header["percentile"], 99)
+            self.assertEqual(header["default_threads"], count == 100000)
+            self.assertEqual(header["binaries"], {k: programs[k] for k in names})
 
     def stream_programs(self):
         def programs(file):
@@ -172,14 +183,18 @@ class GridTests(unittest.TestCase):
         final = programs("final-mixed")
         self.assertEqual(first["streams"], final["streams"])
         combined = first | final
-        self.assertEqual(len(set(combined.values())), 4)
+        order = programs("order-200000")
+        for name in ("surface", "resident"):
+            self.assertEqual(order[name], combined[name])
+        combined["ordered"] = order["ordered"]
+        self.assertEqual(len(set(combined.values())), 5)
         return combined
 
     def test_shadow_stream_and_residency(self):
         binaries = self.stream_programs()
-        def check(file, names, size, rounds=5, shader=None, quality=False):
+        def check(file, names, size, rounds=5, shader=None, quality=False, frames=100):
             return self.check_shadow_windows(f"span-{file}", names, {k: binaries[k] for k in names},
-                                             size, rounds, shader, quality)
+                                             size, rounds, shader, quality, frames)
 
         base, filtered, _ = check("mixed", ["surface", "band", "streams"], 16128, quality=True)
         ref = json.loads((EVIDENCE / "surface-builtin.jsonl").read_text().splitlines()[1])
@@ -187,9 +202,31 @@ class GridTests(unittest.TestCase):
         pair = ["streams", "resident"]
         self.assertEqual(check("final-mixed", pair, 16128, 20)[0], filtered)
         large = check("large", pair, 20736)[0]
+        self.assertEqual(check("order-mixed", ["resident", "ordered"], 20736)[0], large)
         rain = check("large-rain", ["resident"], 20736, shader="examples/rain.wgsl")[0]
+        self.assertEqual(check("order-rain", ["ordered"], 20736, shader="examples/rain.wgsl")[0], rain)
+        self.assertEqual(check("long-mixed", ["ordered"], 20736, rounds=1, frames=6000)[0], large)
+        self.assertEqual(check("long-rain", ["ordered"], 20736, rounds=1, frames=6000,
+                               shader="examples/rain.wgsl")[0], rain)
         for key in large:
             self.assertNotEqual(large[key], rain[key])
+
+    def test_shadow_long_run_cannot_replace_short_pairs(self):
+        with self.assertRaises(ValueError):
+            window_shadows.measure(None, ["a"], 20736, True, 1, None)
+        with self.assertRaises(ValueError):
+            window_shadows.measure(None, ["a", "b"], 20736, True, 1, None, True)
+        with self.assertRaises(ValueError):
+            window_shadows.measure(None, ["a"], 20736, True, 5, None, True)
+
+    def test_shadow_long_stats_keep_streaks_across_blocks(self):
+        dt = [16666] * 6000
+        dt[99:106] = [16667] * 7
+        self.assertEqual(surface_report.long_stats(dt), {
+            "p999_us": 16667, "max_streak": 7, "late_blocks": 2, "over_p99_blocks": 1,
+        })
+        with self.assertRaises(ValueError):
+            surface_report.long_stats(dt[:-1])
 
     def test_trace_rejects_missing_or_reordered_cpu_markers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,7 +286,7 @@ class GridTests(unittest.TestCase):
     def test_frame_phase_capture(self):
         images = {}
         programs = self.stream_programs()
-        for file in ["traced", "streams", "resident"]:
+        for file in ["traced", "streams", "resident", "ordered"]:
             capture = EVIDENCE / f"phases-{file}.jsonl"
             header, *rows = map(json.loads, capture.read_text().splitlines())
             self.assertEqual(header["plan"], frame_phases.CASES)
@@ -295,13 +332,13 @@ class GridTests(unittest.TestCase):
             self.assertNotEqual(rain[0][key], value)
 
     def check_shadow_windows(self, file, names, binaries, count=9216, rounds=5, shader=None,
-                             quality_change=False):
+                             quality_change=False, frames=100):
         path = EVIDENCE / f"{file}.jsonl"
         header, *data = map(json.loads, path.read_text().splitlines())
         self.assertEqual(header["binaries"], binaries)
-        plan = {9216: "9216 3 128 72 24 100\n", 16128: "16128 3 168 96 24 100\n",
-                20736: "20736 3 192 108 24 100\n"}[count]
-        self.assertEqual(window_shadows.plan(count), plan)
+        grid = {9216: "128 72", 16128: "168 96", 20736: "192 108"}[count]
+        plan = f"{count} 3 {grid} 24 {frames}\n"
+        self.assertEqual(window_shadows.plan(count, frames), plan)
         self.assertEqual(header["plan"], plan)
         if count != 9216:
             self.assertEqual(header["identical"], not quality_change)
@@ -353,8 +390,8 @@ class GridTests(unittest.TestCase):
                 self.assertIn("threads=8", r["device"].split())
                 devices.add(r["device"])
                 dt = r["frame_us"]
-                self.assertEqual(len(dt), 100)
-                check_workers(f"{count}-3", r["workers"], 8, 100)
+                self.assertEqual(len(dt), frames)
+                check_workers(f"{count}-3", r["workers"], 8, frames)
                 self.assertTrue(all(0 < u <= t for u, t in zip(r["update_us"], dt, strict=True)))
                 for field, expected in stability.frame_stats(dt).items():
                     self.assertEqual(r[field], expected)

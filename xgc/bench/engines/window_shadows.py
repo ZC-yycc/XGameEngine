@@ -14,11 +14,11 @@ PHASES = range(4)
 GRIDS = {9216: (128, 72), 16128: (168, 96), 20736: (192, 108)}
 
 
-def plan(count):
+def plan(count, frames=100):
     cols, rows = GRIDS[count]
     if cols * rows != count:
         raise ValueError("测试网格与实体数不匹配")
-    return f"{count} 3 {cols} {rows} 24 100\n"
+    return f"{count} 3 {cols} {rows} 24 {frames}\n"
 
 
 def image(folder, count, size, phase):
@@ -58,11 +58,15 @@ def totals(scores, size):
     return [sum(row[i] for row in rows if i < len(row)) for i in range(3)]
 
 
-def measure(folder, programs, count, identical, rounds, surface):
-    if rounds < 5:
+def measure(folder, programs, count, identical, rounds, surface, long_run=False):
+    if long_run:
+        if len(programs) != 1 or rounds != 1:
+            raise ValueError("长测只接受单个程序、单次进程")
+    elif rounds < 5:
         raise ValueError("至少交替五轮")
     key = f"{count}-3"
-    cases = plan(count)
+    frames = 6000 if long_run else 100
+    cases = plan(count, frames)
     shader = digest(surface) if surface else None
     paths = {p.stem: p.resolve(strict=True) for p in programs}
     hashes = {name: digest(path) for name, path in paths.items()}
@@ -86,7 +90,7 @@ def measure(folder, programs, count, identical, rounds, surface):
                 author = surface if name == final else None
                 if author and digest(author) != shader:
                     raise ValueError("表面源码发生变化")
-                report = run(batch, "xgc", cases, 180, 8, surface=author)
+                report = run(batch, "xgc", cases, 300 if long_run else 180, 8, surface=author)
                 if author:
                     if digest(author) != shader:
                         raise ValueError("表面源码发生变化")
@@ -109,7 +113,9 @@ def measure(folder, programs, count, identical, rounds, surface):
                 data = (batch / f"{key}.csv").read_text().splitlines()
                 dt, update = zip(*(map(int, l.split(",")) for l in data[1:]))
                 workers = json.loads((batch / f"{key}.workers").read_text())
-                check_workers(key, workers, 8, 100)
+                if len(dt) != frames:
+                    raise ValueError("实际采样帧数与计划不符")
+                check_workers(key, workers, 8, frames)
                 record(round=r, side=name, frame_us=dt, update_us=update, workers=workers,
                        setup_us=int(data[0].split(",")[0]), draws=sample["draws"],
                        **report, **frame_stats(dt))
@@ -136,7 +142,10 @@ if __name__ == "__main__":
     parser.add_argument("programs", type=Path, nargs="+")
     parser.add_argument("--count", type=int, choices=GRIDS, default=9216)
     parser.add_argument("--identical", action="store_true", help="纯性能或等价材质改动要求全部像素一致")
-    parser.add_argument("--rounds", type=int, default=5)
+    length = parser.add_mutually_exclusive_group()
+    length.add_argument("--rounds", type=int, default=5)
+    length.add_argument("--long", action="store_true", help="单进程独立测满 6,000 帧")
     parser.add_argument("--surface", type=Path, help="仅在末项程序加载指定的可信 WGSL 表面函数")
     opts = parser.parse_args()
-    measure(opts.folder, opts.programs, opts.count, opts.identical, opts.rounds, opts.surface)
+    measure(opts.folder, opts.programs, opts.count, opts.identical,
+            1 if opts.long else opts.rounds, opts.surface, opts.long)

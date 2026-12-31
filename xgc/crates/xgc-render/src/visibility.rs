@@ -224,6 +224,8 @@ pub(super) struct Indices {
     groups: Vec<usize>,
     buffer: Option<wgpu::Buffer>,
     matrix: Option<[u32; 16]>,
+    // 全体可见且仍按原序绘制时，直接借用视图已有的顺序索引。
+    ordered: bool,
     pub count: u32,
 }
 
@@ -271,6 +273,14 @@ impl Indices {
         );
         if sort {
             front_to_back(visible, groups, matrix, &mut scratch.bands)
+        }
+        self.ordered =
+            visible.len() == groups.len() && (!sort || visible.iter().copied().eq(0..groups.len()));
+        if self.ordered {
+            // 不能用顺序缓冲的分配容量计数，它有额外的幂次余量。
+            self.count = groups.last().map_or(0, |group| group.slots.end);
+            self.matrix = Some(key);
+            return;
         }
         scratch.bytes.clear();
         for &index in visible.iter() {
@@ -362,7 +372,7 @@ impl Visibility {
     }
 
     pub fn main(&self) -> &Indices {
-        if self.groups.is_empty() {
+        if self.groups.is_empty() || self.main.ordered {
             &self.direct
         } else {
             &self.main
@@ -372,7 +382,9 @@ impl Visibility {
     pub fn shadow(&self, level: Option<usize>) -> &Indices {
         // 每个有效级联保留真实的投射体绘制。整级判空时保守提交完整列表，
         // 不用空 draw 冒充投射体，也不把相机列表借给阴影。
-        if let Some(i) = level.filter(|&i| !self.groups.is_empty() && self.sun[i].count > 0) {
+        if let Some(i) = level
+            .filter(|&i| !self.groups.is_empty() && self.sun[i].count > 0 && !self.sun[i].ordered)
+        {
             &self.sun[i]
         } else {
             &self.direct
@@ -508,6 +520,54 @@ mod tests {
             let p = [0.0, 0.0, z];
             assert!(frustum.intersects(&Bounds { min: p, max: p }));
         }
+    }
+
+    #[test]
+    fn complete_visibility_reuses_sequential_slots_but_partial_and_sorted_do_not() {
+        let Ok(gpu) = GpuContext::headless() else {
+            return;
+        };
+        let mut visibility = Visibility::default();
+        let boxes = [-8., -3.].map(|z| {
+            Some(Bounds {
+                min: [-0.2, -0.2, z - 0.2],
+                max: [0.2, 0.2, z + 0.2],
+            })
+        });
+        // 改变批次大小时顺序缓冲有幂次余量，不能把分配大小算成可见数量。
+        let full = orthographic_rh(-2., 2., -2., 2., 0.1, 10.);
+        visibility.prepare(&gpu, 7, full);
+        visibility.regroup(boxes.into_iter());
+        visibility.prepare(&gpu, 2, full);
+        assert!(std::ptr::eq(visibility.main(), &visibility.direct));
+        assert!(visibility.main.buffer.is_none());
+        assert_eq!(visibility.culled(2, 0), (0, 0));
+        let front = orthographic_rh(-2., 2., -2., 2., 0.1, 5.);
+        visibility.prepare(&gpu, 2, front);
+        assert!(!std::ptr::eq(visibility.main(), &visibility.direct));
+        assert_eq!(visibility.main.groups, [1]);
+        assert_eq!(visibility.culled(2, 0), (1, 0));
+        let perspective = perspective_rh_zo(1., 1., 0.1, 10.);
+        visibility.prepare(&gpu, 2, perspective);
+        assert!(!std::ptr::eq(visibility.main(), &visibility.direct));
+        assert_eq!(visibility.main.groups, [1, 0]);
+        visibility.prepare(&gpu, 2, full);
+        assert!(std::ptr::eq(visibility.main(), &visibility.direct));
+        // 级联独立选择，不能借相机当前的顺序掩盖部分投影。
+        let shadows = ShadowCascades {
+            count: 2,
+            view_proj: [front, full, full, full],
+            splits: [0.; 4],
+            forward: [0., 0., -1.],
+            view_range: [(0., 1.); 4],
+        };
+        visibility.shadows(&gpu, &shadows);
+        assert!(!std::ptr::eq(
+            visibility.shadow(Some(0)),
+            &visibility.direct
+        ));
+        assert!(std::ptr::eq(visibility.shadow(Some(1)), &visibility.direct));
+        assert_eq!(visibility.culled(2, 2), (0, 1));
     }
 
     #[test]

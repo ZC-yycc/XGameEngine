@@ -243,6 +243,26 @@ python -B -X utf8 bench/engines/surface_report.py ../tmp/cache/samples.jsonl ../
 
 复测 10 万时省略 `--count` 和 `--threads`。17.5 万和 20 万分别指定 `--count 175000` 和 `--count 200000`，均保留 `--threads 8`。逐轮交替正序和反序，只有末项程序跑 6,000 帧长测。阴影 20,736 档为 192 × 108 个运动体，另有接影面。单程序的 `--identical` 仅核对重复运行的一致性。雨湿示例的像素变化与内置程序另比。
 
+用顺序索引版 `ordered.exe` 复测时，20 万同轮保留原版和驻留版。其余三档与驻留版直接比较，10 万、17.5 万、30 万分别使用独立目录。以同一轮的驻留版为分母，计算各分位数的相对变化，再取五轮中位数。静态计时的前两段另按每 100 帧取第 95 小值。
+
+```powershell
+python -B -X utf8 bench/engines/stability.py ../tmp/order20 ../tmp/surface.exe ../tmp/resident.exe ../tmp/ordered.exe --threads 8 --count 200000 --static-frames 1000
+python -B -X utf8 bench/engines/stability.py ../tmp/order30 ../tmp/resident.exe ../tmp/ordered.exe --threads 8 --count 300000 --static-frames 1000
+python -B -X utf8 bench/engines/frame_phases.py ../tmp/traceorder ../tmp/ordered.exe
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/orderlarge ../tmp/resident.exe ../tmp/ordered.exe --count 20736 --identical
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/orderrain ../tmp/ordered.exe --count 20736 --identical --surface crates/xgc-render/examples/rain.wgsl
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/longlarge ../tmp/ordered.exe --count 20736 --identical --long
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/longrain ../tmp/ordered.exe --count 20736 --identical --long --surface crates/xgc-render/examples/rain.wgsl
+```
+
+阴影的 `--long` 只跑一份程序的一个新进程，预热 24 帧后测满 6,000 帧。不与 `--rounds` 混用，不替代短测。内置和作者表面分别核对各自短测与长测的全部 16 个相位及分辨率组合。复算帧率和超时用上节的 `surface_report.py`，原始记录中的 `passed` 判定同时检查平均帧率和 P99。
+
+长测另列 P99.9（排序后第 5,994 个值）、最长连续超时帧数、60 个不重叠百帧区间内有超时及 P99 超预算的区间数。连续超时可以跨区间。区间属于同一次进程，不能充当独立采样。
+
+```powershell
+python -B -X utf8 bench/engines/surface_report.py ../tmp/longlarge/samples.jsonl ../tmp/longrain/samples.jsonl
+```
+
 [分段采集](engines/frame_phases.py)单独在子进程中启用 `XGC_GRID_TRACE`。每个场景包含首帧、其余预热帧和计时帧。按帧序号保存各阶段持续时间（ns），整帧和更新仍取原始 CSV（μs）。前段记录物体写入、层级和取交换链图。单模型动态另有行映射、刚体写回和空间分组。接下来依次为绘制列表收尾、可见性、阴影准备及提交、主绘制准备、分组及上传、主通道编码与提交、后处理与帧末整理、呈现和事件泵。首帧从开始写入到泵完事件，另列世界构造耗时。常规整帧仍量到下一帧开始。这些区间包含驱动、队列与调度等待，GPU 通道时间戳须另外采集。每帧分段总和不能超过原始帧时的取整上界。
 
 [旋转回归](../crates/xgc-render/tests/shadow_sweep.rs)用同一掠射光和地面，25 帧内绕 Y 轴从 −0.16 转到 0.16 弧度、同时前移 1.5 单位，近远面为 1 和 6。观察 24 根柱子的投影跨过级联边界。运行以下测试时为两版分别指定 `before`、`after` 输出路径。未设置环境变量时仅执行断言。

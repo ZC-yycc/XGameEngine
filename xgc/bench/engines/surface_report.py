@@ -16,6 +16,20 @@ def compare(pairs):
     return median(changes), samples[249], samples[9749]
 
 
+def long_stats(dt):
+    """完整长测另报连续慢帧、局部 P99 和最近秩 P99.9，不把分段当成独立轮次。"""
+    if len(dt) != 6000:
+        raise ValueError("长测需要 6,000 帧")
+    longest = streak = 0
+    for value in dt:
+        streak = streak + 1 if value * 60 > 1_000_000 else 0
+        longest = max(longest, streak)
+    blocks = [frame_stats(dt[i:i + 100]) for i in range(0, len(dt), 100)]
+    return dict(p999_us=sorted(dt)[5993], max_streak=longest,
+                late_blocks=sum(block["late"] > 0 for block in blocks),
+                over_p99_blocks=sum(block["p99_us"] * 60 > 1_000_000 for block in blocks))
+
+
 def report(path):
     header, *rows = map(json.loads, path.read_text(encoding="utf-8").splitlines())
     rows = [row for row in rows if "round" in row]
@@ -33,6 +47,8 @@ def report(path):
         stats = frame_stats(row["frame_us"])
         if any(row[k] != v for k, v in stats.items()):
             raise ValueError("帧时复算不符")
+        if len(row["frame_us"]) == 6000:
+            print(name, "6000 frames", long_stats(row["frame_us"]))
         grouped[name].append(row)
     for name, items in grouped.items():
         print(name, "fps", round(median(row["fps"] for row in items), 2),

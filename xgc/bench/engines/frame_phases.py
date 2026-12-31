@@ -13,7 +13,7 @@ import window_shadows
 
 WARM = 24
 CASES = (plan(["200000d"], WARM, 1200) + plan(["100000s"], WARM, 1000)
-         + window_shadows.plan(16128).replace("24 100\n", "24 600\n"))
+         + window_shadows.plan(16128, 600))
 COMMON = "update hierarchy acquire list visibility shadows prepare upload main finish present events".split()
 MOVING = COMMON[:3] + ["mapping", "rigid", "clusters"] + COMMON[3:]
 
