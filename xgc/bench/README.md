@@ -408,6 +408,24 @@ cargo test --locked -p xgc-render --test shadows moving_origin_preserves -- --no
 - 新采集用未存在的文件名代替证据路径，追加 `--binaries <旧程序> <新程序>`。首次换原点不加选项，第二对加 `--optimized`，第三对加 `--hierarchy`，补齐坡面与孤立节点后加 `--verified`。至少五对进程，顺序逐轮反转，记录程序摘要。路线每步写入一个根的位置，推进模拟并向下发射一条射线。换区步统计包含原点提交。程序内部记录纳秒，报告换算为微秒，各轮最近秩 P99 取中位数，最慢步取全批最大。
 - [阴影运动序列](../crates/xgc-render/tests/shadows.rs)用独立的两套视图和 TAA 历史渲染相同的俯视运动。一套固定原点，另一套在第 16 帧同时改变 XZ 单元，帧编号从 0 起。输出 `ORIGIN` 后的 JSON 记录每帧两个 RGBA 摘要、RGB 绝对差总量、峰值和相邻帧有符号差值变化的绝对值总量。两项总量分别除以 256 × 144 × 3，32 帧各自最大值均须小于 0.05，单通道差的全序列峰值不超过 16。没有 GPU 时跳过不能算通过。用 `python -B -X utf8 bench/engines/test_grid.py` 校验[逐帧证据](evidence/origin-motion.jsonl)与各组交替采样。
 
+## 原生分区的装卸与回访
+
+在 Windows 的 `xgc/` 目录运行。按[同机互斥](../../tools/README.md#同机验证互斥)用 Cpu 构建，Measure 独占采样。三个版本分别在独立候选树执行 `cargo build --locked --release -p xgc-host --example cell_route --features window-input,window-audio`。将 `target/release/examples/cell_route.exe` 分别留为 `direct.exe`、`prefetch.exe`、`reuse.exe`。版本和实测见[决策记录](../../Docs/决策记录.md#原生分区的装卸与回访)。
+
+在同一工作目录使用新路径。先用 `reuse.exe <目录> make` 一次性生成[原生分区](../crates/xgc-host/examples/cell_route/fixture.rs)。数据目录必须尚不存在。采集命令为 `python -B -X utf8 bench/engines/cell_route.py <新文件> --binaries <旧程序> <新程序> --map <目录>`。按下表顺序配对，第二组追加 `--paced`。已有证据可直接从 `xgc/` 复核。
+
+| 对照 | 复核命令 |
+|---|---|
+| 同步读盘和首版预取 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-first.jsonl` |
+| 首版预取和减少扫描、复用临时数组的版本，含节拍试验 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-reuse.jsonl` |
+| 同步读盘和最终方案 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-direct.jsonl` |
+
+[采集器](engines/cell_route.py)记录两个程序和索引的 SHA-256、各区文件长度。每组五对交替，按单调时钟保留纳秒。另起两进程各做八张 320 × 180 的四级方向光阴影读回。最后一项节拍试验仅在第二组运行五次，保留前 321 步实际起步时刻，不删超时步。[交叉检查](engines/test_grid.py)核对三组程序、数据、图像和世界状态。
+
+- `frames` 包含边界准备、提交、下一次预取请求或平时轮询、写相机、固定步和射线。身份断言与画面读回在计时外。第零步单报，P50、P95、P99 取最近秩。边界 78 步的 P99 等于最大值。`events` 依次是步号、单元 X、Z、新读文件总字节、准备和提交纳秒。准备包含轮询和可能的等待。预取方案在提交中完成碰撞查询同步，对照则在当次固定步中完成。
+- `stream` 记录整个进程的分区计数，包含第零步。队列、读取和解码是各任务时间之和，解码含摘要、反序列化和行装配。`max_ready_ns` 是单任务从派发到装配完毕的最长时间。`late` 为进入边界时尚未就绪的次数，不含第零步。CPU 压力路线不休眠，节拍路线每米按 1/60 秒排期，两者都按已知路线提前请求下一组。
+- `peak_sample_bytes` 取每隔约 10 ms 查询 Windows 进程峰值工作集得到的最大值，可能漏掉进程退出前的最后增长。原文件预算只限制未卸载、待提交和在途单元对应的源字节。工作集、分配量和显存需另计。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

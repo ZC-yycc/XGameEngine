@@ -7,6 +7,7 @@ from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
+import cell_route
 import frame_phases
 import origin_route
 import run
@@ -22,6 +23,36 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
 
 class GridTests(unittest.TestCase):
+    def test_cell_route_across_builds(self):
+        hashes = {}
+        reference = None
+        for case, names in [("first", ("direct", "prefetch")), ("reuse", ("prefetch", "reuse")),
+                            ("direct", ("direct", "reuse"))]:
+            path = EVIDENCE / f"cells-{case}.jsonl"
+            groups, paced = cell_route.verify(path)
+            self.assertEqual([len(g) for g in groups], [5, 5])
+            self.assertEqual(len(paced), 5 if case == "reuse" else 0)
+            header, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
+            for name, digest in zip(names, header["binaries"], strict=True):
+                self.assertEqual(hashes.setdefault(name, digest), digest)
+            result = header["index_sha256"], header["cells"], rows[0]["source"], rows[0]["world"], rows[10]["images"]
+            if reference is None:
+                reference = result
+            self.assertEqual(reference, result)
+            for row in rows[:10]:
+                self.assertEqual("stream" in row, names[row["variant"]] != "direct")
+        self.assertEqual(len(set(hashes.values())), 3)
+
+    def test_cell_route_rejects_stale_or_over_budget_results(self):
+        path = EVIDENCE / "cells-first.jsonl"
+        header, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
+        sizes = {(x, z): size for x, z, size in header["cells"]}
+        for key in ["peak_slots", "peak_source_bytes", "stale", "bytes_read", "activated"]:
+            row = rows[1]
+            broken = dict(row, stream={**row["stream"], key: row["stream"][key] + 1})
+            with self.assertRaises(AssertionError):
+                cell_route.check_route(broken, sizes, 9985)
+
     def test_origin_route_keeps_the_same_controls(self):
         hashes = {}
         for file, names in [
