@@ -52,11 +52,11 @@
 
 [执行计划与 Goal 启动指令](xgc/acceptance/m3-mouse/编辑器框架重构.md) / [任务顺序](Docs/差距分析.md#编辑器-ui-框架重构) / [进度读法](xgc/acceptance/m3-mouse/编辑器框架重构.md#进度与交接)
 
-当前任务为 UI01，工作分支 `codex/xgc-ui-rebuild`。正在复验真实工程的截图、拖动与保存，下一步核对布局恢复和双视口。按[四个同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)对接 Core。
+当前任务为 UI01，工作分支 `codex/xgc-ui-rebuild`。核对三档旋转、保存与撤销，下一步在桌面空闲时复跑 [M3](xgc/acceptance/m3-mouse/README.md#复跑)，按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)对接 Core。
 
 #### 基线、拆除与反射
 
-- [ ] [UI01 冻结行为和性能基线](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui01-冻结行为和性能基线) 🟨 已核对主线 `9db7072d` 和原分支 `115db777` 的 82 项，正在隔离验证。
+- [ ] [UI01 冻结行为和性能基线](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui01-冻结行为和性能基线) 🟨 [对照证据与交接](xgc/acceptance/m3-mouse/evidence/ui01.json) · 实窗手势未齐，批量性能[待健康环境复验](xgc/acceptance/s5/README.md#恢复采集)。
 - [ ] [UI02 锁定回归并拆除旧框架](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定回归并拆除旧框架)
 - [ ] [UI03 复用反射类型与方法](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui03-复用反射类型与方法)
 - [ ] [UI04 控件树与实例反射](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui04-控件树与实例反射)

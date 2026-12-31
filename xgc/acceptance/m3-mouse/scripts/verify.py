@@ -51,6 +51,31 @@ def viewport_edges(shot):
     return xs[0], xs[-1] + 1
 
 
+def rotation_arc(shot, viewport_center):
+    """从港口红环的左半边取四分之一周，避免用旧视口的固定投影。"""
+    # 任意倾斜椭圆都可以用 y = cy + ry * sin(t) 参数化。
+    # 在左半边从 -45° 到 45°。中间被其他轴遮挡时在相邻行取样。
+    cx = viewport_center + 180
+    rows = {}
+    for y in range(285, 410):
+        xs = [x for x in range(cx - 25, cx + 26) if shot.getpixel((x, y)) == (245, 89, 90)]
+        if xs:
+            rows[y] = xs
+    require(len(rows) >= 50, "红色旋转环不完整")
+    cy = (max(rows) + min(rows)) / 2
+    ry = (max(rows) - min(rows)) / 2
+    require(38 <= ry <= 48, f"红色旋转环高度异常 {2 * ry}")
+    points = []
+    for step in range(9):
+        target = cy + ry * math.sin(math.radians(-45 + 90 * step / 8))
+        # 只采靠左的红线，避免另一侧或交叉轴被当作拖动起点。
+        nearby = [y for y, xs in rows.items() if abs(y - target) <= 4 and min(xs) < cx - 3]
+        require(nearby, f"未找到红环左侧 {target:.1f}")
+        y = min(nearby, key=lambda row: abs(row - target))
+        points.append((min(rows[y]), y))
+    return points
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -247,12 +272,7 @@ def trial(bin_dir, case, width, mode, left, baseline):
             if mode == "scale":
                 distance = 40
             elif mode == "rotate":
-                # 在港口机位上，红环由 Y、Z 两轴的实测投影张成。沿椭圆左侧正转四分之一周。
-                cx = (left_edge + right_edge) / 2 + 180
-                for step in range(9):
-                    angle = math.radians(65 + 90 * step / 8)
-                    c, s = math.cos(angle), math.sin(angle)
-                    arc.append((round(cx + 5 * c - 10 * s), round(346 - 40 * c - 15 * s)))
+                arc = rotation_arc(shot, (left_edge + right_edge) // 2)
                 x, y = arc.pop(0)
                 distance = 0
             require(sum(shot.getpixel((i, j)) == (245, 89, 90)

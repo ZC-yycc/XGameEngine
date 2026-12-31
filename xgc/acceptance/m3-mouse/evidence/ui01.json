@@ -1,0 +1,103 @@
+{
+  "基点": {
+    "main": "9db7072dab35ea91e88c12c3e7175e8926f7ccc9",
+    "editor": "115db777cfeb5240e2b6196862113be63a1924a2",
+    "ancestor": "f658168e301e30c223618491fbb87869bbaada3f",
+    "old_commits": 82,
+    "candidate": "913ee2e2e89be4f506b0b4c3e3a33c0e927bfc34",
+    "tree": "ac92f203c4b11fa7dbffc11295b93add22a6c673"
+  },
+  "复验环境": "Windows 10 19045, 100%, 1920x1080 60 Hz, i7-10700, RTX 2060 610.88, Vulkan, Rust 1.95.0 MSVC x64",
+  "准备": "本地候选由 main 合并 editor，产品源码与 editor 相同。按 tools/README.md 加锁，临时用户目录，单线程，独立工程与全新输出目录。原件只存本机对照树 outputs/UI01/ref，候选合并未推送。",
+  "命令": [
+    "tools/build-release.ps1 -PrepareProject -Offline",
+    "cargo build --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-editor -p xgc-cli",
+    "cargo build --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-player",
+    "xgc-editor <XGame 副本> --ui-shot <PNG> --ui-size <尺寸>",
+    "python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify.py <新目录> --bin <同批程序目录>",
+    "verify_layout.py / verify_game_view.py 各用 --out <新目录> --bin <同批程序目录>",
+    "临时设置 XGC_SAVE_PROJECT、XGC_WINDOWS_OUTPUT、XGC_PLAYER，再用以下 Release 测试命令",
+    "cargo test --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-editor --lib -- --test-threads=1 --include-ignored workspace_layout_ independent_tabs_ docked_windows_ resident_panels_ hierarchy_tests::projects::feedback:: gizmo_tests:: game_window_ log_search_does hierarchy_scrolls_and_selects long_project_ long_ids_and_names resize_guard_focus_loss",
+    "XGC_S5_PROFILE=smoke, XGC_S5_WINDOW=1, XGC_S5_GPU_TIMESTAMPS=1, XGC_S5_ROOT=<空目录>",
+    "cargo test --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-host --test streaming -- --ignored --exact streaming --nocapture --test-threads=1",
+    "XGC_S6_OUTPUT_ROOT=<空目录>",
+    "cargo test --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-editor --lib -- --ignored --exact app::editor_city_tests::editor_city_50k --nocapture --test-threads=1"
+  ],
+  "锁文件 SHA-256": {
+    "xgc/Cargo.lock": "a146e12eb17d09f6ab3207b427e6fe58ac6b317afdd993e9905ffd9c1cb97a8d",
+    "xgc/examples/behaviors-plugin/Cargo.lock": "659bfa5af05e19a578d8ebfc9ffe03bd28db70303dee884e93938fff945037e8"
+  },
+  "程序 SHA-256": {
+    "streaming.exe": "f43f5a88e9ab73b531ee90241790b4f53979c5c0fc5125ba4bdc2e6520583743",
+    "xgc-editor.exe": "c73b819b445340113aef1e89dca38f5c20000b82d8465b561a2b0869ec31645f",
+    "xgc-player.exe": "7623a0edd55a6541948f6e732f98c7c56e872aa52d2130eaf5d451cca7515806",
+    "xgc.exe": "893612195b89a03aa2aa88968d44a3dd9d7ab1251f4c4787470ceae75731e915",
+    "xgc_editor.exe": "1a2fd874852eed6859a10490502961f688da9fbf9a0b57f2c872110e17709078",
+    "xgc_editor_actions.exe": "da04685d13cd75ce7109478b52112c1dbda74341b3a6cbb32129df5c25cb18d1",
+    "xgc_editor_field.exe": "848f9dcfc16989b2cee85d68bc5b82c6299373fd32df581ffdbfc7bbc3738b72"
+  },
+  "工程摘要算法": "各文件 SHA-256 小写十六进制，以相对路径（/ 分隔）为键，按键排序的紧凑 JSON，UTF-8 原文再算 SHA-256。复验前后另比对清单、字节数与 mtime_ns。",
+  "工程": {
+    "projects/XGame": {
+      "files": 51,
+      "sha256": "1fc5c5125ccc285bd4bb3037bbfbae55a01613fb5a6c45f3fae7f5ff4ed514ab"
+    },
+    "projects/Dawnline": {
+      "files": 26,
+      "sha256": "a82ae2178df8cf50b03d7ecdbdc218ac0b91bf69e9d9dd78e81fb959144cee06"
+    },
+    "xgc/acceptance/real-project/LanternHarbor-xgc": {
+      "files": 40,
+      "sha256": "660a8bbde2320735cc7fcf6f7c0d37523e881f26ca63dffa2ad4eadd8c349fa3"
+    }
+  },
+  "只读首帧 PNG SHA-256": {
+    "1280x720": "fc587dbf28863f2f8c65d869483e54325e30b3a45d012d882953ae973985eb72",
+    "1440x900": "9ccb0bc361f66acf3c37b6cda4a4947c392eff36e0f36bd419b10869d18859da",
+    "1920x1080": "2542274964043a63d58c7136fd10b5253c4c489ad3f8fdf90672df92a9b17210"
+  },
+  "检查结果": {
+    "只读": "三档 XGame 场景、层级及属性可见，720 高时内容浏览器收起。工程和个人配置无写入。路径文字随副本变化，图像摘要只标识本次原件。",
+    "功能": "51 项通过，含层级滚动与选择、长名后缀、焦点丢失、独立页签、双视口与播放器。布局实窗重开与复位 9 组符合预期。损坏文件不覆盖，给临时 layout.json 设置只读后保存提示失败，解除只读再保存成功，场景不变。",
+    "双视口": "原脚本在两列菜单误点 Content Browser。仅本次将 Game 点击从 (913,110) 改为 (1172,86)，暂停后单步两个视口均变化，停止还原，场景和脚本不变。UI16 需在新入口重验。",
+    "依赖": "cargo tree --locked --workspace --all-features --target all --edges normal,build,dev。两树均有 ecolor、eframe、本地 eframe 补丁、egui、egui-wgpu、egui-winit、emath、epaint、epaint_default_fonts。独立行为插件均无命中。两项 editor_framework 测试通过。",
+    "M3 已核对保存、撤销、重做与体检": {
+      "1280-move": [
+        -3.0,
+        0.550000011920929,
+        3.299999952316284
+      ],
+      "1280-scale": [
+        0.27000001072883606,
+        1.100000023841858,
+        0.18000000715255737
+      ],
+      "1440-move": [
+        -3.0,
+        0.550000011920929,
+        3.299999952316284
+      ]
+    },
+    "M3 未过项": "1280、1440 原脚本按固定椭圆拖动得到 105°。改成按实测红环取样后，1280 属性面板显示 90°，保存前鼠标被移动。1440 缩放失焦，余项未完成。离线负例拒绝 105° 和没有旋转环的画面。桌面空闲时按上述 verify.py 命令复验全部 9 项。",
+    "静态检查": "Editor 树 cargo fmt --all --check 及 cargo clippy -p xgc-editor --all-targets -- -D warnings 通过，均指定 xgc/Cargo.toml。 tools/test-cutover.py 10 项通过。"
+  },
+  "诊断": {
+    "范围": "单次功能诊断。2026-12-21 最近一次 Windows 内存诊断失败，未见后续通过。禁止用于性能结论。",
+    "S5": "1280×720 实窗 smoke，48 步，3 区可见，世界 f059edb162a64c55，RGBA8 ad054ac4f7c03f3d。第 0 步至回读 12.5101 ms，进程峰值 340074496 B。回读时长不代表上屏延迟。",
+    "S6 原检查": "50000 实体，49949 条父子关系，2000 个绘制项，初始 ac57d14b6fbfaecc。加载后进程峰值工作集 110641152 B。首次改名仍为 building-000-001，缺少 X，断言失败。",
+    "S6 中间复验": "只将同名文本限定到 value 同行，再断言输入焦点，首次改名及世界变化通过。首次撤销未观测到 Undone。",
+    "S6 修复后构建": "同一对照树只应用本批 editor_city_tests.rs 的改动。测试源码按 LF 取 SHA-256 为 2c075d434e0cccd3ca01ca11cbe4a009433d8c1fc8a6913287e0d97878d509b2。原测试程序 xgc_editor.exe，修改定位后为 xgc_editor_field.exe，重新定位并悬停后为 xgc_editor_actions.exe。",
+    "S6 修复后结果": "夹具与前两次逐字节相同。32 帧静置，10 轮选择、属性改名、撤销及重做，最后撤销后世界哈希 ac57d14b6fbfaecc 与初始相同。800×450 离屏视口 2000 项，视口结束进程峰值工作集 224894976 B。未采集原生上屏或 GPU 合成耗时。"
+  },
+  "未测": "冷启动到实际显示、批量 CPU/GPU 与内存、滚动和双视口延迟、独立浮窗跨屏。按 S5 恢复采集条件在健康环境重建同批对照。",
+  "交接": {
+    "UI02": "基于 main 与 editor 两端，待 Core 确认后仅在 Editor 分支拆除。未接手前不修改共享源码。",
+    "宿主": "xgc/crates/xgc-host/Cargo.toml 的 editor-window、src/window.rs 和 src/window/editor.rs 的 WindowInput::{replay_key,set_display,release,sample}、install_fonts、fit_viewport 及分支的 keyboard_codes。保留手柄、触摸、回放和玩家输入。复验 cargo test -p xgc-host --test input 及字形测试。",
+    "S5": "xgc/crates/xgc-host/tests/support/display.rs 的 Display::{open,acquire,present} 供 static_city_window 与 streaming 使用。Editor 改为直接合成，保留色彩、帧计数和时间戳。按上述 smoke 复验，再按 S5 验收入口核对完整工作量。",
+    "UI24": "S6 原生采集 actions.rs 与 surface_probe.rs 仍依靠图元文字定位，需在新实现按对象 ID 和字段路径验证焦点、撤销、重做与回执，拒绝误点同名标签。"
+  },
+  "S6 夹具 SHA-256": {
+    "project.xgc": "35a77667a2579a5169cea5e57d2512391c657fd21b9de5c2c6f1b727139ad8a7",
+    "scenes/city.json": "5b600dfe81410ef5519e6d86158359b8efc54e7a773b14a64372c0ba66ecbc24"
+  }
+}

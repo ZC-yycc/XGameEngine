@@ -227,6 +227,11 @@ impl UiSample {
     }
 }
 
+enum Target<'a> {
+    Text(&'a str),
+    NameField(&'a str),
+}
+
 struct CityUi {
     app: EditorApp<'static>,
     ctx: egui::Context,
@@ -245,7 +250,7 @@ impl CityUi {
     fn frame(
         &mut self,
         events: Vec<egui::Event>,
-        locate: Option<&str>,
+        locate: Option<Target<'_>>,
         track: bool,
     ) -> (UiSample, Option<egui::Pos2>) {
         let input = egui::RawInput {
@@ -259,7 +264,7 @@ impl CityUi {
                 self.app.workspace(ctx, |_, _| {});
             })
         });
-        let position = locate.map(|text| text_position(&output, text));
+        let position = locate.map(|target| text_position(&output, target));
         let (primitives, tessellation) = measure(track, || {
             self.ctx.tessellate(output.shapes, output.pixels_per_point)
         });
@@ -274,11 +279,14 @@ impl CityUi {
         )
     }
 
-    fn locate(&mut self, text: &str) -> egui::Pos2 {
-        self.frame(Vec::new(), Some(text), false).1.unwrap()
+    fn locate(&mut self, target: Target<'_>) -> egui::Pos2 {
+        self.frame(Vec::new(), Some(target), false).1.unwrap()
     }
 
     fn click(&mut self, pos: egui::Pos2, track: bool) -> UiSample {
+        // 字段写入晚于工具栏绘制，下一帧才能命中新启用的撤销或重做按钮。
+        // 与实窗一致，先悬停再按下，仍只计一次松开所在帧。
+        self.frame(vec![egui::Event::PointerMoved(pos)], None, false);
         self.frame(pointer_button(pos, true), None, false);
         self.frame(pointer_button(pos, false), None, track).0
     }
@@ -287,23 +295,17 @@ impl CityUi {
         self.app.state.world()
     }
 
-    fn round(
-        &mut self,
-        fixture: &Fixture,
-        target: usize,
-        undo: egui::Pos2,
-        redo: egui::Pos2,
-        track: bool,
-    ) -> [UiSample; 4] {
+    fn round(&mut self, fixture: &Fixture, target: usize, track: bool) -> [UiSample; 4] {
         let entity = fixture.targets[target];
         let name = format!("building-000-{:03}", target + 1);
-        let row = self.locate(&format!("#{entity}"));
+        let row = self.locate(Target::Text(&format!("#{entity}")));
         assert_ne!(self.app.state.selected(), Some(entity));
         let select = self.click(row, track);
         assert_eq!(self.app.state.selected(), Some(entity));
 
-        let field = self.locate(&name);
+        let field = self.locate(Target::NameField(&name));
         self.click(field, false);
+        assert!(self.ctx.wants_keyboard_input(), "名称输入框未获得焦点");
         // 先将光标移到末尾，避免连续点击留下的选词改变输入语义。
         let end = |pressed| egui::Event::Key {
             key: egui::Key::End,
@@ -326,10 +328,12 @@ impl CityUi {
         let edited_hash = self.world().state_hash();
         assert_ne!(edited_hash, fixture.initial_hash);
 
+        let undo = self.locate(Target::Text("Undo"));
         let undo_frame = self.click(undo, track);
         assert_eq!(self.app.status.as_deref(), Some("Undone"));
         assert_eq!(self.world().state_hash(), fixture.initial_hash);
         assert!(self.app.state.can_redo());
+        let redo = self.locate(Target::Text("Redo"));
         let redo_frame = self.click(redo, track);
         assert_eq!(self.app.status.as_deref(), Some("Redone"));
         assert_eq!(self.world().state_hash(), edited_hash);
@@ -353,7 +357,12 @@ fn pointer_button(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
     ]
 }
 
-fn text_position(output: &egui::FullOutput, text: &str) -> egui::Pos2 {
+fn text_position(output: &egui::FullOutput, target: Target<'_>) -> egui::Pos2 {
+    // 层级行、检查器标题和名称输入框可以显示同一文本。只在字段标签右侧的同一行输入。
+    let (text, label) = match target {
+        Target::Text(text) => (text, None),
+        Target::NameField(name) => (name, Some(text_position(output, Target::Text("value")))),
+    };
     output
         .shapes
         .iter()
@@ -362,7 +371,9 @@ fn text_position(output: &egui::FullOutput, text: &str) -> egui::Pos2 {
                 return None;
             };
             let center = text_shape.pos + text_shape.galley.size() * 0.5;
-            (text_shape.galley.text() == text && shape.clip_rect.contains(center)).then_some(center)
+            let on_row = label.is_none_or(|pos| center.x > pos.x && (center.y - pos.y).abs() < 5.);
+            (on_row && text_shape.galley.text() == text && shape.clip_rect.contains(center))
+                .then_some(center)
         })
         .unwrap_or_else(|| panic!("找不到可见 egui 文本 {text:?}"))
 }
@@ -380,9 +391,8 @@ fn report_ui(label: &str, samples: &[UiSample]) {
 }
 
 fn benchmark_ui(ui: &mut CityUi, fixture: &Fixture) {
-    let undo = ui.locate("Undo");
-    let redo = ui.locate("Redo");
-    ui.round(fixture, 0, undo, redo, false);
+    ui.frame(Vec::new(), None, false);
+    ui.round(fixture, 0, false);
     let idle: Vec<_> = (0..IDLE_SAMPLES)
         .map(|_| ui.frame(Vec::new(), None, false).0)
         .collect();
@@ -392,9 +402,9 @@ fn benchmark_ui(ui: &mut CityUi, fixture: &Fixture) {
     report_alloc("idle_tessellation", idle_alloc.tessellation);
 
     let rounds: Vec<_> = (0..ACTION_SAMPLES)
-        .map(|i| ui.round(fixture, (i + 1) % 2, undo, redo, false))
+        .map(|i| ui.round(fixture, (i + 1) % 2, false))
         .collect();
-    let tracked = ui.round(fixture, (ACTION_SAMPLES + 1) % 2, undo, redo, true);
+    let tracked = ui.round(fixture, (ACTION_SAMPLES + 1) % 2, true);
     for (i, label) in ["select", "inspector_edit", "undo", "redo"]
         .into_iter()
         .enumerate()
