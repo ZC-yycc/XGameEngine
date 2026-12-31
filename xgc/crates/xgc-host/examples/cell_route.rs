@@ -41,7 +41,7 @@ fn main() {
         return;
     }
     let visual = args[2] == "images";
-    let paced = args[2] == "paced";
+    let paced = matches!(args[2].as_str(), "paced" | "drive");
     assert!(paced || visual || args[2] == "cpu");
     let gpu = visual.then(|| GpuContext::headless().unwrap());
     let target = gpu.as_ref().map(|gpu| {
@@ -63,7 +63,7 @@ fn main() {
         .map(|r| (r.cell, r))
         .collect::<BTreeMap<_, _>>();
     let mut steps = fixture::route();
-    if paced {
+    if args[2] == "paced" {
         steps.truncate(321);
     }
     let mut world = World::new_in_cell(cell(steps[0]));

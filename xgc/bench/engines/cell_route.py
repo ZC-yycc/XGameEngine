@@ -65,7 +65,8 @@ def run(program, root, mode):
                     proc.wait(timeout=0.01)
                     break
                 except subprocess.TimeoutExpired:
-                    if time.monotonic_ns() - before > 120_000_000_000:
+                    timeout = 240 if mode == "drive" else 120
+                    if time.monotonic_ns() - before > timeout * 10**9:
                         proc.kill()
                         raise
             if proc.returncode:
@@ -75,7 +76,7 @@ def run(program, root, mode):
         return dict(wall_ns=wall, peak_sample_bytes=peak, **json.load(raw))
 
 
-def capture(path, binaries, root, paced):
+def capture(path, binaries, root, paced, paired_paced):
     digests = [sha256(p.read_bytes()).hexdigest() for p in binaries]
     if len(set(digests)) != 2:
         raise ValueError("缺少独立对照")
@@ -97,11 +98,12 @@ def capture(path, binaries, root, paced):
             result = run(exe, root, "images")
             write(dict(variant=k, source=result["source"], world=result["world"],
                        images=result["images"], hits=result["hits"]))
-        if paced:
+        if paced or paired_paced:
             for trial in range(5):
-                result = run(binaries[1], root, "paced")
-                write(dict(trial=trial, variant=1, **result))
-                print("paced", trial, result["late"], flush=True)
+                for k in ([trial % 2, 1 - trial % 2] if paired_paced else [1]):
+                    result = run(binaries[k], root, "paced")
+                    write(dict(trial=trial, variant=k, **result))
+                    print("paced", trial, k, result["late"], flush=True)
         assert [sha256(p.read_bytes()).hexdigest() for p in binaries] == digests
         assert (root / "fixture.json").read_bytes() == index
 
@@ -129,25 +131,54 @@ def check_route(r, sizes, length):
         assert 0 <= r["late"] < len(steps)
 
 
-def check_pacing(rows, sizes):
-    for trial, row in enumerate(rows):
-        assert row["trial"] == trial and row["variant"] == 1
+def check_pacing(rows, sizes, count=321):
+    for i, row in enumerate(rows):
+        trial, slot = divmod(i, 2) if len(rows) == 10 else (i, 1)
+        variant = (trial + slot) % 2 if len(rows) == 10 else 1
+        assert row["trial"] == trial and row["variant"] == variant
         assert row["world"] == rows[0]["world"]
-        check_route(row, sizes, 321)
+        check_route(row, sizes, count)
         starts = row["starts"]
-        assert len(starts) == 321
+        assert len(starts) == count
         assert all(b >= a + t for a, b, t in zip(starts, starts[1:], row["frames"]))
         assert all(t * 60 >= i * 10**9 - 6000 for i, t in enumerate(starts))
         ends = [t + d for t, d in zip(starts, row["frames"], strict=True)]
         assert ends[-1] <= row["wall_ns"]
-        yield dict(late=row["late"], last_start_ms=starts[-1] / 1e6,
-                   max_commit_us=max(e[5] for e in row["events"][1:]) / 1000,
+        commits = [e[5] for e in row["events"][1:]]
+        yield dict(variant=variant, late=row["late"], last_start_ms=starts[-1] / 1e6,
+                   max_commit_us=max(commits) / 1000, over_budget=sum(t > 1_000_000 for t in commits),
                    deadline_misses=sum(t * 60 > (i + 1) * 10**9 for i, t in enumerate(ends)))
+
+
+def drive(path, root, program):
+    digest = sha256(program.read_bytes()).hexdigest()
+    index = sha256((root / "fixture.json").read_bytes()).hexdigest()
+    with path.open("x", encoding="utf8") as out:
+        row = run(program, root, "drive")
+        print(json.dumps(dict(variant=1, trial=0, binary=digest, index_sha256=index, **row),
+                         separators=(",", ":")), file=out)
+    assert digest == sha256(program.read_bytes()).hexdigest()
+
+
+def verify_drive(path, baseline):
+    row = json.loads(path.read_text(encoding="utf8"))
+    head, sample, *_ = map(json.loads, baseline.read_text(encoding="utf8").splitlines())
+    assert row["index_sha256"] == head["index_sha256"] and len(row["binary"]) == 64
+    assert row["source"] == sample["source"] and row["world"] == sample["world"]
+    sizes = {(x, z): size for x, z, size in head["cells"]}
+    summary, = check_pacing([row], sizes, 9985)
+    for label, values in [
+        ("step", row["frames"][1:]),
+        ("boundary", [row["frames"][e[0]] for e in row["events"][1:]]),
+        ("commit", [e[5] for e in row["events"][1:]]),
+    ]:
+        summary[label + "_us"] = stats(values)
+    return summary
 
 
 def verify(path):
     head, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
-    assert len(rows) in (12, 17) and len(set(head["binaries"])) == 2
+    assert len(rows) in (12, 17, 22) and len(set(head["binaries"])) == 2
     sizes = {(x, z): size for x, z, size in head["cells"]}
     assert len(sizes) == len(head["cells"]) == 256 and all(v > 0 for v in sizes.values())
     assert len(STEPS) == 79 and all(r["source"] == rows[0]["source"] for r in rows)
@@ -202,15 +233,37 @@ def report(path):
                 print(key, [row["stream"][key] for row in variant])
     for row in paced:
         print(row)
+    if len(paced) == 10:
+        times = [[r["max_commit_us"] for r in paced if r["variant"] == k] for k in (0, 1)]
+        print("paced_max_commit", [median(v) for v in times],
+              compare(list(zip(*times, strict=True))))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
-    parser.add_argument("--binaries", nargs=2, type=Path)
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--binaries", nargs=2, type=Path)
+    sources.add_argument("--drive", type=Path)
+    parser.add_argument("--baseline", type=Path)
     parser.add_argument("--map", type=Path)
-    parser.add_argument("--paced", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--paced", action="store_true")
+    mode.add_argument("--paired-paced", action="store_true")
     args = parser.parse_args()
-    if args.binaries:
-        capture(args.path, args.binaries, args.map, args.paced)
-    report(args.path)
+    if (args.binaries or args.drive) and not args.map:
+        parser.error("采集时需要用 --map 指定原生文件目录")
+    if args.drive and not args.baseline:
+        parser.error("完整节拍采集需要 --baseline 指定同一条路线的对照记录")
+    if args.baseline and args.binaries:
+        parser.error("完整节拍路线和交替对照应分别采集")
+    if (args.paced or args.paired_paced) and not args.binaries:
+        parser.error("短节拍试验需要 --binaries 指定两个程序")
+    if args.baseline:
+        if args.drive:
+            drive(args.path, args.map, args.drive)
+        print(verify_drive(args.path, args.baseline))
+    else:
+        if args.binaries:
+            capture(args.path, args.binaries, args.map, args.paced, args.paired_paced)
+        report(args.path)

@@ -410,7 +410,7 @@ cargo test --locked -p xgc-render --test shadows moving_origin_preserves -- --no
 
 ## 原生分区的装卸与回访
 
-在 Windows 的 `xgc/` 目录运行。按[同机互斥](../../tools/README.md#同机验证互斥)用 Cpu 构建，Measure 独占采样。三个版本分别在独立候选树执行 `cargo build --locked --release -p xgc-host --example cell_route --features window-input,window-audio`。将 `target/release/examples/cell_route.exe` 分别留为 `direct.exe`、`prefetch.exe`、`reuse.exe`。版本和实测见[决策记录](../../Docs/决策记录.md#原生分区的装卸与回访)。
+在 Windows 的 `xgc/` 目录运行。按[同机互斥](../../tools/README.md#同机验证互斥)用 Cpu 构建，Measure 独占采样。四个版本分别在独立候选树执行 `cargo build --locked --release -p xgc-host --example cell_route --features window-input,window-audio`。将 `target/release/examples/cell_route.exe` 分别留为 `direct.exe`、`prefetch.exe`、`reuse.exe`、`packed.exe`。版本和实测见[决策记录](../../Docs/决策记录.md#原生分区的装卸与回访)。
 
 在同一工作目录使用新路径。先用 `reuse.exe <目录> make` 一次性生成[原生分区](../crates/xgc-host/examples/cell_route/fixture.rs)。数据目录必须尚不存在。采集命令为 `python -B -X utf8 bench/engines/cell_route.py <新文件> --binaries <旧程序> <新程序> --map <目录>`。按下表顺序配对，第二组追加 `--paced`。已有证据可直接从 `xgc/` 复核。
 
@@ -418,9 +418,13 @@ cargo test --locked -p xgc-render --test shadows moving_origin_preserves -- --no
 |---|---|
 | 同步读盘和首版预取 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-first.jsonl` |
 | 首版预取和减少扫描、复用临时数组的版本，含节拍试验 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-reuse.jsonl` |
-| 同步读盘和最终方案 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-direct.jsonl` |
+| 同步读盘和复用临时数组 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-direct.jsonl` |
+| 复用临时数组和整列装配，采集时追加 `--paired-paced` | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-packed.jsonl` |
+| 同步读盘和整列装配 | `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-columns.jsonl` |
 
-[采集器](engines/cell_route.py)记录两个程序和索引的 SHA-256、各区文件长度。每组五对交替，按单调时钟保留纳秒。另起两进程各做八张 320 × 180 的四级方向光阴影读回。最后一项节拍试验仅在第二组运行五次，保留前 321 步实际起步时刻，不删超时步。[交叉检查](engines/test_grid.py)核对三组程序、数据、图像和世界状态。
+完整节拍路线沿用整列装配的实现，在同一个样例增加 `drive` 模式。用当前树重新构建样例，保留为 `drive.exe`。复核用 `python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-drive.json --baseline bench/evidence/cells-columns.jsonl`。新采集时把第一个路径换成不存在的文件，追加 `--drive <程序> --map <目录>`。一次行进 166.4 秒，按相同索引、逐步命中和最终状态校验。单次长路线只用于检查时序和尖峰，性能变化仍以五对试验判定。
+
+[采集器](engines/cell_route.py)记录两个程序和索引的 SHA-256、各区文件长度。每组五对交替，按单调时钟保留纳秒。另起两进程各做八张 320 × 180 的四级方向光阴影读回。第二组仅候选做五轮节拍试验，第四组两端做五对交替，保留前 321 步实际起步时刻，不删超时步。[交叉检查](engines/test_grid.py)核对五组程序、数据、图像和世界状态。
 
 - `frames` 包含边界准备、提交、下一次预取请求或平时轮询、写相机、固定步和射线。身份断言与画面读回在计时外。第零步单报，P50、P95、P99 取最近秩。边界 78 步的 P99 等于最大值。`events` 依次是步号、单元 X、Z、新读文件总字节、准备和提交纳秒。准备包含轮询和可能的等待。预取方案在提交中完成碰撞查询同步，对照则在当次固定步中完成。
 - `stream` 记录整个进程的分区计数，包含第零步。队列、读取和解码是各任务时间之和，解码含摘要、反序列化和行装配。`max_ready_ns` 是单任务从派发到装配完毕的最长时间。`late` 为进入边界时尚未就绪的次数，不含第零步。CPU 压力路线不休眠，节拍路线每米按 1/60 秒排期，两者都按已知路线提前请求下一组。

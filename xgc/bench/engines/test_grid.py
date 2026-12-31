@@ -23,15 +23,32 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
 
 class GridTests(unittest.TestCase):
+    def test_paced_full_cell_route(self):
+        path = EVIDENCE / "cells-drive.json"
+        summary = cell_route.verify_drive(path, EVIDENCE / "cells-columns.jsonl")
+        self.assertGreaterEqual(summary["last_start_ms"], 166399.999)
+        self.assertGreater(summary["commit_us"][0], 0)
+
+    def test_existing_game_after_cell_exchange(self):
+        before, after = [json.loads((EVIDENCE / f"{name}-dawnline.json").read_text(encoding="utf8"))
+                         for name in ("origin", "cells")]
+        self.assertTrue(after["gpu"])
+        self.assertEqual(len(after["runs"]), 12)
+        self.assertEqual(sum(v["steps"] for v in after["runs"].values()), 2392)
+        self.assertEqual(len(after["artifacts_sha256"]), 20)
+        for key in ("package", "runs", "artifacts_sha256"):
+            self.assertEqual(after[key], before[key])
+
     def test_cell_route_across_builds(self):
         hashes = {}
         reference = None
         for case, names in [("first", ("direct", "prefetch")), ("reuse", ("prefetch", "reuse")),
-                            ("direct", ("direct", "reuse"))]:
+                            ("direct", ("direct", "reuse")), ("packed", ("reuse", "packed")),
+                            ("columns", ("direct", "packed"))]:
             path = EVIDENCE / f"cells-{case}.jsonl"
             groups, paced = cell_route.verify(path)
             self.assertEqual([len(g) for g in groups], [5, 5])
-            self.assertEqual(len(paced), 5 if case == "reuse" else 0)
+            self.assertEqual(len(paced), {"reuse": 5, "packed": 10}.get(case, 0))
             header, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
             for name, digest in zip(names, header["binaries"], strict=True):
                 self.assertEqual(hashes.setdefault(name, digest), digest)
@@ -41,7 +58,7 @@ class GridTests(unittest.TestCase):
             self.assertEqual(reference, result)
             for row in rows[:10]:
                 self.assertEqual("stream" in row, names[row["variant"]] != "direct")
-        self.assertEqual(len(set(hashes.values())), 3)
+        self.assertEqual(len(set(hashes.values())), 4)
 
     def test_cell_route_rejects_stale_or_over_budget_results(self):
         path = EVIDENCE / "cells-first.jsonl"
