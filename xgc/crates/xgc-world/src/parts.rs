@@ -84,6 +84,9 @@ impl World {
     /// 只允许给执行计划里「写集合互不相交」的系统用；同一实体上的两个组件分属
     /// 两份视图时才能并行写（这正是跨系统并行的前提）。组件 ID 重复会被忽略。
     pub fn extract_writes(&mut self, components: &[ComponentId]) -> WriteSet {
+        if components.contains(&crate::GlobalTransform::ID) {
+            self.bump_hierarchy_epoch();
+        }
         let entities: Vec<Vec<EntityKey>> = self
             .archetypes
             .iter()
@@ -140,7 +143,7 @@ impl World {
         if set.contains(crate::Script::ID) {
             self.script_epoch = self.script_epoch.wrapping_add(1);
         }
-        if set.contains(crate::Parent::ID) {
+        if set.contains(crate::Parent::ID) || set.contains(crate::GlobalTransform::ID) {
             self.bump_hierarchy_epoch();
         }
         if set.contains(crate::PhysicsBody::ID) || set.contains(crate::Transform::ID) {

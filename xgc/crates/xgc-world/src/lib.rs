@@ -389,6 +389,8 @@ pub struct World {
     /// 层级输入（实体行集合、key、Parent）变更计数。类型化可变访问不推进 revision，
     /// 但会改写 Parent；层级系统据此在稳态跳过整表拓扑读取。
     hierarchy_epoch: u64,
+    /// 无父链时的修订号写入顺序与列版本。随世界持有，切换世界不能复用另一组句柄。
+    roots: query::RootTransforms,
     /// Script 组件集合或挂载路径的变更计数。批脚本稳态用它跳过每帧的挂载扫描。
     script_epoch: u64,
     /// 局部 Transform 可能被改写的实体 key（`get_mut` / 反射写入逐个登记）。
@@ -449,6 +451,7 @@ impl World {
             next_id: 0,
             revision: 0,
             hierarchy_epoch: 0,
+            roots: query::RootTransforms::default(),
             script_epoch: 0,
             transform_dirty_keys: Vec::new(),
             transform_dirty_all: false,

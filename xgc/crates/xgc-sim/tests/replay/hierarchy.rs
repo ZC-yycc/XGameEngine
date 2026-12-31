@@ -1,6 +1,165 @@
 use xgc_base::EntityId;
 use xgc_sim::{HierarchySystem, System};
-use xgc_world::{Component, GlobalTransform, Parent, Transform, Value, World};
+use xgc_world::{
+    Camera, Component, GlobalTransform, MeshRenderer, Parent, Transform, Value, World,
+};
+
+fn mesh_version(world: &World) -> u64 {
+    let mut versions = world.archetype_versions::<MeshRenderer>();
+    let version = versions.next().unwrap();
+    assert!(versions.next().is_none());
+    version
+}
+
+#[test]
+fn hierarchy_camera_motion_keeps_mesh_version_and_advances_revisions() {
+    let mut world = World::new();
+    let mesh = || {
+        (
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshRenderer::default(),
+        )
+    };
+    let a = world.spawn(mesh());
+    let eye = world.spawn((
+        Transform::default(),
+        GlobalTransform::default(),
+        Camera::default(),
+    ));
+    let b = world.spawn(mesh());
+    let mut hierarchy = HierarchySystem::default();
+    hierarchy.run(&mut world, 0.0);
+    let before = world.revision();
+    let version = mesh_version(&world);
+    world.get_mut::<Transform>(eye).unwrap().position[0] = 5.0;
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(world.get::<GlobalTransform>(eye).unwrap().position[0], 5.0);
+    assert_eq!(mesh_version(&world), version);
+    assert_eq!(world.revision(), before + 9);
+    for (key, delta) in [(a, 3), (eye, 6), (b, 9)] {
+        assert_eq!(
+            world.entity_revision(world.entity(key).unwrap()),
+            Some(before + delta)
+        );
+    }
+
+    // 外部直接改派生值后即使没有局部脏键，也必须纠正它并使观察过该值的缓存失效。
+    world.get_mut::<GlobalTransform>(b).unwrap().position[0] = -0.0;
+    let edited = mesh_version(&world);
+    let edited_hash = world.state_hash();
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(b).unwrap().position[0].to_bits(),
+        0
+    );
+    assert_ne!(mesh_version(&world), edited);
+    assert_ne!(world.state_hash(), edited_hash);
+}
+
+#[test]
+fn hierarchy_roots_follow_world_columns_and_durable_order() {
+    let mut hierarchy = HierarchySystem::default();
+    let mut first = World::new();
+    let local = Transform {
+        position: [8.0, 2.0, -1.0],
+        ..Default::default()
+    };
+    first.spawn((local, GlobalTransform::default()));
+    first.spawn((local,));
+    hierarchy.run(&mut first, 0.0);
+
+    // 两个世界的层级代际相同，参与传播的却是不同槽位。
+    let mut world = World::new();
+    let other = world.spawn((local,));
+    let key = world.spawn((local, GlobalTransform::default()));
+    assert_eq!(first.hierarchy_epoch(), world.hierarchy_epoch());
+    let before = world.revision();
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(world.revision(), before + 3);
+    let revision = |w: &World, key| w.entity_revision(w.entity(key).unwrap()).unwrap();
+    assert_eq!(revision(&world, key), before + 3);
+    assert_eq!(revision(&world, other), before - 1);
+
+    let mut writes = world.extract_writes(&[GlobalTransform::ID]);
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(world.revision(), before + 3);
+    *writes.get_mut::<GlobalTransform>(key).unwrap() = GlobalTransform::default();
+    world.restore_writes(writes);
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(key),
+        Some(&GlobalTransform::from_local(&local))
+    );
+
+    // 复用较小槽位的新实体按持久 ID 最后写入。缺局部值按模拟语义写缺省值。
+    assert!(world.despawn(other));
+    let new = world.spawn((GlobalTransform::from_local(&local),));
+    assert_eq!(new.index(), other.index());
+    let before = world.revision();
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(revision(&world, key), before + 3);
+    assert_eq!(revision(&world, new), before + 6);
+    assert_eq!(
+        world.get::<GlobalTransform>(new),
+        Some(&GlobalTransform::default())
+    );
+}
+
+#[test]
+fn hierarchy_rechecks_locals_when_returning_to_parent_chains() {
+    let mut world = World::new();
+    let root = world.spawn((Transform::default(), GlobalTransform::default()));
+    let mut hierarchy = HierarchySystem::default();
+    for x in [2.0, 7.0] {
+        let mut writes = world.extract_writes(&[Transform::ID]);
+        writes.get_mut::<Transform>(root).unwrap().position[0] = x;
+        world.restore_writes(writes);
+        hierarchy.run(&mut world, 0.0);
+        assert_eq!(world.get::<GlobalTransform>(root).unwrap().position[0], x);
+        let parent = Parent {
+            entity: world.entity(root).unwrap(),
+        };
+        let child = world.spawn((
+            Transform {
+                position: [3.0, 0.0, 0.0],
+                ..Default::default()
+            },
+            GlobalTransform::default(),
+            parent,
+        ));
+        hierarchy.run(&mut world, 0.0);
+        assert_eq!(
+            world.get::<GlobalTransform>(child).unwrap().position[0],
+            x + 3.0
+        );
+        assert!(world.despawn(child));
+    }
+}
+
+#[test]
+fn hierarchy_parent_motion_invalidates_observed_child_without_local_edits() {
+    let mut world = World::new();
+    let root = world.spawn((Transform::default(), GlobalTransform::default()));
+    let parent = Parent {
+        entity: world.entity(root).unwrap(),
+    };
+    for _ in 0..2 {
+        world.spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshRenderer::default(),
+            parent,
+        ));
+    }
+    let mut hierarchy = HierarchySystem::default();
+    hierarchy.run(&mut world, 0.0);
+    let version = mesh_version(&world);
+    world.get_mut::<Transform>(root).unwrap().scale[2] = 3.0;
+    hierarchy.run(&mut world, 0.0);
+    assert_ne!(mesh_version(&world), version);
+    world.for_each2::<MeshRenderer, GlobalTransform>(|_, _, pose| assert_eq!(pose.scale[2], 3.0));
+}
 
 #[test]
 fn hierarchy_system_leaves_cycles_alone() {

@@ -339,13 +339,19 @@ impl System for HierarchySystem {
     }
 
     fn run(&mut self, world: &mut World, _dt: f32) {
-        let mut dirty_keys = std::mem::take(&mut self.transform_dirty_keys);
-        let all_dirty = world.take_hierarchy_transform_dirty(&mut dirty_keys);
+        let all_dirty = world.take_hierarchy_transform_dirty(&mut self.transform_dirty_keys);
+        if world.try_write_root_globals() {
+            // 再进入父链传播时须重读所有局部值，即使两次拓扑恰好相同。
+            self.hierarchy_epoch = None;
+            return;
+        }
+        let dirty_keys = std::mem::take(&mut self.transform_dirty_keys);
         let epoch = world.hierarchy_epoch();
         let topology_changed = if self.hierarchy_epoch != Some(epoch) {
             let changed = self.gather(world);
+            let rebuild = changed || self.hierarchy_epoch.is_none();
             self.hierarchy_epoch = Some(epoch);
-            changed
+            rebuild
         } else if all_dirty {
             self.gather_fast(world) || self.gather(world)
         } else {

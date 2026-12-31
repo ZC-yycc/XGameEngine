@@ -22,7 +22,7 @@ impl Columns {
         }
     }
 
-    fn stamp(&self) -> u64 {
+    pub(super) fn stamp(&self) -> u64 {
         // 只在写后第一次观察时取号。不同世界和还原出的原型不能碰巧同号。
         static NEXT: AtomicU64 = AtomicU64::new(1);
         *self

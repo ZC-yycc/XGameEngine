@@ -42,7 +42,9 @@ def plan(counts, warm, frames):
         if not re.fullmatch(r"[0-9]+[sdb]?", arg):
             raise ValueError(arg)
         n = int(arg.rstrip("sdb"))
-        if not 100 <= n <= (3000000 if arg.endswith("b") else 800000):
+        # 显式独立静态档可测到 XGC 当前 128 MiB 单批边界，每条实例记录 96 B。
+        limit = {"s": (128 << 20) // 96, "b": 3_000_000}.get(arg[-1], 800_000)
+        if not 100 <= n <= limit:
             raise ValueError(arg)
         cols = math.ceil(math.sqrt(n * 16 / 9))
         rows = math.ceil(n / cols)

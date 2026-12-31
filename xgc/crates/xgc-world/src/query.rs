@@ -6,6 +6,7 @@ use super::{
 };
 
 mod hierarchy;
+pub(super) use hierarchy::RootTransforms;
 
 pub(crate) fn apply2_mut_arch<A: Component, B: Component>(
     arch: &mut Archetype,

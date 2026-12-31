@@ -17,7 +17,8 @@ def check_workers(key, counts, threads, frames):
     n, mode = map(int, key.split("-"))
     if len(counts) != frames or not all(0 <= c <= threads for c in counts):
         raise ValueError((key, counts))
-    if threads == 1 or n < 8192 or mode == 2:
+    # 两档静态场景预热后都应复用绘制表，相机移动不需要重新打包网格。
+    if threads == 1 or n < 8192 or mode in (0, 2):
         if any(counts):
             raise ValueError(f"{key} 串行或缓存命中时意外使用了线程池")
     elif max(counts) < 2:

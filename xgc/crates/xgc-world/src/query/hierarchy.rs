@@ -2,6 +2,13 @@ use xgc_base::EntityKey;
 
 use crate::{Component, GlobalTransform, Parent, Transform, World};
 
+#[derive(Default)]
+pub(crate) struct RootTransforms {
+    epoch: Option<u64>,
+    order: Vec<EntityKey>,
+    versions: Vec<u64>,
+}
+
 impl World {
     /// 只访问带全局变换的 archetype，局部变换和父节点可以缺省。
     ///
@@ -94,6 +101,67 @@ impl World {
         }
     }
 
+    /// 没有父链时，局部值和派生值都在同一原型。版本没变就不碰这两列。
+    /// 借列、外部改写全局值、换世界都会使版本失配。修订号仍按持久 ID 顺序推进。
+    #[doc(hidden)]
+    pub fn try_write_root_globals(&mut self) -> bool {
+        if self.count::<Parent>() != 0 {
+            return false;
+        }
+        if self.roots.epoch != Some(self.hierarchy_epoch) {
+            let order = &mut self.roots.order;
+            order.clear();
+            for arch in self.archetypes.iter() {
+                if arch
+                    .columns
+                    .get(&GlobalTransform::ID)
+                    .is_some_and(|column| column.as_any().is::<Vec<GlobalTransform>>())
+                {
+                    order.extend_from_slice(&arch.entities);
+                }
+            }
+            order.sort_unstable_by_key(|key| self.metas[key.index() as usize].id);
+            self.roots.epoch = Some(self.hierarchy_epoch);
+            self.roots.versions.resize(self.archetypes.len(), 0);
+        }
+        for (index, last) in self.roots.versions.iter_mut().enumerate() {
+            let arch = &self.archetypes[index];
+            if arch.entities.is_empty()
+                || !arch.columns.contains_key(&GlobalTransform::ID)
+                || arch.columns.stamp() == *last
+            {
+                continue;
+            }
+            let columns = &mut self.archetypes[index].columns;
+            let mut locals = None;
+            let mut globals = None;
+            // 一次遍历取得互不重叠的列，无需逐行查表或临时移出组件。
+            for (&id, column) in columns.iter_mut() {
+                if id == Transform::ID {
+                    locals = column.as_any().downcast_ref::<Vec<Transform>>();
+                } else if id == GlobalTransform::ID {
+                    globals = column.as_any_mut().downcast_mut::<Vec<GlobalTransform>>();
+                }
+            }
+            let Some(globals) = globals else { continue };
+            if let Some(locals) = locals {
+                for (global, local) in globals.iter_mut().zip(locals) {
+                    *global = reflected_global(&GlobalTransform::from_local(local));
+                }
+            } else {
+                globals.fill(GlobalTransform::default());
+            }
+            *last = columns.stamp();
+        }
+        for key in &self.roots.order {
+            let meta = &mut self.metas[key.index() as usize];
+            debug_assert!(meta.alive && meta.generation == key.generation());
+            self.revision += 3;
+            meta.revision = self.revision;
+        }
+        true
+    }
+
     /// 按调用方提供的持久 ID 顺序写回全局变换。每份变换仍等价于三次字段写入的修订号推进。
     #[doc(hidden)]
     pub fn write_hierarchy_globals<'a>(
@@ -132,7 +200,7 @@ impl World {
 }
 
 /// 无 NaN 时逐字段 `reflected_float` 与整体保留位模式等价，批量判断避免每份变换做十次分支。
-#[inline]
+#[inline(always)]
 fn reflected_global(value: &GlobalTransform) -> GlobalTransform {
     let values = [
         value.position[0],

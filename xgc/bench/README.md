@@ -174,7 +174,22 @@ python -B -X utf8 bench/engines/parallel.py xgc-parallel 1000 10000 20000 30000 
 python -B -X utf8 bench/engines/parallel.py xgc-limit 75000d --threads 1 8 16 --rounds 5 --warm 24 --frames 100
 ```
 
-[脚本](engines/parallel.py)逐进程设置 `XGC_THREADS` 并校验程序哈希、设备、定相位 PNG、绘制次数和每帧实际工作的绘制线程数。计数为零表示没有向池派发工作，含单线程、小场景和批量档预热后的缓存命中。输出在 `bench/engines/results/<批名>/`。`samples.jsonl` 保留原始微秒数与参与线程数，`summary.csv` 的 `paired_fps_pct` 先对同一轮的 FPS 求相对单线程的百分比，再跨轮取中位数。使用独立播放器时见[启动方式](../docs/user-guide.md#6-独立游戏与播放器xgc-player)。
+[脚本](engines/parallel.py)逐进程设置 `XGC_THREADS` 并校验程序哈希、设备、定相位 PNG、绘制次数和每帧实际工作的绘制线程数。计数为零表示没有向池派发工作，含单线程、小场景和两档静态场景预热后的缓存命中。输出在 `bench/engines/results/<批名>/`。`samples.jsonl` 保留原始微秒数与参与线程数，`summary.csv` 的 `paired_fps_pct` 先对同一轮的 FPS 求相对单线程的百分比，再跨轮取中位数。使用独立播放器时见[启动方式](../docs/user-guide.md#6-独立游戏与播放器xgc-player)。
+
+### 独立物体的层级与实窗
+
+在 `xgc/` 按[同机互斥](../../tools/README.md#同机验证互斥)先构建，再独占采集。以下是单版本复跑入口。两版比较时从各自的 Release 构建保留独立程序，使用相同探针与输入，按[测量与判定](../acceptance/README.md#测量与判定)交替五对。每轮另启进程，偶数轮先跑候选。不要用测试过程中重新编译的程序替换原件。
+
+```powershell
+cargo +1.95.0 test --locked --release -p xgc-sim --test hierarchy_grid --test m0_bench --no-run
+cargo +1.95.0 build --locked --release -p xgc-player --example grid_bench
+cargo +1.95.0 test --locked --release -p xgc-sim --test hierarchy_grid --test m0_bench -- --ignored --nocapture --test-threads=1
+python -B -X utf8 bench/engines/parallel.py roots 100000s 50000d 100000b --threads 1 8 --rounds 5 --warm 24 --frames 100
+python -B -X utf8 bench/engines/parallel.py roots-limit 1000000s 1200000s 1398101s --threads 1 8 --rounds 5 --warm 24 --frames 100
+```
+
+- [层级探针](../crates/xgc-sim/tests/hierarchy_grid.rs)每档预热 24 步、采 100 步。十万独立网格仅动相机，五万动态网格每步改所有物体及相机的位置。只计 `HierarchySystem::run`，计时外逐行核对位置、修订号增量与末态哈希。稳态要求零分配，网格原型版本变化次数应分别为 0 和 100。保留[十万节点深树](../crates/xgc-sim/tests/m0_bench.rs)作配对回归。
+- [实窗网格](../crates/xgc-player/examples/grid_bench.rs)沿用上面的三种运动规则。独立静态每帧执行层级系统，批量静态预热后只改相机全局值。单线程十万独立静态的本机目标为五轮 P95 中位数不超过 1000/60 ms。加档单列每轮达标数，保持画面、绘制与可见实例校验。显式 `s` 档可测至 1,398,101 个物体，`d` 和无后缀的混合档仍限 80 万。独显型号、驱动和负载见[独立物体实测](../../Docs/决策记录.md#独立物体的变换传播)。此目标独立于 S1 静态城的光照和阴影预算。
 
 ## 本机复跑
 
