@@ -114,7 +114,7 @@ impl PlayerApp {
             replay.state.feed(self.frames + 1, &mut self.input);
         }
         let generation = runner.scene_generation();
-        runner.step_window(self.input_map.as_ref(), &mut self.input)?;
+        runner.submit_window_step(self.input_map.as_ref(), &mut self.input)?;
         self.frames += 1;
         if runner.scene_generation() != generation {
             self.audio.clear();
@@ -124,11 +124,38 @@ impl PlayerApp {
         }
         self.audio.submit(runner.audio_samples());
         if let Some(replay) = &mut self.replay {
+            runner.wait_for_save();
             replay.state.record(self.frames, runner)?;
-        } else if let Some(saved) = runner.last_save_succeeded() {
+        } else if runner.save_pending() {
+            // 不能用上一次成功提示代替正在进行的保存。
+            self.saved_at = None;
+        } else {
+            self.apply_save_result();
+        }
+        Ok(())
+    }
+
+    fn settle_save(&mut self, wait: bool) {
+        let Some(runner) = self.runner.as_mut().filter(|r| r.save_pending()) else {
+            return;
+        };
+        if wait {
+            runner.wait_for_save();
+        } else if !runner.poll_save() {
+            return;
+        }
+        self.apply_save_result();
+    }
+
+    fn apply_save_result(&mut self) {
+        let Some(runner) = &mut self.runner else {
+            return;
+        };
+        if let Some(saved) = runner.last_save_succeeded() {
             self.saved_at = saved.then(Instant::now);
             if !saved {
                 self.retry_failed = false;
+                self.pending_steps = 0;
                 self.last_update = None;
                 self.audio.clear();
                 runner.clear_input();
@@ -136,7 +163,6 @@ impl PlayerApp {
                 self.menu.reset();
             }
         }
-        Ok(())
     }
 
     fn awaiting_save_choice(&self) -> bool {
@@ -163,6 +189,7 @@ impl PlayerApp {
     }
 
     fn can_close(&mut self) -> bool {
+        self.settle_save(true);
         if !self.awaiting_save_choice() {
             return true;
         }
@@ -176,6 +203,7 @@ impl PlayerApp {
     }
 
     fn tick(&mut self, elapsed: Duration) -> Option<Duration> {
+        self.settle_save(false);
         if self.awaiting_save_choice() || self.settings.is_open() || self.should_exit() {
             self.last_update = None;
             return None;
@@ -184,6 +212,14 @@ impl PlayerApp {
         let (steps, wait) = clock.advance(elapsed);
         self.pending_steps = (self.pending_steps + steps).min(4);
         while self.pending_steps > 0 {
+            // 上一步可立即绘制。保留追帧额度与输入，写失败时仍停在请求保存的那一步。
+            if self
+                .runner
+                .as_ref()
+                .is_some_and(ScriptedRunner::save_pending)
+            {
+                return Some(Duration::from_millis(1));
+            }
             self.pending_steps -= 1;
             if let Err(err) = self.step() {
                 self.fail(err);

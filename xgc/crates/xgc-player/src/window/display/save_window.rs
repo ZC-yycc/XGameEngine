@@ -1,0 +1,187 @@
+//! 实窗记录真实玩家循环的重绘结束时刻。每个进程建一个原生工程，窗口、交换链和调度与正式程序相同。
+use super::*;
+use std::path::Path;
+use winit::platform::windows::EventLoopBuilderExtWindows;
+use xgc_store::{DataScope, ProjectSession, UserData};
+use xgc_world::{
+    Camera, GlobalTransform, Material, MeshRenderer, SaveValue, Script, Transform, World,
+};
+
+fn scene(root: &Path, interval: u64) -> UserData {
+    let mut world = World::new();
+    let eye = Transform {
+        position: [0., 0., 20.],
+        ..Default::default()
+    };
+    world.spawn((eye, GlobalTransform::from_local(&eye), Camera::default()));
+    for i in 0..256 {
+        let pose = Transform {
+            position: [(i % 16) as f32 - 7.5, (i / 16) as f32 - 7.5, 0.],
+            scale: [0.7; 3],
+            ..Default::default()
+        };
+        world.spawn((
+            pose,
+            GlobalTransform::from_local(&pose),
+            MeshRenderer {
+                model: ["builtin://cube", "builtin://sphere", "builtin://cylinder"][i % 3].into(),
+            },
+            Material {
+                base_color: [0.2 + (i % 8) as f32 * 0.09, 0.65, 0.4, 1.],
+                ..Default::default()
+            },
+        ));
+    }
+    let pose = Transform {
+        position: [0., 0., 2.],
+        ..Default::default()
+    };
+    world.spawn((
+        pose,
+        GlobalTransform::from_local(&pose),
+        MeshRenderer {
+            model: "builtin://sphere".into(),
+        },
+        Script {
+            paths: vec!["Scripts/drive.lua".into()],
+        },
+    ));
+    ProjectSession::create(root, "main", &world, &[]).unwrap();
+    std::fs::write(
+        root.join("Scripts/drive.lua"),
+        format!(
+            r#"
+        local n = 0
+        function update(ctx)
+            n = n + 1
+            set_pos(ctx,5*math.sin(n*0.05),3*math.cos(n*0.05),2)
+            if n>=60 and n<360 and (n-60)%{interval}==0 then
+                assert(save_set(ctx, "step", n))
+                save_game(ctx, "drive")
+            end
+        end
+    "#
+        ),
+    )
+    .unwrap();
+    let project = xgc_store::load_project(&root.join("project.xgc")).unwrap();
+    UserData::local(DataScope::Player, Some(&project.game_id), root)
+}
+
+struct Trace<'a> {
+    app: Application<'a>,
+    start: Instant,
+    // 开始、结束、前后固定步、进入和离开时的在途状态、已确认提示。
+    frames: Vec<(u64, u64, u64, u64, bool, bool, bool)>,
+    gpu: Option<(String, String, u32, u32)>,
+    interrupted: bool,
+}
+
+impl ApplicationHandler for Trace<'_> {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        self.app.resumed(events);
+        if let Some(screen) = &self.app.screen {
+            let adapter = screen.gpu.adapter_info();
+            self.gpu = Some((
+                adapter.name.clone(),
+                format!("{:?}", adapter.backend),
+                screen.config.width,
+                screen.config.height,
+            ));
+        }
+    }
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if self.app.player.modal()
+            || self.app.occluded
+            || self.start.elapsed() > Duration::from_secs(40)
+        {
+            self.interrupted = true;
+            events.exit();
+        } else {
+            self.app.about_to_wait(events);
+        }
+    }
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let draw = matches!(event, WindowEvent::RedrawRequested);
+        let pending = |p: &PlayerApp| p.runner.as_ref().is_some_and(ScriptedRunner::save_pending);
+        let before = self.app.player.frames;
+        let from = pending(self.app.player);
+        let start = self.start.elapsed().as_nanos() as u64;
+        self.app.window_event(events, id, event);
+        if draw {
+            let end = self.start.elapsed().as_nanos() as u64;
+            let p = &self.app.player;
+            self.frames.push((
+                start,
+                end,
+                before,
+                p.frames,
+                from,
+                pending(p),
+                p.saved_at.is_some(),
+            ));
+            if p.frames >= 360 {
+                events.exit();
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "独占实窗测量，仅由 save_window.py 设置隔离数据目录和保存间隔"]
+fn presented_checkpoints() {
+    let home =
+        std::path::PathBuf::from(std::env::var_os("XGC_SAVE_TRIAL").expect("缺少独立测量目录"));
+    assert_eq!(
+        std::env::var_os("LOCALAPPDATA").as_deref(),
+        Some(home.as_os_str())
+    );
+    let interval = std::env::var("XGC_SAVE_INTERVAL")
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!(matches!(interval, 3 | 30));
+    let root = home.join("Project");
+    std::fs::create_dir(&root).unwrap();
+    let profile = scene(&root, interval);
+    let mut player = PlayerApp::new(
+        Launch::new(&root, None, None).unwrap(),
+        Default::default(),
+        None,
+    );
+    assert!(player.error.is_none(), "{:?}", player.error);
+    let events = EventLoop::builder().with_any_thread(true).build().unwrap();
+    let mut trace = Trace {
+        app: Application {
+            player: &mut player,
+            title: "XGC Checkpoint Test",
+            icon: None,
+            screen: None,
+            cursor: None,
+            occluded: false,
+            next_frame: Instant::now(),
+        },
+        start: Instant::now(),
+        frames: Vec::with_capacity(600),
+        gpu: None,
+        interrupted: false,
+    };
+    events.run_app(&mut trace).unwrap();
+    assert!(!trace.interrupted && trace.app.player.frames >= 360);
+    assert!(trace.app.player.can_close());
+    let dir = profile.root().unwrap();
+    let save = xgc_store::read_save(&dir, "drive").unwrap();
+    assert_eq!(save.entities.len(), 258);
+    assert_eq!(
+        save.vars["step"],
+        SaveValue::Number((360 - interval) as f64)
+    );
+    let data = std::fs::read(xgc_store::save_slot_path(&dir, "drive").unwrap()).unwrap();
+    println!(
+        "presented={}",
+        serde_json::json!({
+            "gpu":trace.gpu.unwrap(), "interval":interval,"frames":trace.frames,
+            "bytes":data.len(),"digest":xgc_asset::content_digest(&data),"entities":save.entities.len()
+        })
+    );
+}

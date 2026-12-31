@@ -99,7 +99,8 @@ pub struct ScriptedRunner {
     game_text: xgc_asset::localization::GameText,
     preferences_error: Option<String>,
     save_errors: Vec<String>,
-    last_save: Option<Result<SaveTimes, Box<save::FailedWrite>>>,
+    writer: save::Writer,
+    last_save: Option<Result<SaveTimes, std::sync::Arc<save::Checkpoint>>>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
     cells: Option<cells::CellStream>,
@@ -146,6 +147,7 @@ impl ScriptedRunner {
                 game_text: Default::default(),
                 preferences_error: None,
                 save_errors: Vec::new(),
+                writer: Default::default(),
                 last_save: None,
                 scenes: None,
                 scene_generation: 0,
@@ -158,9 +160,16 @@ impl ScriptedRunner {
 
     /// 世界与脚本在调度计划的各自阶段执行，根运动和粒子在步末结算。返回零基帧号。
     pub fn step(&mut self) -> Result<u64, String> {
+        let frame = self.submit_step()?;
+        self.wait_for_save();
+        Ok(frame)
+    }
+
+    /// 固定步结算后可先渲染本步。若有存档，在推进下一步前调用 poll_save 确认结果。
+    pub fn submit_step(&mut self) -> Result<u64, String> {
         // 手动单步没有新的设备采样，不能沿用上个窗口步的按住状态。
         if self.world().host_ui_input().is_some() {
-            return self.step_with_ui_input(HostUiInput::default());
+            self.simulation.set_ui_input(HostUiInput::default());
         }
         self.advance()
     }
@@ -168,10 +177,19 @@ impl ScriptedRunner {
     /// 窗口边沿只在当前固定步可见。
     pub fn step_with_ui_input(&mut self, input: HostUiInput) -> Result<u64, String> {
         self.simulation.set_ui_input(input);
-        self.advance()
+        let frame = self.advance()?;
+        self.wait_for_save();
+        Ok(frame)
     }
 
     fn advance(&mut self) -> Result<u64, String> {
+        // 未轮询的手动步也不能让下一次脚本查槽越过前一次保存。
+        if self.save_pending() {
+            self.wait_for_save();
+            if self.last_save_succeeded() == Some(false) {
+                return Err("上一步存档失败，请先检查保存结果".into());
+            }
+        }
         self.save_errors.clear();
         self.last_save = None;
         let dt = self.simulation.fixed_dt();
@@ -295,6 +313,18 @@ impl ScriptedRunner {
         map: Option<&InputMap>,
         input: &mut window::WindowInput,
     ) -> Result<u64, String> {
+        let frame = self.submit_window_step(map, input)?;
+        self.wait_for_save();
+        Ok(frame)
+    }
+
+    /// 实时窗口可将同一固定步的渲染与落盘重叠，输入仍只消费一次。
+    #[cfg(feature = "window-input")]
+    pub fn submit_window_step(
+        &mut self,
+        map: Option<&InputMap>,
+        input: &mut window::WindowInput,
+    ) -> Result<u64, String> {
         if let Some(map) = map {
             Self::apply_mapped_input(
                 &mut self.runtime,
@@ -310,7 +340,8 @@ impl ScriptedRunner {
             pointer,
         ));
         input.discard_gameplay_edges();
-        self.step_with_ui_input(input.take_ui_input())
+        self.simulation.set_ui_input(input.take_ui_input());
+        self.advance()
     }
 
     pub fn discard_action_edges(&mut self) {

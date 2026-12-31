@@ -12,7 +12,10 @@ use xgc_world::{
 };
 
 use crate::ScriptedRunner;
+use std::sync::Arc;
 use std::time::Instant;
+mod writer;
+pub(crate) use writer::Writer;
 
 /// 从快照开始到文件替换完成的实测。重试沿用快照，快照耗时为零。
 #[derive(Clone, Copy, Debug, serde::Serialize)]
@@ -25,7 +28,7 @@ pub struct SaveTimes {
 }
 
 /// 保存与切场可以在同一步发生。重试时必须写入切场前的快照。
-pub(super) struct FailedWrite {
+pub(super) struct Checkpoint {
     slot: String,
     snapshot: Option<SaveGame>,
 }
@@ -34,6 +37,7 @@ impl ScriptedRunner {
     /// 宿主决定用途与游戏身份。未绑定时拒绝存取，禁止退回资产目录。
     pub fn set_user_data(&mut self, data: xgc_store::UserData) {
         // 不允许将未完成的写入转交给另一用户、游戏或用途。
+        self.wait_for_save();
         self.last_save = None;
         let exists = data.clone();
         let list = data.clone();
@@ -65,7 +69,43 @@ impl ScriptedRunner {
         self.save_errors.drain(..)
     }
 
-    /// 最近一个固定步的写盘结果。读档与切场不改变这个结果。
+    /// 提交的快照是否仍待宿主确认。写线程完成后须轮询或等待才会发布结果。
+    pub fn save_pending(&self) -> bool {
+        self.writer.pending()
+    }
+
+    /// 非阻塞。返回 true 时可以查询结果并决定是否继续固定步。
+    pub fn poll_save(&mut self) -> bool {
+        self.collect_save(false);
+        !self.save_pending()
+    }
+
+    /// 供读档、单步、回放和退出等必须知道落盘结果的边界调用。
+    pub fn wait_for_save(&mut self) {
+        self.collect_save(true);
+    }
+
+    fn collect_save(&mut self, wait: bool) {
+        if let Some((checkpoint, result)) = self.writer.receive(wait) {
+            self.last_save = Some(result.map_err(|err| {
+                self.save_failure(format!("存档失败 '{}': {err}", checkpoint.slot));
+                checkpoint
+            }));
+        }
+    }
+
+    fn submit_save(&mut self, checkpoint: Arc<Checkpoint>, start: Instant, capture: u64) {
+        if let Err(err) = self
+            .writer
+            .submit(self.user_data.as_ref(), &checkpoint, start, capture)
+        {
+            self.save_failure(format!("存档失败 '{}': {err}", checkpoint.slot));
+            self.last_save = Some(Err(checkpoint));
+        }
+    }
+
+    /// 最近一个固定步已结算的写盘结果。待确认或者本步未保存时均为 None。
+
     pub fn last_save_succeeded(&self) -> Option<bool> {
         self.last_save.as_ref().map(Result::is_ok)
     }
@@ -79,18 +119,14 @@ impl ScriptedRunner {
         let Some(Err(failed)) = &self.last_save else {
             return false;
         };
-        let Some(snapshot) = &failed.snapshot else {
+        if failed.snapshot.is_none() {
             return false;
-        };
-        let times = match self.write_slot(&failed.slot, snapshot, Instant::now(), 0) {
-            Ok(times) => times,
-            Err(err) => {
-                eprintln!("重试存档失败 '{}': {err}", failed.slot);
-                return false;
-            }
-        };
-        self.last_save = Some(Ok(times));
-        true
+        }
+        let checkpoint = failed.clone();
+        self.last_save = None;
+        self.submit_save(checkpoint, Instant::now(), 0);
+        self.wait_for_save();
+        self.last_save_succeeded() == Some(true)
     }
 
     pub fn discard_failed_save(&mut self) {
@@ -118,22 +154,26 @@ impl ScriptedRunner {
             let start = Instant::now();
             let snapshot = self.capture_save();
             let capture = start.elapsed().as_nanos() as u64;
-            let outcome = match &snapshot {
-                Ok(save) => self.write_slot(&slot, save, start, capture),
-                Err(e) => Err(e.clone()),
-            };
-            self.last_save = Some(match outcome {
-                Ok(times) => Ok(times),
+            match snapshot {
+                Ok(save) => self.submit_save(
+                    Arc::new(Checkpoint {
+                        slot,
+                        snapshot: Some(save),
+                    }),
+                    start,
+                    capture,
+                ),
                 Err(err) => {
                     self.save_failure(format!("存档失败 '{slot}': {err}"));
-                    Err(Box::new(FailedWrite {
+                    self.last_save = Some(Err(Arc::new(Checkpoint {
                         slot,
-                        snapshot: snapshot.ok(),
-                    }))
+                        snapshot: None,
+                    })));
                 }
-            });
+            }
         }
         if let Some(slot) = load_slot {
+            self.wait_for_save();
             match self.load_game(&slot) {
                 Ok(report) => eprintln!(
                     "已读档 '{slot}': 套用 {} 个实体，跳过 {} 个（存档里多出来的），切换场景={}",
@@ -147,28 +187,6 @@ impl ScriptedRunner {
                 eprintln!("scene: 切换场景 '{path}' 失败：{err}");
             }
         }
-    }
-
-    fn write_slot(
-        &self,
-        slot: &str,
-        save: &SaveGame,
-        start: Instant,
-        snapshot_ns: u64,
-    ) -> Result<SaveTimes, String> {
-        let before = Instant::now();
-        let root = self.user_data_root()?;
-        let root_ns = before.elapsed().as_nanos() as u64;
-        let receipt = xgc_store::write_save(&root, slot, save)
-            .map_err(|err| format!("{}：{err}", root.display()))?;
-        eprintln!("已存档: {}", receipt.relative);
-        Ok(SaveTimes {
-            snapshot_ns,
-            queue_ns: 0,
-            root_ns,
-            write: receipt.times,
-            total_ns: start.elapsed().as_nanos() as u64,
-        })
     }
 
     fn capture_save(&self) -> Result<SaveGame, String> {

@@ -12,6 +12,9 @@ use winit::{
 use xgc_render::GpuContext;
 use xgc_sim::DEFAULT_UI_VIEWPORT;
 
+#[cfg(all(windows, test))]
+mod save_window;
+
 pub(super) fn open(player: &mut PlayerApp, title: &str, icon: Option<Icon>) -> Result<(), String> {
     if let Some(err) = player.error.take() {
         return Err(err);

@@ -484,8 +484,9 @@ fn journey(paced: bool) {
     for i in 0..100 {
         pace(i * 2);
         let begin = Instant::now();
-        r.step().unwrap();
+        r.submit_step().unwrap();
         let save_ns = begin.elapsed().as_nanos();
+        r.wait_for_save();
         let done_ns = begin.elapsed().as_nanos();
         let timing = r.last_save_times().expect("本次写入必须成功");
         stages.push((save_ns, done_ns, timing));

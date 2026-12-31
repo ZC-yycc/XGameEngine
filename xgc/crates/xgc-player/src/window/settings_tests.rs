@@ -103,7 +103,15 @@ fn failed_checkpoint_stops_catch_up_until_player_decides() {
     assert!(!app.failed, "{:?}", app.error);
     assert_eq!(fs::read(&blocker).unwrap(), b"stop");
     assert_eq!(app.frames, 1, "保存失败后仍在追帧，玩家没有机会重试");
-    app.tick(Duration::from_secs(1));
+    assert!(app.runner.as_ref().unwrap().save_pending());
+    assert!(app.saved_at.is_none());
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !app.awaiting_save_choice() {
+        assert!(std::time::Instant::now() < deadline);
+        app.tick(Duration::from_secs(1));
+        assert_eq!(app.frames, 1);
+        std::thread::yield_now();
+    }
     assert_eq!(app.frames, 1);
     assert!(app.awaiting_save_choice());
     assert!(app.saved_at.is_none());
@@ -132,6 +140,36 @@ fn failed_checkpoint_stops_catch_up_until_player_decides() {
     assert_eq!(app.frames, 1);
     app.tick(Duration::from_millis(20));
     assert_eq!(app.frames, 2);
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn opening_settings_during_a_failed_save_keeps_only_the_save_prompt() {
+    let (mut app, temp, profile) = blocked_checkpoint();
+    app.tick(Duration::from_millis(20));
+    assert!(app.runner.as_ref().unwrap().save_pending());
+    app.hardware_key(winit::keyboard::KeyCode::Escape, true, false);
+    assert!(!app.settings.is_open());
+    assert!(app.awaiting_save_choice());
+    assert_eq!(app.frames, 1);
+    assert_eq!(fs::read(profile.join("Saves")).unwrap(), b"stop");
+    app.resolve_save(window::SaveChoice::Discard);
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn closing_during_a_successful_save_waits_for_disk_before_exit() {
+    let (mut app, temp, profile) = blocked_checkpoint();
+    fs::remove_file(profile.join("Saves")).unwrap();
+    app.tick(Duration::from_millis(20));
+    assert!(app.runner.as_ref().unwrap().save_pending());
+    assert!(app.saved_at.is_none());
+    assert!(app.can_close());
+    assert!(!app.runner.as_ref().unwrap().save_pending());
+    assert!(app.saved_at.is_some());
+    let saved = xgc_store::read_save(&profile, "level").unwrap();
+    assert_eq!(saved.entities[0].position, [3., 4., 5.]);
+    assert_eq!(app.frames, 1);
     fs::remove_dir_all(temp).unwrap();
 }
 

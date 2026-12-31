@@ -491,6 +491,11 @@ impl PlayerApp {
             .iter()
             .any(|k| matches!(k, KeyCode::ShiftLeft | KeyCode::ShiftRight));
         if pressed && code == KeyCode::Escape && (!bound || shift) {
+            // 设置面板开启后不再推进世界，先结算本步的存档，避免错误提示与设置重叠。
+            self.settle_save(true);
+            if self.awaiting_save_choice() {
+                return;
+            }
             if let Some(runner) = self.runner.as_mut() {
                 self.settings.open(runner);
                 self.input.lose_focus();
