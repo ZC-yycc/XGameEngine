@@ -118,7 +118,7 @@ pub struct EditorApp<'a> {
     precise: precise::Precise,
     placement: Option<placement::Placement>,
     last_selection: Option<EntityId>,
-    gizmo: Option<handles::Drag>,
+    gizmo: Option<crate::gizmo::Drag>,
     coordinates: handles::Coordinates,
     gizmo_mode: GizmoMode,
     tools: personal::Tools,
@@ -464,7 +464,7 @@ impl<'a> EditorApp<'a> {
         ) {
             self.status = Some(format!("Cannot frame selection. {err}"));
         }
-        let world = crate::app::handles::scene_world(&self.state, self.gizmo.as_ref());
+        let world = crate::gizmo::scene_world(&self.state, self.gizmo.as_ref());
         let scene = || xgc_render::SceneView {
             texture: &viewport.texture,
             camera: self.orbit.view(viewport.size),

@@ -127,8 +127,10 @@ fn gizmos_scene_only_overlays_and_selection_mesh_at_three_widths() {
         let id = EntityId::from_raw(25);
         let point = app.state.entity_position(id).unwrap();
         let view = app.orbit.view(app.viewport.as_ref().unwrap().size);
-        let pos = crate::gizmo::project(view.0, point, [rect.width(), rect.height()]).unwrap()
-            + rect.min.to_vec2();
+        let pos = rect.min
+            + egui::Vec2::from(
+                crate::gizmo::project(view.0, point, [rect.width(), rect.height()]).unwrap(),
+            );
         let lock = egui::pos2(rect.min.x - 29., text(&retained, "#25").y);
         // 图标位于三角形拾取层上方。锁定后点击仍然由图标消耗，不能穿透到地面。
         for (at, locked) in [(lock, true), (pos, true), (lock, false), (pos, false)] {

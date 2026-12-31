@@ -37,7 +37,7 @@ fn check_fit(orbit: &Orbit, size: [u32; 2], bounds: Bounds) {
     for point in bounds.corners() {
         let p = project(view, point, [w, h])
             .unwrap_or_else(|| panic!("目标被前后裁剪面截断 {point:?}"));
-        let uv = egui::pos2(p.x / w, p.y / h);
+        let uv = egui::pos2(p[0] / w, p[1] / h);
         assert!(
             (0.02..0.98).contains(&uv.x) && (0.02..0.98).contains(&uv.y),
             "目标越出视口或紧贴边缘 {size:?} {point:?} {uv:?}"
@@ -87,7 +87,7 @@ fn picking_hits_fox_without_an_index_buffer_before_the_ground() {
         .pick(
             app.state.world(),
             view,
-            [2. * p.x - 1., 1. - 2. * p.y],
+            [2. * p[0] - 1., 1. - 2. * p[1]],
             |_| true,
         )
         .unwrap();

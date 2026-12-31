@@ -191,9 +191,11 @@ fn level_layout_and_content_toggle_at_three_widths() {
             &format!("{} assets", app.assets.as_ref().unwrap().len()),
         );
         let camera = app.orbit.view(app.viewport.as_ref().unwrap().size);
-        let p = crate::gizmo::project(camera.0, [0., 1., 0.], [rect.width(), rect.height()])
-            .unwrap()
-            + rect.min.to_vec2();
+        let p = rect.min
+            + egui::Vec2::from(
+                crate::gizmo::project(camera.0, [0., 1., 0.], [rect.width(), rect.height()])
+                    .unwrap(),
+            );
         frame(&mut app, vec![egui::Event::PointerMoved(p)], None);
         for down in [true, false] {
             frame(&mut app, vec![pointer(p, down)], None);

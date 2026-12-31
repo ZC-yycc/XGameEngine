@@ -349,7 +349,7 @@ fn xgame_model_picker_at_three_widths() {
             .map(|p| {
                 let inside = std::array::from_fn(|i| center[i] + 0.9 * (p[i] - center[i]));
                 let xy = project(view.0, inside, [1., 1.]).unwrap();
-                [2. * xy.x - 1., 1. - 2. * xy.y]
+                [2. * xy[0] - 1., 1. - 2. * xy[1]]
             })
             // 窄视口只能点到盒子的一部分。边缘外的射线也可能与几何相交。
             .filter(|p| p.iter().all(|n| n.abs() < 0.99))
@@ -410,7 +410,7 @@ fn xgame_model_picker_at_three_widths() {
             .unwrap();
         for corner in bounds.corners() {
             let p = project(focused.0, corner, [1., 1.]).unwrap();
-            assert!((0.02..0.98).contains(&p.x) && (0.02..0.98).contains(&p.y));
+            assert!(p.iter().all(|v| (0.02..0.98).contains(v)));
         }
         press(width, &mut frame, &mut app, "Box.glb", None);
         press(

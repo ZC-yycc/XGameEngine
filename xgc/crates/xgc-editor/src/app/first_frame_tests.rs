@@ -230,7 +230,7 @@ fn check_projection(app: &EditorApp<'_>, mut renderer: Renderer) {
         for (raw, position) in CHILDREN {
             let id = EntityId::from_raw(raw);
             let pixel = project(view.0, position, size).unwrap();
-            let ndc = [pixel.x * 2. / size[0] - 1., 1. - pixel.y * 2. / size[1]];
+            let ndc = [pixel[0] * 2. / size[0] - 1., 1. - pixel[1] * 2. / size[1]];
             assert!(ndc.iter().all(|v| v.abs() < 1.));
             assert_eq!(
                 renderer
@@ -241,7 +241,7 @@ fn check_projection(app: &EditorApp<'_>, mut renderer: Renderer) {
                 "宽 {width} 的视口未命中实体 {raw}"
             );
             let handle = project(view.0, app.state.entity_position(id).unwrap(), size).unwrap();
-            assert!(handle.distance(pixel) < 0.01);
+            assert!((handle[0] - pixel[0]).hypot(handle[1] - pixel[1]) < 0.01);
         }
     }
 }

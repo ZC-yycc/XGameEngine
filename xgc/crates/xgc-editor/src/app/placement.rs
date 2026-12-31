@@ -53,7 +53,8 @@ impl Geometry {
     }
 
     fn paint(&self, p: &Painter, rect: Rect, view: Mat4, target: Point, origin: Point) -> Rect {
-        let pixel = |pos| project(view, pos, rect.size().into()).map(|v| v + rect.min.to_vec2());
+        let pixel =
+            |pos| project(view, pos, rect.size().into()).map(|v| rect.min + egui::Vec2::from(v));
         let translated = |v: Point| pixel(std::array::from_fn(|i| v[i] + origin[i]));
         let edge = Stroke::new(1.25, Color32::from_rgb(15, 88, 164));
         let mut area = Rect::NOTHING;

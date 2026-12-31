@@ -88,9 +88,11 @@ fn scene_flags_compare_both_cameras_and_pick_through_at_three_widths() {
         let pick = egui::pos2(rect.min.x - 29., y);
         let spinner = EntityId::from_raw(16);
         let camera = app.orbit.view(app.viewport.as_ref().unwrap().size);
-        let hit = crate::gizmo::project(camera.0, [0., 1., 0.], [rect.width(), rect.height()])
-            .unwrap()
-            + rect.min.to_vec2();
+        let hit = rect.min
+            + egui::Vec2::from(
+                crate::gizmo::project(camera.0, [0., 1., 0.], [rect.width(), rect.height()])
+                    .unwrap(),
+            );
         macro_rules! tap {
             ($point:expr) => {{
                 let p = $point;

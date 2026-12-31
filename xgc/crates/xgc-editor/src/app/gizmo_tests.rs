@@ -179,8 +179,8 @@ pub(super) fn drag_translation(mut app: EditorApp<'_>, start: [f32; 3]) -> [f32;
     let mvp = camera_view_projection(app.state.world(), SCREEN[0] as u32, SCREEN[1] as u32)
         .expect("demo 场景应有相机");
     let [x, y, z] = start;
-    let origin = project(mvp, start, size).unwrap() + rect.min.to_vec2();
-    let unit = project(mvp, [x + 1., y, z], size).unwrap() + rect.min.to_vec2();
+    let origin = rect.min + egui::Vec2::from(project(mvp, start, size).unwrap());
+    let unit = rect.min + egui::Vec2::from(project(mvp, [x + 1., y, z], size).unwrap());
     let direction = (unit - origin).normalized();
     let pixels_per_unit = (unit - origin).length();
     let end = origin + direction * pixels_per_unit.min(70.);
@@ -312,7 +312,7 @@ fn release_cannot_overwrite_another_history_branch_with_the_same_revision() {
         &mut None,
     );
     assert!(app.gizmo.is_some());
-    let shown = handles::scene_world(&app.state, app.gizmo.as_ref());
+    let shown = crate::gizmo::scene_world(&app.state, app.gizmo.as_ref());
     assert_ne!(shown.state_hash(), app.state.world().state_hash());
 
     assert!(app.state.undo().unwrap());
@@ -320,7 +320,7 @@ fn release_cannot_overwrite_another_history_branch_with_the_same_revision() {
     assert_eq!(app.state.selected(), Some(id));
     assert_eq!(app.state.world().revision(), revision);
     let edited = app.state.world().world_data();
-    let shown = handles::scene_world(&app.state, app.gizmo.as_ref());
+    let shown = crate::gizmo::scene_world(&app.state, app.gizmo.as_ref());
     assert_eq!(shown.world_data(), edited);
     run_frame(&ctx, &mut app, vec![pointer_button(end, false)], &mut None);
     assert!(app.gizmo.is_none());
@@ -328,4 +328,37 @@ fn release_cannot_overwrite_another_history_branch_with_the_same_revision() {
     assert_eq!(app.state.world().world_data(), edited);
     assert!(app.state.undo().unwrap());
     assert!(!app.state.can_undo());
+}
+
+#[test]
+fn transform_ends_at_the_button_up_position_even_with_later_motion() {
+    let drag = |tail: bool| {
+        let mut app = EditorApp::new(EditorState::demo(), Default::default());
+        let id = app.state.entities()[1].id;
+        app.state.select(Some(id));
+        app.tools.snap = false;
+        app.gizmo_mode = GizmoMode::Scale;
+        let ctx = egui::Context::default();
+        let start = egui::pos2(SCREEN[0] * 0.5, SCREEN[1] * 0.5);
+        let mut frame = |events| run_frame(&ctx, &mut app, events, &mut None);
+        frame(vec![]);
+        frame(vec![
+            egui::Event::PointerMoved(start),
+            pointer_button(start, true),
+        ]);
+        frame(vec![egui::Event::PointerMoved(start + egui::vec2(16., 0.))]);
+        let mut events = vec![pointer_button(start + egui::vec2(40., 0.), false)];
+        if tail {
+            events.push(egui::Event::PointerMoved(start - egui::vec2(20., 0.)));
+        }
+        frame(events);
+        assert!(app.gizmo.is_none());
+        let result = app.state.entity_scale(id).unwrap();
+        assert!(app.state.undo().unwrap());
+        assert!(!app.state.can_undo());
+        let original = app.state.entity_scale(id).unwrap();
+        assert_eq!(result, original.map(|v| v * 1.5));
+        result
+    };
+    assert_eq!(drag(false), drag(true));
 }

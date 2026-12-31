@@ -27,12 +27,7 @@ struct View<'a, 's> {
 impl View<'_, '_> {
     fn at(&self, position: [f32; 3]) -> Option<egui::Pos2> {
         let point = self.rect.min
-            + project(
-                self.matrix,
-                position,
-                [self.rect.width(), self.rect.height()],
-            )?
-            .to_vec2();
+            + egui::Vec2::from(project(self.matrix, position, self.rect.size().into())?);
         self.rect.contains(point).then_some(point)
     }
 
@@ -290,7 +285,7 @@ impl EditorApp<'_> {
         let (matrix, eye) = self.orbit.view(size);
         View {
             app: self,
-            world: crate::app::handles::scene_world(&self.state, self.gizmo.as_ref()),
+            world: crate::gizmo::scene_world(&self.state, self.gizmo.as_ref()),
             matrix,
             eye,
             rect,

@@ -11,7 +11,9 @@
 
 ## 变换手势事务
 
-在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib transform_ops::drag::tests`。[事务测试](../../crates/xgc-editor/src/transform_ops/drag/tests.rs)直接验证预览、提交、取消、吸附、绕分支中心旋转、撤销和保存重开。复现误写时先将三轴缩放设为 4 并开始平移，撤销后另改为 3。即使对象 ID 和修订号都相同，过期拖动也不能把缩放写回 4。当前视口、相机预览和辅助绘制必须同时放弃旧预览。
+在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- gizmo::tests:: transform_ops::drag::tests::`。[事务测试](../../crates/xgc-editor/src/transform_ops/drag/tests.rs)直接验证预览、提交、取消、吸附、绕分支中心旋转、撤销和保存重开。复现误写时先将三轴缩放设为 4 并开始平移，撤销后另改为 3。即使对象 ID 和修订号都相同，过期拖动也不能把缩放写回 4。当前视口、相机预览和辅助绘制必须同时放弃旧预览。
+
+[手柄几何测试](../../crates/xgc-editor/src/gizmo/tests.rs)从实际绘制的轴、圆环和中心点取样，验证非方形视口偏移、轴端命中、侧看切线和跨半圈的旋转方向。无效投影不能产生手柄。复验松手后悬停时，将各轴初始缩放设为 2，关闭吸附，从中心向右拖 16 像素，在偏移 40 像素处松开，同帧再移到起点左侧 20 像素。结果应为 3，撤销一次恢复 2。旧窗口误用最后的悬停位置，实测为 1.5。新视口需按实际手柄位置额外复验，不能只检查事务。
 
 在仓库根目录运行 `python -B -X utf8 xgc/acceptance/m3-mouse/scripts/test_transform.py -v` 可独立复查[落盘断言](scripts/transform_check.py)。用当前港口场景检查错目标、额外写入、遗漏与重复提交。真实命中、拖动和画面仍需[实窗复跑](#复跑)。
 

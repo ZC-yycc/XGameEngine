@@ -51,13 +51,15 @@ fn focus_shortcut_and_double_clicks_match_at_three_widths() {
             let focused = app.orbit.view(size);
             assert_ne!(home, focused);
             // 近看小模型时，手柄的箭头也要在视口内，保留拖拽入口。
-            let pivot = project(
-                focused.0,
-                app.state.entity_position(id).unwrap(),
-                [rect.width(), rect.height()],
-            )
-            .unwrap()
-                + rect.min.to_vec2();
+            let pivot = rect.min
+                + egui::Vec2::from(
+                    project(
+                        focused.0,
+                        app.state.entity_position(id).unwrap(),
+                        [rect.width(), rect.height()],
+                    )
+                    .unwrap(),
+                );
             let mut handles = 0;
             for shape in &output.shapes {
                 if let egui::Shape::LineSegment { points, stroke } = &shape.shape {
@@ -83,7 +85,7 @@ fn focus_shortcut_and_double_clicks_match_at_three_widths() {
             for corner in bounds.corners() {
                 let p = project(focused.0, corner, [1., 1.]).unwrap();
                 assert!(
-                    (0.02..0.98).contains(&p.x) && (0.02..0.98).contains(&p.y),
+                    p.iter().all(|v| (0.02..0.98).contains(v)),
                     "{width} {name} 角点越界 {p:?}"
                 );
             }
@@ -99,8 +101,8 @@ fn focus_shortcut_and_double_clicks_match_at_three_widths() {
             app.state.select(None);
             let (_, rect) = frame(&mut app, tap(egui::Key::Home), None);
             assert_eq!(app.orbit.view(size), home);
-            let pos =
-                project(home.0, point, [rect.width(), rect.height()]).unwrap() + rect.min.to_vec2();
+            let pos = rect.min
+                + egui::Vec2::from(project(home.0, point, [rect.width(), rect.height()]).unwrap());
             for input in double_click(pos) {
                 frame(&mut app, input, None);
             }

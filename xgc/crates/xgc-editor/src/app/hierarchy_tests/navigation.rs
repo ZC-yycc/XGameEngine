@@ -149,13 +149,15 @@ fn scene_navigation_ortho_grid_focus_and_restore_at_three_widths() {
             from[1] > to[1] && (from[0] - to[0]).abs() < 1e-4 && (from[2] - to[2]).abs() < 1e-4
         );
         let spinner = EntityId::from_raw(16);
-        let p = crate::gizmo::project(
-            view.0,
-            app.state.entity_position(spinner).unwrap(),
-            rect.size().into(),
-        )
-        .unwrap()
-            + rect.min.to_vec2();
+        let p = rect.min
+            + egui::Vec2::from(
+                crate::gizmo::project(
+                    view.0,
+                    app.state.entity_position(spinner).unwrap(),
+                    rect.size().into(),
+                )
+                .unwrap(),
+            );
         assert!(rect.contains(p));
         frame(&mut app, vec![egui::Event::PointerMoved(p)], None);
         for down in [true, false] {

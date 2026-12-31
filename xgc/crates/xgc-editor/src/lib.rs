@@ -56,7 +56,7 @@ pub struct ComponentRow {
 }
 
 /// 只读打开编辑器状态，供 CI 与 Agent 验证编辑器入口不依赖原生窗口。
-/// 与截图共用只读加载路径，不创建 eframe 视口或项目锁文件。
+/// 与截图共用只读加载路径，不创建窗口或项目锁文件。
 pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
     let state = match path {
         Some(path) => EditorState::load(&path, false)?,

@@ -147,9 +147,9 @@ def classify(names, samples):
         checked.add(test)
         if test not in cases or cases[test][0] != row["任务编号"]:
             raise ValueError(f"与原操作抽查不一致 {test}")
-    # 首次抽查涵盖 35 项，后续可补充。
-    if len(checked) < 35:
-        raise ValueError("原操作抽查清单不足 35 项")
+    # 原窗口和通用入口的 35 项，加上手柄、拾取、聚焦的 9 项。
+    if len(checked) < 44:
+        raise ValueError("原操作抽查清单不足 44 项")
     return cases
 
 

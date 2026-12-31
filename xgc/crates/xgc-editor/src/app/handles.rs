@@ -1,10 +1,9 @@
 //! 手柄只在松手时写回编辑世界。拖动预览不占历史，取消也不会截掉重做分支。
 mod shape;
-use super::{egui, personal::Tools, project, theme, EditorApp, EntityId, GizmoMode};
+use super::{egui, personal::Tools, theme, EditorApp, EntityId, GizmoMode};
+use crate::gizmo::Drag;
 use crate::transform_ops::drag::{Gizmo, TransformDrag};
-use crate::EditorState;
-use shape::Handle;
-use xgc_world::{GlobalTransform, Transform, World};
+use xgc_world::{GlobalTransform, Transform};
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Coordinates {
@@ -46,31 +45,7 @@ impl Coordinates {
     }
 }
 
-pub(super) struct Drag {
-    preview: TransformDrag,
-    handle: Handle,
-    last: egui::Pos2,
-}
-
-/// 主视口、辅助线、图标、描边和相机预览都不能继续展示过期的拖动结果。
-pub(super) fn scene_world<'a>(state: &'a EditorState, drag: Option<&'a Drag>) -> &'a World {
-    drag.filter(|drag| drag.preview.current(state))
-        .map_or_else(|| state.world(), |drag| drag.preview.world())
-}
-
 impl Drag {
-    fn update(&mut self, cursor: egui::Pos2, tools: &Tools) -> Result<(), String> {
-        let step = tools.snap.then_some(match self.preview.shape().mode {
-            GizmoMode::Translate => tools.grid,
-            GizmoMode::Rotate => tools.angle_step,
-            GizmoMode::Scale => tools.scale_step,
-        });
-        self.preview
-            .update(self.handle.delta(self.last, cursor), step)?;
-        self.last = cursor;
-        Ok(())
-    }
-
     fn feedback(&self, tools: &Tools) -> String {
         let space = if self.preview.shape().local {
             "Local"
@@ -104,7 +79,7 @@ impl EditorApp<'_> {
         let Some(drag) = self.gizmo.as_mut() else {
             return;
         };
-        let (cancel, released, pos) = ctx.input(|i| {
+        let (cancel, released_at, cursor) = ctx.input(|i| {
             let canceled = !i.focused
                 || i.viewport().close_requested()
                 || i.raw.events.iter().any(|e| {
@@ -117,10 +92,20 @@ impl EditorApp<'_> {
                         } | egui::Event::WindowFocused(false)
                     )
                 });
+            // 松键后的悬停、另一键和新手势都不能改写本次松键的落点。
+            let release = i.raw.events.iter().find_map(|event| match event {
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    ..
+                } => Some(*pos),
+                _ => None,
+            });
             (
-                canceled || !i.pointer.primary_down() && !i.pointer.primary_released(),
-                i.pointer.primary_released(),
-                i.pointer.interact_pos(),
+                canceled || !i.pointer.primary_down() && release.is_none(),
+                release.map(Into::into),
+                i.pointer.interact_pos().map(Into::into),
             )
         });
         if cancel
@@ -137,15 +122,18 @@ impl EditorApp<'_> {
             ctx.request_repaint();
             return;
         }
-        if let Some(cursor) = pos {
-            if let Err(error) = drag.update(cursor, &self.tools) {
-                self.status = Some(error);
-                self.gizmo = None;
-                ctx.request_repaint();
-                return;
-            }
+        let step = self.tools.snap.then_some(match drag.preview.shape().mode {
+            GizmoMode::Translate => self.tools.grid,
+            GizmoMode::Rotate => self.tools.angle_step,
+            GizmoMode::Scale => self.tools.scale_step,
+        });
+        if let Err(error) = drag.update(cursor, released_at, step) {
+            self.status = Some(error);
+            self.gizmo = None;
+            ctx.request_repaint();
+            return;
         }
-        if released {
+        if released_at.is_some() {
             if let Err(error) = self.gizmo.take().unwrap().preview.commit(&mut self.state) {
                 self.status = Some(error);
             }
@@ -238,7 +226,7 @@ impl EditorApp<'_> {
                     self.gizmo = Some(Drag {
                         preview,
                         handle,
-                        last,
+                        last: last.into(),
                     });
                     self.update_drag(ctx);
                     ctx.request_repaint();

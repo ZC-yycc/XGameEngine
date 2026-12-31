@@ -41,8 +41,8 @@ fn placement_from_card_and_drag_in_scene() {
         let (screen, rect) = frame(&mut app, vec![], Some(&shot("start")));
         let card = text(&screen, CARD);
         let view = app.orbit.view(app.viewport.as_ref().unwrap().size);
-        let cursor =
-            project(view.0, [1.12, 0., 2.86], rect.size().into()).unwrap() + rect.min.to_vec2();
+        let cursor = rect.min
+            + egui::Vec2::from(project(view.0, [1.12, 0., 2.86], rect.size().into()).unwrap());
         assert!(rect.contains(cursor), "{cursor:?} {rect:?}");
         frame(&mut app, vec![PointerMoved(card)], None);
         frame(&mut app, vec![pointer(card, true)], None);
@@ -242,8 +242,8 @@ fn precise_toolbar_preserves_projected_target_with_or_without_browser() {
         let mut frame = frames_at(width, height, std::time::Instant::now);
         let sample = |app: &EditorApp<'_>, rect: egui::Rect| {
             let matrix = app.orbit.view(app.viewport.as_ref().unwrap().size).0;
-            let pos =
-                project(matrix, [1.12, 0., 2.86], rect.size().into()).unwrap() + rect.min.to_vec2();
+            let pos = rect.min
+                + egui::Vec2::from(project(matrix, [1.12, 0., 2.86], rect.size().into()).unwrap());
             (rect, pos)
         };
         frame(&mut app, vec![], None);

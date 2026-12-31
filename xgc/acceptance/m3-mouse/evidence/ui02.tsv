@@ -30,7 +30,16 @@ Preferences	原有	UI22	保存、重置与重试个人工具选项，不写工�
 Project	原有	UI22	保存图形设置，保护场景历史和游戏身份	工程图形设置	保留场景历史和游戏身份	app::hierarchy_tests::projects::settings::project_settings_save_graphics_without_touching_scene_history_or_game_id	待设计	未验
 Scenes	原有	UI22	场景顺序草稿在隐藏、缩放和取消后仍受保护	场景顺序草稿	取消不得改磁盘顺序	app::hierarchy_tests::edges::left::left_dock_scene_list_draft_survives_hide_resize_and_cancel	待设计	未验
 Build	原有	UI22	构建前更改设置或场景时拒绝过期方案	导出方案、配置与场景	配置过期不导出	app::hierarchy_tests::projects::build::build_profiles_do_not_export_changed_settings_or_reuse_a_stale_scene	待设计	未验
-Scene	通用	UI17	拖动手柄只提交一次，松开后悬停不得改变结果	目标变换和拖动事务	松手后悬停不再改变变换，撤销分叉后拒绝过期预览	app::gizmo_tests::handle_drag_uses_release_before_later_hover	TransformDrag，UI17 待接新视口	transform_ops::drag::tests 与 test_transform.py 已验事务，松手后悬停和呈现待验
+Scene	通用	UI17	拖动手柄只提交一次，松开后悬停不得改变结果	目标变换和拖动事务	松手后悬停不再改变变换，撤销分叉后拒绝过期预览	app::gizmo_tests::handle_drag_uses_release_before_later_hover	TransformDrag，UI17 待接新视口	gizmo::tests、transform_ops::drag::tests 与 test_transform.py 已验事务及松键优先，待验新视口呈现
+Scene	通用	UI17	分多帧移动单轴，近距离时也应走完全程	选中实体的轴向位移	只产生一次撤销，预览不改原值	app::gizmo_tests::real_pointer_drag_accumulates_whole_gesture	Gizmo::guides 和 TransformDrag，UI17 待接新视口	gizmo::tests::drawn_axes_are_pickable_at_the_viewport_offset_and_stop_at_the_tip 与事务测试，待验新视口连续输入
+Scene	通用	UI17	开启平移吸附时只改变所拖动的坐标	单轴平移、步长与另两轴原值	撤销保留原来的非网格坐标	app::gizmo_tests::snapping_a_translation_preserves_the_other_two_coordinates	TransformDrag，UI17 待接新视口	transform_ops::drag::tests::snapped_motion_saves_the_preview_in_one_undo_step，待验新入口
+Scene	通用	UI17	拖动中心手柄等比缩放，保留原有长宽高比例	选中实体的三轴缩放	一次撤销与重做恢复整组值	app::gizmo_tests::handle_drag_center_scales_all_axes_proportionally_in_one_edit	Gizmo::guides 和 TransformDrag，UI17 待接新视口	gizmo::tests::center_wins_scale_overlap_and_commits_one_edit_with_a_non_square_viewport 与事务测试，待验新入口
+Scene	通用	UI17	拖动中按 Esc 放弃预览，松键不再提交	手势、场景修订与重做分支	保留旧选择、脏状态和重做结果	app::gizmo_tests::handle_drag_esc_keeps_the_original_revision_and_redo_branch	TransformDrag，UI17 待接新视口	transform_ops::drag::tests::cancel_and_return_to_origin_preserve_redo，待验按键路由
+Scene	通用	UI17	右键从手柄上拖过时不编辑物体	主次键、选择、世界与历史	不得产生变更和撤销项	app::gizmo_tests::secondary_drag_over_handle_never_edits_an_object	UI17 待接新视口	待验主次键隔离
+Scene	通用	UI17	点中网格选中实体，点击背景清空，按松键位置判定	场景拾取与工具选择	不修改场景、脏状态和历史	app::gizmo_tests::workspace_click_selects_mesh_and_clears_on_background	UI17 待接新视口	待验松键后移动和背景拾取
+Scene	通用	UI17	切换世界轴、本地轴、轴心和分支中心	变换空间、基准点与工具选择	切换工具不改变场景	app::hierarchy_tests::handles::handle_drag_toolbar_distinguishes_world_local_pivot_and_center	UI17 待接新视口	待验工具切换与选择反馈
+Scene	通用	UI17	按分支中心旋转超过半圈，区分本地平移、单轴和等比缩放	父子变换、分支中心和预览	取消或撤销后恢复整个分支和选择	app::hierarchy_tests::handles::handle_drag_branch_coordinates_rotation_cancel_and_scale	Gizmo::guides 和 TransformDrag，UI17 待接新视口	gizmo::tests::rotation_follows_the_drawn_ellipse_and_crosses_the_angle_seam 与事务测试，待验新视口
+Scene	通用	UI17	用快捷键、层级和场景双击聚焦同一实体及其子级	视口相机、投影和选择	取景保持场景内容与撤销栈	app::hierarchy_tests::focus::focus_shortcut_and_double_clicks_match_at_three_widths	UI17 待接新视口	待验三档视口的聚焦、取景和手柄边界
 Game	通用	UI16	试玩与独立播放器对照，停止后恢复创作状态	试玩世界、播放器结果	停止后恢复编辑现场	app::hierarchy_tests::game::game_window_matches_player_and_restores_edit_state	待设计	未验
 Menu	通用	UI13	窗口菜单关闭和找回面板，保留选择与文档	常驻面板、文档与选择	找回面板后核对选择	app::hierarchy_tests::projects::panels::resident_panels_tree_and_inspector_can_move_hide_and_restore	待设计	未验
 Overlay	通用	UI21	取消离开确认时保留原选择与路径	离开请求、场景路径、实体	取消后仍在原场景	app::hierarchy_tests::unsaved::leave_review_escape_does_not_clear_selected_entity_or_path_in_a_project_copy	待设计	未验
