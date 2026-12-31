@@ -129,11 +129,13 @@ impl GpuMaps {
         context: &GpuContext,
         textures: &TextureBinding,
         maps: &MapCatalog,
+        stats: &mut crate::MaterialUpdateStats,
     ) -> Result<Self, String> {
+        let start = std::time::Instant::now();
         let device = context.device();
         let limits = device.limits();
         let plan = Plan::new(maps, limits.max_texture_dimension_2d.min(8192))?;
-        let upload = |i: usize| -> Result<wgpu::TextureView, String> {
+        let mut upload = |i: usize| -> Result<wgpu::TextureView, String> {
             let slot = MAP_SLOTS[i];
             let images = &maps.layers()[i];
             let (width, height) = plan.sizes[i];
@@ -162,7 +164,11 @@ impl GpuMaps {
                 view_formats: &[],
             });
             for (n, image) in images.iter().enumerate() {
+                let decoding = std::time::Instant::now();
                 let data = decode(image)?;
+                stats.decode_us += decoding.elapsed().as_micros() as u64;
+                stats.decoded_layers += 1;
+                stats.uploaded_bytes += data.rgba.len() as u64;
                 context.queue().write_texture(
                     wgpu::ImageCopyTexture {
                         texture: &texture,
@@ -220,6 +226,7 @@ impl GpuMaps {
         })();
         let validation = pollster::block_on(device.pop_error_scope());
         let memory = pollster::block_on(device.pop_error_scope());
+        stats.upload_us = start.elapsed().as_micros() as u64 - stats.decode_us;
         if let Some(e) = validation.or(memory) {
             return Err(format!("上传项目材质贴图失败：{e}"));
         }

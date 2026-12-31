@@ -32,6 +32,7 @@ mod markers;
 pub(crate) use markers::CpuMarkers;
 mod picking;
 pub use picking::{view_segment, PickHit};
+pub use surface::MaterialUpdateStats;
 mod residency;
 mod rigid;
 mod scene_target;
@@ -90,6 +91,7 @@ pub struct Renderer {
     project_surfaces: usize,
     surface_maps: Option<crate::surface_maps::GpuMaps>,
     surface_installations: u64,
+    material_stats: MaterialUpdateStats,
     host_surface: bool,
     markers: CpuMarkers,
     surface_revision: u64,
@@ -191,6 +193,7 @@ impl Renderer {
             project_surfaces: 0,
             surface_maps: None,
             surface_installations: 0,
+            material_stats: MaterialUpdateStats::default(),
             host_surface: false,
             markers: CpuMarkers::default(),
             workers: Default::default(),

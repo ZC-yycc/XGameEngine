@@ -6,7 +6,25 @@ use crate::{
     InstancedPipeline,
 };
 
+/// 最近一次项目材质更新。各阶段为 CPU 墙钟时间，上传含提交，不含等待 GPU 完成。
+#[derive(Clone, Copy, Default, Debug, serde::Serialize)]
+pub struct MaterialUpdateStats {
+    pub read_us: u64,
+    pub validate_us: u64,
+    pub decode_us: u64,
+    pub upload_us: u64,
+    pub pipeline_us: u64,
+    pub decoded_layers: usize,
+    pub uploaded_bytes: u64,
+    pub shared_arrays: usize,
+    pub copied_layers: usize,
+}
+
 impl Renderer {
+    pub fn material_update_stats(&self) -> MaterialUpdateStats {
+        self.material_stats
+    }
+
     /// 当前项目材质数组所有层和 mip 的逻辑字节数。不含驱动对齐、模型纹理和表缓冲。
     pub fn project_texture_bytes(&self) -> u64 {
         self.surface_maps
@@ -106,6 +124,7 @@ impl Renderer {
         if self.host_surface || (!sources_changed && !maps_changed) {
             return Ok(());
         }
+        self.material_stats = MaterialUpdateStats::default();
         let mut next = std::mem::take(&mut self.meshes.materials);
         let result = self.update_project(context, &next, sources_changed, maps_changed);
         if result.is_err() {
@@ -133,24 +152,31 @@ impl Renderer {
             self.remove_surfaces();
             return Ok(());
         }
+        let start = std::time::Instant::now();
         let program = if recompile {
             Some(SurfaceProgram::project(&next.sources, mapped)?)
         } else {
             None
         };
+        self.material_stats.validate_us = start.elapsed().as_micros() as u64;
         // 新贴图与管线全部就绪才提交。数据变化不会使 WGSL 重新编译。
         let staged = if mapped && (maps_changed || self.surface_maps.is_none()) {
             let textures = self
                 .textures
                 .get_or_insert_with(|| TextureBinding::new(context));
             Some(crate::surface_maps::GpuMaps::upload(
-                context, textures, &next.maps,
+                context,
+                textures,
+                &next.maps,
+                &mut self.material_stats,
             )?)
         } else {
             None
         };
         if let Some(program) = program {
+            let start = std::time::Instant::now();
             self.install_surface(context, "项目材质", program)?;
+            self.material_stats.pipeline_us = start.elapsed().as_micros() as u64;
             self.project_surfaces = next.sources.len();
         }
         if !mapped {
@@ -163,7 +189,10 @@ impl Renderer {
 
     /// 帧间同步重读本渲染器已使用的材质与源码。解析或管线创建失败时不替换当前内容。
     pub fn reload_project_materials(&mut self, context: &GpuContext) -> Result<bool, String> {
+        self.material_stats = MaterialUpdateStats::default();
+        let start = std::time::Instant::now();
         let next = self.meshes.materials.reload(&self.meshes.reader.paths)?;
+        self.material_stats.read_us = start.elapsed().as_micros() as u64;
         self.replace_materials(context, next)
     }
 
@@ -173,8 +202,11 @@ impl Renderer {
         context: &GpuContext,
         refs: &[&str],
     ) -> Result<bool, String> {
+        self.material_stats = MaterialUpdateStats::default();
+        let start = std::time::Instant::now();
         let mut next = self.meshes.materials.clone();
         next.preload(&self.meshes.reader.paths, refs.iter().copied())?;
+        self.material_stats.read_us = start.elapsed().as_micros() as u64;
         self.replace_materials(context, next)
     }
 
