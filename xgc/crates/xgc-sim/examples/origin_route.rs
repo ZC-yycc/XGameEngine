@@ -15,8 +15,10 @@ fn pose(x: f64, y: f32, z: f32) -> Transform {
 }
 
 fn main() {
-    let mut world = World::new();
-    let start = START;
+    let position = |x| xgc_world::WorldPoint::new(xgc_world::WorldCell::ZERO, [x, 0., 0.]).unwrap();
+    let initial = position(START);
+    let mut world = World::new_in_cell(initial.cell());
+    let start = initial.offset()[0];
     let actor = world.spawn((pose(start, 2., 0.), GlobalTransform::default()));
     let parent = world.entity(actor).unwrap();
     let child = world.spawn((
@@ -57,10 +59,17 @@ fn main() {
     let mut probe = |index: usize| {
         let absolute = START + index as f64 + 0.25 + 0.001;
         let t = Instant::now();
-        let origin = 0.;
-        let local = absolute - origin;
-        let shifted = false;
-        let commit_ns = 0u64;
+        let point = position(absolute);
+        let shifted = point.cell() != sim.world().origin();
+        let commit_ns = if shifted {
+            let begin = Instant::now();
+            sim.rebase(point.cell());
+            begin.elapsed().as_nanos() as u64
+        } else {
+            0
+        };
+        let origin = sim.world().origin().relative_to(xgc_world::WorldCell::ZERO)[0];
+        let local = point.relative_to(sim.world().origin())[0];
         sim.world_mut()
             .get_mut::<Transform>(actor)
             .unwrap()
@@ -97,6 +106,8 @@ fn main() {
         probe(95);
         probe(96);
     }
+    assert_eq!(lost, 0);
+    assert!(worst_root < 0.00001 && worst_child < 0.00001);
     println!(
         "{}",
         serde_json::json!({

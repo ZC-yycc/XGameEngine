@@ -92,6 +92,12 @@ impl World {
 
     fn compute_state_hash(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        // 相同局部场景置于不同分区会命中不同的持久对象。空偏移没有额外状态。
+        if self.origin != crate::WorldCell::ZERO {
+            mix(&mut hash, 0x58474343454c4c);
+            mix(&mut hash, self.origin.x as u64);
+            mix(&mut hash, self.origin.z as u64);
+        }
         // 以下持着 `SORTED_ROWS` 的借用，禁止在哈希路径里回调 `state_hash`
         // （树内没有任何组件实现会在 `get_field` / `hash_into` 里碰 `World`）。
         SORTED_ROWS.with(|slot| {

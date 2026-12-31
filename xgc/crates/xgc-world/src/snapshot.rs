@@ -81,6 +81,8 @@ impl std::fmt::Debug for EntitySnapshot {
 
 #[derive(Clone, Debug)]
 pub struct WorldSnapshot {
+    origin: crate::WorldCell,
+    environment: crate::SceneEnvironment,
     revision: u64,
     next_id: u64,
     entities: Vec<EntitySnapshot>,
@@ -134,6 +136,8 @@ impl World {
             .collect();
         project_schemas.sort_unstable_by_key(|schema| schema.id);
         WorldSnapshot {
+            origin: self.origin,
+            environment: self.environment.clone(),
             revision: self.revision,
             next_id: self.next_id,
             entities,
@@ -168,6 +172,8 @@ impl World {
             let _ = self.despawn_raw(key);
         }
         self.next_id = snapshot.next_id;
+        self.origin = snapshot.origin;
+        self.environment = snapshot.environment.clone();
         self.revision = snapshot.revision;
         for entity in &snapshot.entities {
             self.restore_validated_entity_raw(entity.clone());

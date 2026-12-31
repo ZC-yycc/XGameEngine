@@ -14,6 +14,7 @@ mod collision;
 mod columns;
 mod command;
 mod components;
+mod coordinates;
 mod data;
 mod environment;
 mod f32_column;
@@ -59,6 +60,7 @@ pub use character_components::{
 pub use collision::CollisionEvent;
 pub use command::{Applied, Command, Plan};
 pub use components::{CollisionLayer, GlobalTransform, Name, Parent, Transform, Velocity};
+pub use coordinates::{WorldCell, WorldPoint, CELL_METRES};
 use data::ComponentFactory;
 pub use data::{ComponentData, EntityData, WorldData};
 pub use environment::{LightKind, SceneEnvironment, SceneLight};
@@ -377,6 +379,7 @@ pub(crate) struct EntityMeta {
 
 /// 世界：唯一写者，实体 / archetype / 列都在这里。
 pub struct World {
+    origin: WorldCell,
     metas: Vec<EntityMeta>,
     free: Vec<u32>,
     by_id: HashMap<EntityId, EntityKey>,
@@ -441,6 +444,7 @@ impl Default for World {
 impl World {
     pub fn new() -> Self {
         let mut world = Self {
+            origin: WorldCell::ZERO,
             metas: Vec::new(),
             free: Vec::new(),
             by_id: HashMap::new(),

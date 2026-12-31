@@ -390,6 +390,42 @@ pub struct RapierPhysicsSystem {
     motion: BodyMotionHandle,
 }
 
+impl crate::Simulation {
+    /// 在两次固定步之间切换水平坐标原点。地面高度、局部亲子关系、速度和碰撞身份不变。
+    /// 返回旧坐标转新坐标的平移，供宿主同步其他空间数据。
+    pub fn rebase(&mut self, next: xgc_world::WorldCell) -> [f32; 3] {
+        if self.world.origin() == next {
+            return [0.; 3];
+        }
+        let system = self
+            .schedule
+            .system::<RapierPhysicsSystem>()
+            .expect("默认调度必须包含物理系统");
+        let mut backend = system.world.lock().unwrap_or_else(|p| p.into_inner());
+        let shift = self.world.rebase_coordinates(next);
+        backend.translate_frame(shift);
+        shift
+    }
+}
+
+impl RapierWorld {
+    fn translate_frame(&mut self, shift: [f32; 3]) {
+        if self.bodies.is_empty() {
+            return;
+        }
+        let delta = Vector3::from(shift);
+        for (_, body) in self.bodies.iter_mut() {
+            body.set_translation(body.translation() + delta, false);
+        }
+        // 当步的查询句柄仍在外部持有，不能等下次物理步才刷新碰撞体和查询树。
+        self.bodies
+            .propagate_modified_body_positions_to_colliders(&mut self.colliders);
+        self.query.update(&self.colliders);
+        // 下一步刷新宽相。保留刚体及碰撞体句柄、连接、睡眠和接触边沿。
+        self.pipeline_initialized = false;
+    }
+}
+
 impl Default for RapierPhysicsSystem {
     fn default() -> Self {
         let world = Arc::new(Mutex::new(RapierWorld::new()));

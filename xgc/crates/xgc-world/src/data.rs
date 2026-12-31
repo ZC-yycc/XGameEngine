@@ -385,6 +385,8 @@ impl World {
 
         let attachments = self.fresh_attachments(mounts.into_iter())?;
         before_replace(self);
+        // 场景文档只含所属场景内的变换，切场不能继承上一关运行期的参考系。
+        self.origin = crate::WorldCell::ZERO;
         self.host_ui_input = None;
         self.clear_raycast_handle();
         self.clear_body_motion_handle();
