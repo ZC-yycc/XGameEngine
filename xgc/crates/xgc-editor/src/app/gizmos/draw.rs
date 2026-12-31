@@ -290,10 +290,7 @@ impl EditorApp<'_> {
         let (matrix, eye) = self.orbit.view(size);
         View {
             app: self,
-            world: self
-                .gizmo
-                .as_ref()
-                .map_or_else(|| self.state.world(), |d| &d.world),
+            world: crate::app::handles::scene_world(&self.state, self.gizmo.as_ref()),
             matrix,
             eye,
             rect,

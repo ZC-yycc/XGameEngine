@@ -38,10 +38,7 @@ impl EditorApp<'_> {
             }
             return;
         }
-        let world = self
-            .gizmo
-            .as_ref()
-            .map_or_else(|| self.state.world(), |drag| &drag.world);
+        let world = crate::app::handles::scene_world(&self.state, self.gizmo.as_ref());
         if let Some(shape) = world
             .key(id)
             .and_then(|key| ColliderSnapshot::read(world, key).ok())

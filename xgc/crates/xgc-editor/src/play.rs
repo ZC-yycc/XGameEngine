@@ -177,6 +177,7 @@ impl EditorState {
             runner.preferences().apply_bindings(map);
         }
         self.play_log.check_resources(runner.world(), &assets);
+        self.invalidate_previews();
         self.play = Some(PlaySession {
             inspector_pin: None,
             assets,

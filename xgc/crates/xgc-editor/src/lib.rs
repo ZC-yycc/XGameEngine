@@ -22,6 +22,7 @@ pub use assets_ops::{AssetEntry, AssetKind};
 pub use transform_ops::snap;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_host::{FixedStepClock, ScriptedRunner};
@@ -113,6 +114,8 @@ struct SceneFile {
 
 pub struct EditorState {
     world: World,
+    /// 仅标识本次编辑上下文。修订号随撤销回退，无法区分不同历史分支或重开的场景。
+    edit_context: Arc<()>,
     /// 单世界没有项目声明，只有独立组件目录。
     registry: Registry,
     file: Option<SceneFile>,
@@ -141,6 +144,7 @@ impl Default for EditorState {
 impl EditorState {
     pub fn new(world: World) -> Self {
         Self {
+            edit_context: Arc::new(()),
             registry: world.registry(),
             world,
             file: None,
@@ -290,11 +294,17 @@ impl EditorState {
             .map_or(&[], |session| session.runner.particle_quads())
     }
 
+    fn invalidate_previews(&mut self) {
+        // 只有尚未结束的预览持有同一标识时才分配新标识，不必逐帧比较世界快照。
+        Arc::make_mut(&mut self.edit_context);
+    }
+
     /// 独占借用可绕过命令直接写组件，取得借用即视为一次编辑。只读调用用 world()。
     pub fn world_mut(&mut self) -> Option<&mut World> {
         if self.play.is_some() {
             None
         } else {
+            self.invalidate_previews();
             if let Some(before) = self.prepare_untracked_edit() {
                 self.record_undo(before);
             }
@@ -313,6 +323,9 @@ impl EditorState {
         match &mut self.play {
             Some(session) => session.selected = id,
             None => {
+                if self.selected != id {
+                    self.invalidate_previews();
+                }
                 self.group.clear();
                 self.selected = id;
             }
@@ -335,6 +348,7 @@ impl EditorState {
         if items.len() < 2 {
             self.select(items.first().copied());
         } else {
+            self.invalidate_previews();
             self.selected = None;
             self.group = items;
         }

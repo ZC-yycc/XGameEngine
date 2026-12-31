@@ -283,3 +283,49 @@ fn handle_drag_center_scales_all_axes_proportionally_in_one_edit() {
     assert!(app.state.redo().unwrap());
     assert_eq!(app.state.entity_scale(id), Some([x, y, z]));
 }
+
+#[test]
+fn release_cannot_overwrite_another_history_branch_with_the_same_revision() {
+    let mut app = EditorApp::new(EditorState::demo(), Default::default());
+    let id = app.state.entities()[1].id;
+    app.state.select(Some(id));
+    app.state.set_entity_scale(id, [4.; 3]).unwrap();
+    let revision = app.state.world().revision();
+
+    let ctx = egui::Context::default();
+    let start = egui::pos2(442., 225.);
+    let end = start + egui::vec2(60., 0.);
+    run_frame(&ctx, &mut app, vec![], &mut None);
+    run_frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(start),
+            pointer_button(start, true),
+        ],
+        &mut None,
+    );
+    run_frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(end)],
+        &mut None,
+    );
+    assert!(app.gizmo.is_some());
+    let shown = handles::scene_world(&app.state, app.gizmo.as_ref());
+    assert_ne!(shown.state_hash(), app.state.world().state_hash());
+
+    assert!(app.state.undo().unwrap());
+    app.state.set_entity_scale(id, [3.; 3]).unwrap();
+    assert_eq!(app.state.selected(), Some(id));
+    assert_eq!(app.state.world().revision(), revision);
+    let edited = app.state.world().world_data();
+    let shown = handles::scene_world(&app.state, app.gizmo.as_ref());
+    assert_eq!(shown.world_data(), edited);
+    run_frame(&ctx, &mut app, vec![pointer_button(end, false)], &mut None);
+    assert!(app.gizmo.is_none());
+    assert_eq!(app.state.entity_scale(id), Some([3.; 3]));
+    assert_eq!(app.state.world().world_data(), edited);
+    assert!(app.state.undo().unwrap());
+    assert!(!app.state.can_undo());
+}

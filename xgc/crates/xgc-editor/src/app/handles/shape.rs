@@ -1,5 +1,5 @@
 //! 画出来的每段轴线或圆弧同时用作拾取几何。小角度观察圆环时只取切线，避免反解接近退化的椭圆。
-use super::{egui, project, theme::*, GizmoMode, Triple};
+use super::{egui, project, theme::*, Gizmo, GizmoMode};
 use crate::gizmo::distance_to_segment;
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2};
 use xgc_render::Mat4;
@@ -35,16 +35,8 @@ impl Handle {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Shape {
-    pub center: Triple,
-    pub axes: [Triple; 3],
-    pub length: f32,
-    pub mode: GizmoMode,
-}
-
-impl Shape {
-    pub fn paint(
+impl Gizmo {
+    pub(super) fn paint(
         &self,
         painter: &Painter,
         rect: Rect,

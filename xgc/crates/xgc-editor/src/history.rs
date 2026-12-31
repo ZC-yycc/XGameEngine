@@ -171,6 +171,7 @@ impl EditorState {
 
     fn history_restored(&mut self, restored: bool) {
         if restored {
+            self.invalidate_previews();
             if self.selected.is_some_and(|id| self.world.key(id).is_none()) {
                 self.selected = None;
             }

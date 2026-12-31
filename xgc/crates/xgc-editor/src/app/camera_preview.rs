@@ -193,10 +193,7 @@ impl Preview {
 impl EditorApp<'_> {
     pub(super) fn prepare_camera_preview(&mut self, painter: &mut egui_wgpu::Renderer) {
         let Some(v) = &self.viewport else { return };
-        let world = self
-            .gizmo
-            .as_ref()
-            .map_or_else(|| self.state.world(), |drag| &drag.world);
+        let world = crate::app::handles::scene_world(&self.state, self.gizmo.as_ref());
         let preview = &mut self.camera_preview;
         if !self.state.is_playing() {
             if self.state.selected() != preview.hidden {

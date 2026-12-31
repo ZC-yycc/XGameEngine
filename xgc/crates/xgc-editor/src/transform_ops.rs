@@ -8,6 +8,8 @@
 //!
 //! Gizmo 在预览世界试算，松手时和数值框一样通过 apply_edit_plan 写回。
 
+pub(crate) mod drag;
+
 use xgc_base::EntityId;
 use xgc_world::{plan_transform, GlobalTransform, Transform, TransformIntent};
 

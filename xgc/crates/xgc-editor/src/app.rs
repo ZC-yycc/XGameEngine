@@ -66,7 +66,7 @@ use xgc_world::MeshRenderer;
 use xgc_render::{GpuContext, MeshCache, Renderer};
 
 use crate::gizmo::project;
-use crate::transform_ops::snap;
+use crate::transform_ops::{drag::GizmoMode, snap};
 use crate::{AssetEntry, EditorState};
 use xgc_base::EntityId;
 
@@ -77,13 +77,6 @@ struct Viewport {
     id: egui::TextureId,
     renderer: Renderer,
     context: GpuContext,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum GizmoMode {
-    Translate,
-    Rotate,
-    Scale,
 }
 
 pub struct EditorApp<'a> {
@@ -471,10 +464,7 @@ impl<'a> EditorApp<'a> {
         ) {
             self.status = Some(format!("Cannot frame selection. {err}"));
         }
-        let world = self
-            .gizmo
-            .as_ref()
-            .map_or_else(|| self.state.world(), |drag| &drag.world);
+        let world = crate::app::handles::scene_world(&self.state, self.gizmo.as_ref());
         let scene = || xgc_render::SceneView {
             texture: &viewport.texture,
             camera: self.orbit.view(viewport.size),

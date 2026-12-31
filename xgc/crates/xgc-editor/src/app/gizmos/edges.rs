@@ -87,10 +87,7 @@ impl EditorApp<'_> {
         let Some(viewport) = self.viewport.as_mut() else {
             return;
         };
-        let world = self
-            .gizmo
-            .as_ref()
-            .map_or_else(|| self.state.world(), |d| &d.world);
+        let world = crate::app::handles::scene_world(&self.state, self.gizmo.as_ref());
         let mut edges = Edges::default();
         let (matrix, eye) = camera;
         let result = viewport

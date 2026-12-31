@@ -9,6 +9,10 @@
 | 保存 | 实体与世界的修订号各增加一次。仅预期的局部变换与对应的世界变换可以随之变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 变换手势事务
+
+在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib transform_ops::drag::tests`。[事务测试](../../crates/xgc-editor/src/transform_ops/drag/tests.rs)直接验证预览、提交、取消、吸附、绕分支中心旋转、撤销和保存重开。复现误写时先将三轴缩放设为 4 并开始平移，撤销后另改为 3。即使对象 ID 和修订号都相同，过期拖动也不能把缩放写回 4。当前视口、相机预览和辅助绘制必须同时放弃旧预览。
+
 在仓库根目录运行 `python -B -X utf8 xgc/acceptance/m3-mouse/scripts/test_transform.py -v` 可独立复查[落盘断言](scripts/transform_check.py)。用当前港口场景检查错目标、额外写入、遗漏与重复提交。真实命中、拖动和画面仍需[实窗复跑](#复跑)。
 
 ## 游戏统计与选帧
