@@ -42,6 +42,63 @@
 - [x] [破晓航线 ZIP 解压回放与启动前逐文件核对](xgc/acceptance/dawnline/README.md#核对交接包)
 - [ ] [其他开发者独立制作与干净 Windows 双账户交接](xgc/acceptance/dawnline/README.md#目标机交接)
 
+### 编辑器 UI 框架重构
+
+[执行计划与 Goal 启动指令](xgc/acceptance/m3-mouse/编辑器框架重构.md) / [任务顺序](Docs/差距分析.md#编辑器-ui-框架重构) / [进度读法](xgc/acceptance/m3-mouse/编辑器框架重构.md#进度与交接)
+
+当前任务为 UI01，待启动。下方只统计本轮重构，原面板的历史勾选不计入。
+
+#### 基线与反射
+
+- [ ] [UI01 冻结行为和性能基线](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui01-冻结行为和性能基线)
+- [ ] [UI02 锁定迁移清单与回归用例](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定迁移清单与回归用例)
+- [ ] [UI03 复用反射类型与方法](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui03-复用反射类型与方法)
+- [ ] [UI04 控件树与实例反射](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui04-控件树与实例反射)
+
+#### 窗口与绘制
+
+- [ ] [UI05 原生窗口与共享设备](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui05-原生窗口与共享设备)
+- [ ] [UI06 布局与局部更新](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui06-布局与局部更新)
+- [ ] [UI07 绘制与视口纹理](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui07-绘制与视口纹理)
+- [ ] [UI08 文字与字形回退](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui08-文字与字形回退)
+
+#### 交互与真实编辑
+
+- [ ] [UI09 焦点与事件路由](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui09-焦点与事件路由)
+- [ ] [UI10 主题与通用控件](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui10-主题与通用控件)
+- [ ] [UI11 反射检查与属性编辑](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui11-反射检查与属性编辑)
+- [ ] [UI12 以真实工程验证最短编辑流程](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui12-以真实工程验证最短编辑流程)
+
+#### 工作区与应用入口
+
+- [ ] [UI13 统一工作区与停靠树](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui13-统一工作区与停靠树)
+- [ ] [UI14 原生浮窗与个人布局](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui14-原生浮窗与个人布局)
+- [ ] [UI15 切换唯一编辑器入口](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui15-切换唯一编辑器入口)
+- [ ] [UI16 双视口与试玩时钟](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui16-双视口与试玩时钟)
+
+#### 编辑器功能迁移
+
+- [ ] [UI17 层级与场景操作](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui17-层级与场景操作)
+- [ ] [UI18 Inspector 与编辑事务](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui18-inspector-与编辑事务)
+- [ ] [UI19 资源查找与导入](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui19-资源查找与导入)
+- [ ] [UI20 资源预览与预制体](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui20-资源预览与预制体)
+- [ ] [UI21 工程与场景生命周期](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui21-工程与场景生命周期)
+- [ ] [UI22 偏好与构建工作流](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui22-偏好与构建工作流)
+- [ ] [UI23 日志与诊断工具](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui23-日志与诊断工具)
+
+#### 探针替换与依赖清零
+
+- [ ] [UI24 替换测试及实窗探针](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui24-替换测试及实窗探针)
+- [ ] [UI25 彻底移除旧依赖](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui25-彻底移除旧依赖)
+- [ ] [UI26 固化依赖门禁](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui26-固化依赖门禁)
+
+#### 整体验收与交付
+
+- [ ] [UI27 全量操作与三档复核](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui27-全量操作与三档复核)
+- [ ] [UI28 同机性能与呈现复测](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui28-同机性能与呈现复测)
+- [ ] [UI29 干净构建与交付回归](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui29-干净构建与交付回归)
+- [ ] [UI30 合入与远端核验](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui30-合入与远端核验)
+
 ### 编辑器面板
 
 - [x] [56 张基线截图逐图评审与可视化工具盘点](Docs/差距分析.md#逐图评审)

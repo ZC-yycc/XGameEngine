@@ -18,7 +18,8 @@
 | 需求 | 入口 |
 |---|---|
 | 构建、准备和启动 XGame | [仓库使用指南](../README.md) |
-| 在新会话继续开发编辑器窗口 | [启动提示词、交接步骤与首条复验](../xgc/acceptance/m3-mouse/编辑器窗口交接.md) |
+| 跟踪编辑器 UI 框架重构 | [进度台账](../ROADMAP.md#编辑器-ui-框架重构)、[Goal 启动指令、任务与验收](../xgc/acceptance/m3-mouse/编辑器框架重构.md) |
+| 复查编辑器窗口行为 | [交接步骤与双视口复验](../xgc/acceptance/m3-mouse/编辑器窗口交接.md) |
 | 使用编辑器、播放器、打包与签发 | [XGC 用户指南](../xgc/docs/user-guide.md) |
 | 查命令、格式、权限与 MCP 接口 | [XGC 参考](../xgc/docs/reference.md) |
 | 编写 Lua 脚本 | [脚本 API](脚本API.md) |
