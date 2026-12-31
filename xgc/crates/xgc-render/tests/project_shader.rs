@@ -242,6 +242,44 @@ fn texture_arrays_keep_layers_and_average_minified_linear_light() {
     png_file(&root.0, 4, [0, 255, 0, 255], side);
     assert!(renderer.reload_project_materials(&gpu).unwrap());
     assert_eq!(centers(&draw(&gpu, &mut renderer, &world))[1], [0, 255, 0]);
+    let stats = renderer.material_update_stats();
+    assert_eq!(
+        (
+            stats.decoded_layers,
+            stats.copied_layers,
+            stats.shared_arrays
+        ),
+        (1, 2, 2)
+    );
+    assert_eq!(stats.uploaded_bytes, 64 * 64 * 4);
+    // 只改变密度时复用三组视图。再交换两层身份，验证复制的缩小级和层序。
+    let material = |i: u32, id: u32, scale: f32| {
+        fs::write(
+            root.0.join(format!("{i}.mat")),
+            format!("(maps:Some((albedo:Some(\"guid://{id:032x}\"),uv_scale:{scale:?})))"),
+        )
+        .unwrap()
+    };
+    material(0, 3, 16.);
+    assert!(renderer.reload_project_materials(&gpu).unwrap());
+    let stats = renderer.material_update_stats();
+    assert_eq!(
+        (
+            stats.decoded_layers,
+            stats.uploaded_bytes,
+            stats.shared_arrays
+        ),
+        (0, 0, 3)
+    );
+    material(0, 5, 1.);
+    material(2, 3, 16.);
+    assert!(renderer.reload_project_materials(&gpu).unwrap());
+    let stats = renderer.material_update_stats();
+    assert_eq!((stats.decoded_layers, stats.copied_layers), (0, 3));
+    let pixels = centers(&draw(&gpu, &mut renderer, &world));
+    assert_eq!(pixels[0], [0, 255, 0]);
+    assert!((126..=130).contains(&pixels[2][0]));
+    assert_eq!(pixels[2], pixels[3]);
     assert_eq!(renderer.surface_installations(), 1);
 }
 
@@ -270,6 +308,103 @@ fn centers(image: &[u8]) -> [[u8; 3]; 4] {
         let at = (32 * 256 + 32 + 64 * i) * 4;
         image[at..at + 3].try_into().unwrap()
     })
+}
+
+fn finish_update(gpu: &GpuContext, renderer: &mut Renderer, id: u64) -> Result<bool, String> {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some((done, result)) = renderer.poll_material_update(gpu) {
+            assert_eq!(done, id);
+            return result;
+        }
+        assert!(start.elapsed().as_secs() < 30, "后台更新超时");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn prewarming_already_read_assets_must_install_missing_gpu_state() {
+    let (root, _) = fixture();
+    let gpu = GpuContext::headless().unwrap();
+    let mut cache = MeshCache::with_assets(paths(&root.0));
+    assert!(cache.material("1.mat").unwrap().is_some());
+    let mut renderer = Renderer::new(cache);
+    let id = renderer.request_material_preload(&gpu, &["1.mat"]).unwrap();
+    assert!(finish_update(&gpu, &mut renderer, id).unwrap());
+    assert_eq!(renderer.surface_installations(), 1);
+    assert!(!renderer
+        .preload_project_materials(&gpu, &["1.mat"])
+        .unwrap());
+    renderer.set_surface_shader(&gpu, "override", RAIN).unwrap();
+    assert!(renderer.clear_surface_shader());
+    assert!(renderer
+        .preload_project_materials(&gpu, &["1.mat"])
+        .unwrap());
+    assert_eq!(renderer.surface_installations(), 3);
+}
+
+#[test]
+fn background_updates_publish_only_latest_complete_generation() {
+    let (root, world) = fixture();
+    let gpu = GpuContext::headless().unwrap();
+    let mut renderer = Renderer::new(MeshCache::with_assets(paths(&root.0)));
+    renderer.set_sample_count(1);
+    let id = renderer
+        .request_material_preload(&gpu, &["0.mat", "1.mat", "2.mat", "3.mat"])
+        .unwrap();
+    assert!(finish_update(&gpu, &mut renderer, id).unwrap());
+    let before = draw(&gpu, &mut renderer, &world);
+    let rock = root.0.join("Shaders/Rock.wgsl");
+    fs::write(&rock, ROCK.replace("s.strength", "missing")).unwrap();
+    fs::write(root.0.join("3.mat"), binding(1, 0.75)).unwrap();
+    let id = renderer.request_material_reload(&gpu).unwrap();
+    assert!(finish_update(&gpu, &mut renderer, id)
+        .unwrap_err()
+        .contains("Rock.wgsl:2:"));
+    assert_eq!(before, draw(&gpu, &mut renderer, &world));
+    let mut id = renderer.request_material_reload(&gpu).unwrap();
+    for i in 0..100 {
+        fs::write(&rock, if i % 2 == 0 { "fn xgc_surface(" } else { RAIN }).unwrap();
+        let next = renderer.request_material_reload(&gpu).unwrap();
+        assert_ne!(next, id);
+        id = next;
+    }
+    assert_eq!(before, draw(&gpu, &mut renderer, &world));
+    assert!(finish_update(&gpu, &mut renderer, id).unwrap());
+    assert_eq!(renderer.surface_installations(), 2);
+    let after = draw(&gpu, &mut renderer, &world);
+    assert_eq!(centers(&after)[2..], [[255, 0, 0], [191, 0, 0]]);
+    fs::write(&rock, ROCK).unwrap();
+    let id = renderer.request_material_reload(&gpu).unwrap();
+    renderer.set_sample_count(4);
+    assert!(finish_update(&gpu, &mut renderer, id)
+        .unwrap_err()
+        .contains("采样"));
+    renderer.set_sample_count(1);
+    assert_eq!(after, draw(&gpu, &mut renderer, &world));
+    let second = GpuContext::headless().unwrap();
+    let id = renderer.request_material_reload(&gpu).unwrap();
+    assert!(finish_update(&second, &mut renderer, id)
+        .unwrap_err()
+        .contains("设备"));
+    assert_eq!(after, draw(&gpu, &mut renderer, &world));
+    // 新设备需新渲染器，无权接收旧设备已完成的候选。
+    let mut replacement = Renderer::new(MeshCache::with_assets(paths(&root.0)));
+    let id = replacement
+        .request_material_preload(&second, &["0.mat", "1.mat", "2.mat", "3.mat"])
+        .unwrap();
+    assert!(finish_update(&second, &mut replacement, id).unwrap());
+    assert_eq!(
+        centers(&draw(&second, &mut replacement, &world))[2],
+        [0, 0, 255]
+    );
+    // 同步请求取消未发布的异步更新，即使同步操作没有引入新数据。
+    renderer.request_material_reload(&gpu).unwrap();
+    fs::write(&rock, RAIN).unwrap();
+    assert!(!renderer.reload_project_materials(&gpu).unwrap());
+    let id = renderer.request_material_reload(&gpu).unwrap();
+    assert!(!finish_update(&gpu, &mut renderer, id).unwrap());
+    assert_eq!(after, draw(&gpu, &mut renderer, &world));
 }
 
 #[test]

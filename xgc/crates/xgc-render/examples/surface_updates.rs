@@ -207,7 +207,7 @@ fn main() {
         }
         return;
     }
-    assert!(repeats > 0 && repeats.is_multiple_of(2));
+    assert!(repeats > 0 && repeats % 2 == 0);
     for (op, file, from, to) in [
         ("uv", "Rock.mat", "uv_scale: 2.0", "uv_scale: 1.0"),
         ("map", "StoneBase.png", "", ""),

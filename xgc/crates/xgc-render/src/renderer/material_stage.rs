@@ -63,11 +63,15 @@ impl Stage {
         };
         stats.read_us = start.elapsed().as_micros() as u64;
         let mut next = result?;
-        if next == *base {
+        // CPU 缓存可能先于渲染器加载，也可能刚撤下整帧覆盖。预热还要核对已安装的 GPU 状态。
+        let missing_maps =
+            self.maps.as_ref().map_or(0, |maps| maps.count) != next.maps.rows().len();
+        let missing_sources = self.sources != next.sources.len();
+        if (self.host || (!missing_maps && !missing_sources)) && next == *base {
             return Ok(None);
         }
-        let sources_changed = next.sources != base.sources || self.sources != next.sources.len();
-        let maps_changed = next.maps != base.maps;
+        let sources_changed = missing_sources || next.sources != base.sources;
+        let maps_changed = missing_maps || next.maps != base.maps;
         // 只有程序或参数改变时，沿用原始压缩数据的共享句柄。
         if !maps_changed {
             next.maps = base.maps.clone();

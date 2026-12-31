@@ -12,6 +12,7 @@ import run
 import shadow_sweep
 import stability
 import surface_report
+import surface_updates
 import window_shadows
 from analyze import summarize
 from parallel import check_workers, paired_delta
@@ -20,6 +21,16 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
 
 class GridTests(unittest.TestCase):
+    def test_material_updates_keep_pixels_and_bound_uploads(self):
+        folder = EVIDENCE / "material-updates"
+        plan, batches = surface_updates.verify(folder / "stream.jsonl")
+        self.assertEqual((plan["rounds"], plan["repeats"]), (10, 4))
+        self.assertNotEqual(plan["files"]["full"], plan["files"]["sync"])
+        self.assertEqual(plan["files"]["sync"], plan["files"]["async"])
+        stress = surface_updates.verify_stress(folder)
+        self.assertGreater(sum(r["waiting_frames"] for r in stress), 0)
+        self.assertEqual(stress[0]["hash"], batches[256, "async"][0][0]["hash"])
+
     def test_relative_output_survives_player_working_directory(self):
         with tempfile.TemporaryDirectory(dir=".") as tmp:
             folder = Path(tmp).resolve().relative_to(Path.cwd().resolve()) / "trial"
@@ -376,6 +387,29 @@ class GridTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             surface_report.report(base, EVIDENCE / "project-tuned-inert.jsonl")
 
+    def test_material_update_windows(self):
+        def header(name):
+            return json.loads((EVIDENCE / f"{name}.jsonl").read_text().splitlines()[0])
+
+        names = ["mapped", "streamed"]
+        binaries = header("updates-window")["binaries"]
+        self.assertEqual(binaries["mapped"], header("maps-coast")["binaries"]["mapped"])
+        self.assertNotEqual(binaries["mapped"], binaries["streamed"])
+        for tag, bodies, rounds, earlier in (("window", 16128, 20, "maps-coast"),
+                                            ("heavy", 20736, 5, "maps-stress")):
+            actual = self.check_shadow_windows(f"updates-{tag}", names, binaries, bodies,
+                                               rounds, "coast", surface_all=True)
+            image = json.loads((EVIDENCE / f"{earlier}.jsonl").read_text().splitlines()[1])
+            self.assertEqual(actual[0], image["rgba_sha256"])
+        for repeat in ("b", "c", "d"):
+            other = self.check_shadow_windows(f"updates-heavy-{repeat}", names, binaries,
+                                              20736, 5, "coast", surface_all=True)
+            self.assertEqual(actual, other)
+        long = self.check_shadow_windows("updates-long", ["streamed"],
+                                         {"streamed": binaries["streamed"]},
+                                         20736, 1, "coast", frames=6000)
+        self.assertEqual(actual, long)
+
     def test_surface_texture_arrays(self):
         def header(file):
             return json.loads((EVIDENCE / file).read_text().splitlines()[0])
@@ -486,7 +520,7 @@ class GridTests(unittest.TestCase):
                     self.assertGreater(r["compile_us"], 0)
                 else:
                     self.assertNotIn("compile_us", r)
-                if shader in ("neutral", "coast") and side == "mapped":
+                if shader in ("neutral", "coast") and (surface_all or side == names[-1]):
                     size, layers = (4, 3) if shader == "neutral" else (256, 6)
                     texels = sum((size >> i) ** 2 for i in range(size.bit_length()))
                     self.assertEqual(r["map_bytes"], texels * layers * 4)

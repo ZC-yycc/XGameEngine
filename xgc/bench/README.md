@@ -281,6 +281,40 @@ python -B -X utf8 bench/engines/surface_report.py (Get-ChildItem bench/evidence/
 
 `map_bytes` 为每层各级像素数乘以 RGBA8 的四个字节。共用层只算一次。`compile_us` 到同步预热返回为止，包括文件、解码和发出 GPU 工作。`ready_us` 从同一起点到显式提交并等待设备完成。两者不能相加，均不计入稳态采样，也不能当作 GPU 着色时间。PNG 依原始字节求摘要，文本与 WGSL 各自按 Git 检出行尾复核。
 
+### 海岸材质的预热与热重载
+
+在 `xgc/` 分别从 `6a80c50` 和当前实现执行 `cargo build --offline --locked --release -p xgc-render --example surface_updates`。另存为 `../tmp/full.exe` 和 `../tmp/stream.exe`。用独占 Measure 运行，目录及输出文件必须尚未创建。新程序在两种路径使用同一个二进制。独立同步参考最后运行，供图像复核，不能和之前的编译时间直接比较。
+
+```powershell
+$trial = '../tmp/hot'
+New-Item -ItemType Directory $trial
+python -B -X utf8 bench/engines/surface_updates.py "$trial/stream.jsonl" --work $trial --binaries ../tmp/full.exe ../tmp/stream.exe --background
+../tmp/stream.exe prepare "$trial/coast" 256
+foreach ($mode in @('stress','reference')) {
+    ../tmp/stream.exe $mode "$trial/coast" 256 "$trial/$mode" 100 > "$trial/$mode.jsonl"
+    if ($LASTEXITCODE) { throw $mode }
+}
+python -B -X utf8 bench/engines/surface_updates.py "$trial/stream.jsonl" --stress $trial
+```
+
+从[原始证据](evidence/material-updates/stream.jsonl)复算时使用最后一条命令，将 `$trial` 设成 `bench/evidence/material-updates`。十轮内奇数轮先全量、再增量、再后台，偶数轮反序。每个进程预热一次，再分别往返修改 UV、基色和源码各两次。每轮取四次修改的中位数，按进程配对，用 10,000 次自助抽样估计中位变化的 95% 区间。首帧 P95 使用所有修改的最近秩。256² 用项目原图，1024² 按行列平铺四次，考察相同内容在更大贴图下的解码和上传成本。
+
+`host_us` 为调用线程累计耗时，后台只含请求与轮询。计时从写盘结束后的请求开始，`ready_us` 到发布、提交并等待设备完成，`visible_us` 再包含绘制并读回 256 × 128 首帧。后台等待时验证上一帧，`waiting_frames` 和 `waiting_max_us` 记录读回次数与最慢耗时。上述耗时均非 GPU 时间戳，也不含显示器呈现。每次压力测试的有效源码连续提交两遍，仅后一次可发布。分项只统计最终候选，总耗时计入被取代的请求。详见[测量和限制](../../Docs/决策记录.md#项目材质的后台准备和局部替换)。
+
+下列稳态复核使用 `ac1afed` 与 `64df665` 的 `grid_bench` Release 程序，均在计时前主动预热同一组海岸材质。长测另起进程。仍需独占 Measure、全帧采样和逐相位画面核对。
+
+```powershell
+$kit = 'crates/xgc-render/examples/coast'
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/updates-window ../tmp/mapped.exe ../tmp/streamed.exe --count 16128 --identical --rounds 20 --surface $kit --surface-all
+foreach ($name in @('updates-heavy','updates-heavy-b','updates-heavy-c','updates-heavy-d')) {
+    python -B -X utf8 bench/engines/window_shadows.py "../tmp/$name" ../tmp/mapped.exe ../tmp/streamed.exe --count 20736 --identical --rounds 5 --surface $kit --surface-all
+    if ($LASTEXITCODE) { throw $name }
+}
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/updates-long ../tmp/streamed.exe --count 20736 --identical --long --surface $kit
+python -B -X utf8 bench/engines/surface_report.py (Get-ChildItem bench/evidence/updates-*.jsonl).FullName
+python -B -X utf8 bench/engines/surface_report.py (Get-ChildItem bench/evidence/updates-heavy*.jsonl).FullName --combine
+```
+
 ### 分段实窗与旋转阴影
 
 在 `xgc/` 用上节 Release 命令分别保存 `surface.exe`、`band.exe`、`streams.exe`、`resident.exe`。这些是不同提交的程序名，不能复制同一程序充当多组。采集遵守[同机互斥](../../tools/README.md#同机验证互斥)，实窗性能选 Measure，GPU 图像选 Window，隔离本树临时目录。下面的输出目录必须尚不存在。
