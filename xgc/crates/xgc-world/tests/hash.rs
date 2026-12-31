@@ -3,6 +3,35 @@
 use xgc_world::{AnimEvent, Animator, Command, Component, Transform, Value, Velocity, World};
 
 #[test]
+fn column_order_survives_spawn_and_snapshot_restore() {
+    let mut a = World::new();
+    let mut b = World::new();
+    let key = a.spawn((
+        Velocity::default(),
+        Animator::default(),
+        Transform::default(),
+    ));
+    b.spawn((
+        Transform::default(),
+        Animator::default(),
+        Velocity::default(),
+    ));
+    let mut expected = vec![Transform::ID, Velocity::ID, Animator::ID];
+    expected.sort();
+    let entity = a.entity(key).unwrap();
+    let snapshot = a.snapshot();
+    assert_eq!(snapshot.entities()[0].component_ids(), expected);
+    assert_eq!(a.state_hash(), b.state_hash());
+    let mut restored = World::new();
+    restored.restore_snapshot(&snapshot).unwrap();
+    assert_eq!(
+        restored.capture_entity(entity).unwrap().component_ids(),
+        expected
+    );
+    assert_eq!(restored.state_hash(), a.state_hash());
+}
+
+#[test]
 fn animation_events_are_authoring_data_not_state() {
     let mut world = World::new();
     let key = world.spawn((Transform::default(), Animator::default()));

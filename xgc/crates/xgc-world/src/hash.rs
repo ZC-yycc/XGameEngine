@@ -49,10 +49,8 @@ thread_local! {
 impl Archetype {
     pub(super) fn hash_layout(&self) -> &[(super::ComponentId, HashFields)] {
         let layout = self.hash_layout.get_or_init(|| {
-            let mut components: Vec<_> = self.columns.iter().collect();
-            components.sort_by_key(|(component, _)| component.0);
-            components
-                .into_iter()
+            self.columns
+                .iter()
                 .map(|(component, column)| {
                     let fields = match column.f32_schema() {
                         Some(schema) => HashFields::F32(Arc::clone(schema)),

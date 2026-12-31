@@ -259,20 +259,20 @@ impl<T: Component> Column for Vec<T> {
     }
 }
 
+pub use columns::ColumnMap;
+
 struct Archetype {
     entities: Vec<EntityKey>,
     columns: columns::Columns,
-    /// 哈希用的字段布局缓存：`columns` 是 `HashMap`（迭代序不定），而 `state_hash`
-    /// 必须按组件 ID 升序、字段声明序逐项混入才能保证同输入同输出。每帧为每个实体
-    /// 重排一次会让稳态帧分配爆炸（实测 60 帧 10 万次），所以按 archetype 只算一次。
+    /// 列按组件 ID 升序排列，状态哈希所需的字段声明序每个原型只计算一次。
     hash_layout: std::sync::OnceLock<Vec<(ComponentId, hash::HashFields)>>,
 }
 
 impl Archetype {
-    fn new(ids: Vec<ComponentId>) -> Self {
+    fn new() -> Self {
         Self {
             entities: Vec::new(),
-            columns: columns::Columns::new(HashMap::with_capacity(ids.len())),
+            columns: columns::Columns::new(ColumnMap::new()),
             hash_layout: std::sync::OnceLock::new(),
         }
     }
@@ -295,10 +295,10 @@ impl Archetype {
 /// 一次 spawn 携带的组件集合。用元组表达，避免运行期反射开销。
 pub trait Bundle {
     fn component_ids() -> Vec<ComponentId>;
-    fn insert_into(self, columns: &mut HashMap<ComponentId, Box<dyn Column>>);
+    fn insert_into(self, columns: &mut ColumnMap);
 }
 
-fn push<T: Component>(columns: &mut HashMap<ComponentId, Box<dyn Column>>, value: T) {
+fn push<T: Component>(columns: &mut ColumnMap, value: T) {
     let column = columns
         .entry(T::ID)
         .or_insert_with(|| Box::new(Vec::<T>::new()));
@@ -314,7 +314,7 @@ impl Bundle for () {
         Vec::new()
     }
 
-    fn insert_into(self, _columns: &mut HashMap<ComponentId, Box<dyn Column>>) {}
+    fn insert_into(self, _columns: &mut ColumnMap) {}
 }
 
 impl<T: Component> Bundle for (T,) {
@@ -322,7 +322,7 @@ impl<T: Component> Bundle for (T,) {
         vec![T::ID]
     }
 
-    fn insert_into(self, columns: &mut HashMap<ComponentId, Box<dyn Column>>) {
+    fn insert_into(self, columns: &mut ColumnMap) {
         push(columns, self.0);
     }
 }
@@ -332,7 +332,7 @@ impl<A: Component, B: Component> Bundle for (A, B) {
         vec![A::ID, B::ID]
     }
 
-    fn insert_into(self, columns: &mut HashMap<ComponentId, Box<dyn Column>>) {
+    fn insert_into(self, columns: &mut ColumnMap) {
         push(columns, self.0);
         push(columns, self.1);
     }
@@ -343,7 +343,7 @@ impl<A: Component, B: Component, C: Component> Bundle for (A, B, C) {
         vec![A::ID, B::ID, C::ID]
     }
 
-    fn insert_into(self, columns: &mut HashMap<ComponentId, Box<dyn Column>>) {
+    fn insert_into(self, columns: &mut ColumnMap) {
         push(columns, self.0);
         push(columns, self.1);
         push(columns, self.2);
@@ -355,7 +355,7 @@ impl<A: Component, B: Component, C: Component, D: Component> Bundle for (A, B, C
         vec![A::ID, B::ID, C::ID, D::ID]
     }
 
-    fn insert_into(self, columns: &mut HashMap<ComponentId, Box<dyn Column>>) {
+    fn insert_into(self, columns: &mut ColumnMap) {
         push(columns, self.0);
         push(columns, self.1);
         push(columns, self.2);
@@ -841,7 +841,7 @@ impl World {
             return index;
         }
         let index = self.archetypes.len() as u32;
-        self.archetypes.push(Archetype::new(ids.to_vec()));
+        self.archetypes.push(Archetype::new());
         self.archetype_index.insert(ids.to_vec(), index);
         index
     }

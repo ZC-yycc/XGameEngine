@@ -102,12 +102,8 @@ impl World {
     pub fn capture_entity(&self, id: EntityId) -> Option<EntitySnapshot> {
         let (_, meta) = self.meta_by_id(id)?;
         let arch = self.archetypes.get(meta.archetype as usize)?;
-        let mut component_ids: Vec<_> = arch.columns.keys().copied().collect();
-        component_ids.sort_by_key(|component| component.0);
-
-        let mut components = Vec::with_capacity(component_ids.len());
-        for component in component_ids {
-            let column = arch.columns.get(&component)?;
+        let mut components = Vec::with_capacity(arch.columns.len());
+        for (&component, column) in arch.columns.iter() {
             let mut single = column.empty_like();
             single.push_from(column.as_ref(), meta.row as usize);
             components.push((component, single));

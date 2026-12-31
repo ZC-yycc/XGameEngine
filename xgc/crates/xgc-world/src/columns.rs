@@ -2,21 +2,22 @@
 //! 只移动相机误当成重写所有可绘制实体。列的移出、恢复和批量写也必须经过同一入口。
 
 use super::{Column, Component, ComponentId, GlobalTransform, Transform, World};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
-type Map = HashMap<ComponentId, Box<dyn Column>>;
+// 原型通常只有少量列。短有序节点直接比较组件编号，逐实体访问无需重复散列。
+pub type ColumnMap = BTreeMap<ComponentId, Box<dyn Column>>;
 
 pub(super) struct Columns {
-    data: Map,
+    data: ColumnMap,
     stamp: OnceLock<u64>,
     non_transform: OnceLock<u64>,
 }
 
 impl Columns {
-    pub(super) fn new(data: Map) -> Self {
+    pub(super) fn new(data: ColumnMap) -> Self {
         Self {
             data,
             stamp: OnceLock::new(),
@@ -69,15 +70,15 @@ fn version(stamp: &OnceLock<u64>) -> u64 {
 }
 
 impl Deref for Columns {
-    type Target = Map;
+    type Target = ColumnMap;
 
-    fn deref(&self) -> &Map {
+    fn deref(&self) -> &ColumnMap {
         &self.data
     }
 }
 
 impl DerefMut for Columns {
-    fn deref_mut(&mut self) -> &mut Map {
+    fn deref_mut(&mut self) -> &mut ColumnMap {
         self.stamp.take();
         self.non_transform.take();
         &mut self.data
