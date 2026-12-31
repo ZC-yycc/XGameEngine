@@ -393,6 +393,21 @@ python -B -X utf8 bench/engines/parallel.py roots-limit 1000000s 1200000s 139810
 - [层级探针](../crates/xgc-sim/tests/hierarchy_grid.rs)每档预热 24 步、采 100 步。十万独立网格仅动相机，五万动态网格每步改所有物体及相机的位置。只计 `HierarchySystem::run`，计时外逐行核对位置、修订号增量与末态哈希。稳态要求零分配，网格原型版本变化次数应分别为 0 和 100。保留[十万节点深树](../crates/xgc-sim/tests/m0_bench.rs)作配对回归。
 - [实窗网格](../crates/xgc-player/examples/grid_bench.rs)沿用上面的三种运动规则。独立静态每帧执行层级系统，批量静态预热后只改相机全局值。单线程十万独立静态的本机目标为五轮 P95 中位数不超过 1000/60 ms。加档单列每轮达标数，保持画面、绘制与可见实例校验。显式 `s` 档可测至 1,398,101 个物体，`d` 和无后缀的混合档仍限 80 万。独显型号、驱动和负载见[独立物体实测](../../Docs/决策记录.md#独立物体的变换传播)。此目标独立于 S1 静态城的光照和阴影预算。
 
+## 百公里处的固定步与时间稳定性
+
+从 `xgc/` 执行。按[同机验证互斥](../../tools/README.md#同机验证互斥)先编译，计时独占机器，图像回读单独串行。每个版本分别在独立候选树运行 `cargo build --locked --release -p xgc-sim --example origin_route`，保留不同名称的可执行文件。绝对坐标、首次换原点、静止跳步、层级复用和补齐边界行为的对应提交见[决策记录](../../Docs/决策记录.md#百公里处的跨区固定步与时间稳定性)。
+
+```powershell
+python -B -X utf8 bench/engines/origin_route.py bench/evidence/origin-route.jsonl
+python -B -X utf8 bench/engines/origin_route.py bench/evidence/origin-shifted.jsonl
+python -B -X utf8 bench/engines/origin_route.py bench/evidence/origin-tracked.jsonl
+python -B -X utf8 bench/engines/origin_route.py bench/evidence/origin-verified.jsonl
+cargo test --locked -p xgc-render --test shadows moving_origin_preserves -- --nocapture
+```
+
+- 新采集用未存在的文件名代替证据路径，追加 `--binaries <旧程序> <新程序>`。首次换原点不加选项，第二对加 `--optimized`，第三对加 `--hierarchy`，补齐坡面与孤立节点后加 `--verified`。至少五对进程，顺序逐轮反转，记录程序摘要。路线每步写入一个根的位置，推进模拟并向下发射一条射线。换区步统计包含原点提交。程序内部记录纳秒，报告换算为微秒，各轮最近秩 P99 取中位数，最慢步取全批最大。
+- [阴影运动序列](../crates/xgc-render/tests/shadows.rs)用独立的两套视图和 TAA 历史渲染相同的俯视运动。一套固定原点，另一套在第 16 帧同时改变 XZ 单元，帧编号从 0 起。输出 `ORIGIN` 后的 JSON 记录每帧两个 RGBA 摘要、RGB 绝对差总量、峰值和相邻帧有符号差值变化的绝对值总量。两项总量分别除以 256 × 144 × 3，32 帧各自最大值均须小于 0.05，单通道差的全序列峰值不超过 16。没有 GPU 时跳过不能算通过。用 `python -B -X utf8 bench/engines/test_grid.py` 校验[逐帧证据](evidence/origin-motion.jsonl)与各组交替采样。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

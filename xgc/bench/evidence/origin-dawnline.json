@@ -1,0 +1,160 @@
+{
+  "package": "cda487c7b61e9409f3fabe8e5f12130ab6c2aa2b7f1bce90bc9f48a3ddf750a8",
+  "version": "0.1.3",
+  "zip_path": "\u4ea4\u63a5/Dawnline-Windows.zip",
+  "zip_sha256": "b1c79676530c951fb62ba9307ea7263319bbb51017f9fd097a0bd7ddc060b51a",
+  "gpu": true,
+  "runs": {
+    "walk": {
+      "steps": 185,
+      "end": "1660027fb77fd4cc",
+      "progress": null,
+      "events": [
+        "start 0",
+        "route.fell 0"
+      ],
+      "save_sha256": null
+    },
+    "first": {
+      "steps": 162,
+      "end": "be2d8324a35eed62",
+      "progress": 1,
+      "events": [
+        "start 0",
+        "lamp 1"
+      ],
+      "save_sha256": "23042f99da5a8d4fc3db3da2caac071e7cc30e732bfdb413730b4359c32797f3"
+    },
+    "fall": {
+      "steps": 185,
+      "end": "fbdb3a298fdcf9f5",
+      "progress": 1,
+      "events": [
+        "route.resume 1",
+        "route.fell 1"
+      ],
+      "save_sha256": "23042f99da5a8d4fc3db3da2caac071e7cc30e732bfdb413730b4359c32797f3"
+    },
+    "rescue": {
+      "steps": 90,
+      "end": "ef5b4ca849b33e3f",
+      "progress": 1,
+      "events": [
+        "route.resume 1",
+        "route.reset 1"
+      ],
+      "save_sha256": "23042f99da5a8d4fc3db3da2caac071e7cc30e732bfdb413730b4359c32797f3"
+    },
+    "second": {
+      "steps": 225,
+      "end": "619e5a84898973f1",
+      "progress": 2,
+      "events": [
+        "route.resume 1",
+        "lamp 2"
+      ],
+      "save_sha256": "26152189e1706c2fdc58d58f1dff88166b965038d11bcbf3202c0b50b01a74e9"
+    },
+    "finish": {
+      "steps": 225,
+      "end": "e5f237accb2330bb",
+      "progress": 3,
+      "events": [
+        "route.resume 2",
+        "lamp 3",
+        "crossing 3",
+        "summit"
+      ],
+      "save_sha256": "29eb54301713817fde82683c99a75cc3dd4be50f9ccd467d99b8ed1d6f31ab27"
+    },
+    "completed": {
+      "steps": 45,
+      "end": "40cb0a188b2330bb",
+      "progress": 3,
+      "events": [
+        "crossing 3",
+        "summit"
+      ],
+      "save_sha256": "29eb54301713817fde82683c99a75cc3dd4be50f9ccd467d99b8ed1d6f31ab27"
+    },
+    "again": {
+      "steps": 70,
+      "end": "2577a133f02568d2",
+      "progress": 0,
+      "events": [
+        "crossing 3",
+        "summit",
+        "restart 0"
+      ],
+      "save_sha256": "52c4aa40e2d6c83720f1b1e15ea22285aed49b4fbbc003b00053025e714b67b5"
+    },
+    "zero": {
+      "steps": 50,
+      "end": "a79b806111ea717a",
+      "progress": 0,
+      "events": [
+        "route.resume 0"
+      ],
+      "save_sha256": "52c4aa40e2d6c83720f1b1e15ea22285aed49b4fbbc003b00053025e714b67b5"
+    },
+    "damaged": {
+      "steps": 45,
+      "end": "ea0ba82b93f3dd1a",
+      "progress": null,
+      "events": [
+        "unreadable"
+      ],
+      "save_sha256": "45f2e61ae77b7f8970cc20ce83b49309ccfebf5a80bbba60b4f50f71b98ba7e3"
+    },
+    "full": {
+      "steps": 555,
+      "end": "4e00d1908b2330bb",
+      "progress": 3,
+      "events": [
+        "start 0",
+        "lamp 1",
+        "lamp 2",
+        "lamp 3",
+        "crossing 3",
+        "summit"
+      ],
+      "save_sha256": "35808a38a8f27c3cb7c7337eef22869fbe655d2fc520631630cc111fd73fb1b5"
+    },
+    "rhythm": {
+      "steps": 555,
+      "end": "4e00d1908b2330bb",
+      "progress": 3,
+      "events": [
+        "start 0",
+        "lamp 1",
+        "lamp 2",
+        "lamp 3",
+        "crossing 3",
+        "summit"
+      ],
+      "save_sha256": "0c56b43bb99bf3cdfa807d1cd7675704d434a3cf79860efc932eb47faaf05766"
+    }
+  },
+  "artifacts_sha256": {
+    "walk/trace.txt": "c0c3f2bbcbfe42b943c3976c1c13839ed66b806f28220e158407d22d19c7b34a",
+    "first/trace.txt": "6f2961161f3e290eea8f86be9f243a61fcc462652be32bbcb0c0c211ce2b95f8",
+    "fall/trace.txt": "e96538d20f6a5dfe677d382f0a81b99c75b6258a714e052d30edef98bf32b421",
+    "rescue/trace.txt": "3c22919111557f52a9afbd722d9fda159d132e05511fd59fa8524699a8bae787",
+    "second/trace.txt": "2e59c33bd8e5a80e55ab192366ac6ba3f69cbf6c4b9bc954941713a4c677a21a",
+    "finish/trace.txt": "5ffe3c21e6784618b696a3f35560ee64ee7c6ee8fe5ce6033b95a9439ab73798",
+    "completed/trace.txt": "3fdfaaf28dcbe4dd49352e20cafc0209335d557f8323d2a903f2d54f4261686a",
+    "again/trace.txt": "7095300cb9bd72e7924ed22d84f64660ae7d4bb51764ec96d173bdc80906e0e6",
+    "zero/trace.txt": "be9cd36ee25fec743c69e90c3df0a8531564cdf8b66da8d139355a5dca515700",
+    "damaged/trace.txt": "960c6997dbaf839a62a23fca5f96a766bff402e9ae4fc989efefd70060301bc1",
+    "damaged/frame-20.png": "a5a82fd32130a1e0be05a7050bfa88c0bd6e40ba120eb49f454be0073158d930",
+    "damaged/frame-20.hud.txt": "ac77232fbe4545907d36bc8b39e6aa1f7d06c02e062477ce91ecaed7fcf3fd4d",
+    "full/trace.txt": "82e41eb2458689234ac504b36f7189efce034c14be70639337178921e1834e35",
+    "full/frame-1.png": "33eee51693618d9f259b85a180cba26473e443734f0d2157cb7612c9dc63a807",
+    "full/frame-1.hud.txt": "27b42b7c32c0bb46226fa3e62d9c50830f7dc4e20fa54937e1352fbad64b28d1",
+    "full/frame-135.png": "d562fbfb597d12e84d864095791508bc56480dfed29e00dfb4e99b5d83f4734c",
+    "full/frame-135.hud.txt": "3bcb284b3531bf739f114c5d3dd25e8572a644965cba4837993aca0ea8928155",
+    "full/frame-507.png": "a2b109ce3d3ebcaf78888cb062ed4238dde2bad64c4fcb2ba6b11797e487648e",
+    "full/frame-507.hud.txt": "9b00d9415a47d95a3c858241cfa8091bd6369141869979eda15ad86446aec97d",
+    "rhythm/trace.txt": "808ca12dcd169c239a5afd372a204fbadf0662eae232d3c54cd6f24ac169eef9"
+  }
+}

@@ -135,7 +135,7 @@ def replay(player, source, work, game_id, gpu):
         slot = home / "XGC/Automation" / game_id / "Saves/ridge.sav"
         if name == "damaged":
             slot.parent.mkdir(parents=True)
-            slot.write_bytes(b"(format_version: 1,")
+            slot.write_bytes(b"(format_version: 2,")
         before = slot.read_bytes() if slot.exists() else None
         script, result = work / (name + ".txt"), work / name
         script.write_text(f"frames {steps}\n" + "".join("%s %s %s\n" % row for row in keys),
@@ -155,7 +155,11 @@ def replay(player, source, work, game_id, gpu):
         elif leg is None:
             require(not slot.exists(), "未点亮信标就产生进度")
         else:
-            match = re.search(r'"leg": Number\((\d+)(?:\.0)?\)', slot.read_text(encoding="utf8"))
+            saved = slot.read_text(encoding="utf8")
+            require(re.search(r"\bformat_version:\s*2,", saved), f"{result} 存档版本不符")
+            require(re.search(r"\borigin:\s*\(\s*x:\s*0,\s*z:\s*0,?\s*\)", saved),
+                    f"{result} 关卡存档未保留零点")
+            match = re.search(r'"leg": Number\((\d+)(?:\.0)?\)', saved)
             require(match and int(match[1]) == leg, f"{result} 落盘进度应为 {leg}")
             if name in ("fall", "rescue", "completed", "zero"):
                 require(before == slot.read_bytes(), f"{result} 意外改写存档")
@@ -170,7 +174,8 @@ def replay(player, source, work, game_id, gpu):
             for scene in scenes:
                 require(any(r["scene"] == scene and int(r["pcm_nonzero"]) > 0 for r in rows),
                         f"{scene} 全程静音")
-        reports[name] = dict(steps=steps, end=rows[-1]["world_hash"], progress=leg, events=events)
+        reports[name] = dict(steps=steps, end=rows[-1]["world_hash"], progress=leg, events=events,
+                             save_sha256=hashlib.sha256(slot.read_bytes()).hexdigest() if slot.exists() else None)
     require(not list(work.rglob("Player")), "回放写入了玩家域")
     return reports
 
@@ -211,21 +216,23 @@ def main():
     require("verified " + manifest["package"] in verify, "独立启动程序未确认包摘要")
     cooked = replay(player, game / "Dawnline.xgpak", out / "package", game_id, args.gpu)
     require(reports == cooked, "回放结果不同")
+    artifacts_sha256 = {}
     for name in reports:
         artifacts = ["trace.txt"]
         if args.gpu:
             for n in CAPTURES.get(name, ()):
                 artifacts.extend([f"frame-{n}.png", f"frame-{n}.hud.txt"])
         for file in artifacts:
-            require((out / "source" / name / file).read_bytes() ==
-                    (out / "package" / name / file).read_bytes(), f"{name}/{file} 不一致")
+            data = (out / "source" / name / file).read_bytes()
+            require(data == (out / "package" / name / file).read_bytes(), f"{name}/{file} 不一致")
+            artifacts_sha256[f"{name}/{file}"] = hashlib.sha256(data).hexdigest()
     require(files(game) == install, "游玩改动了安装文件")
     require(hashlib.sha256(packet.read_bytes()).hexdigest() == digest, "验收期间压缩包变化")
     packet.with_suffix(".zip.sha256").write_text(f"{digest}  {packet.name}\n", encoding="ascii")
     delivery = out / "交接"
     summary = dict(package=manifest["package"], version=manifest["version"],
                    zip_path=(delivery / packet.name).relative_to(out).as_posix(),
-                   zip_sha256=digest, gpu=args.gpu, runs=reports)
+                   zip_sha256=digest, gpu=args.gpu, runs=reports, artifacts_sha256=artifacts_sha256)
     (out / "results.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
     packet.parent.rename(delivery)
     print("Dawnline OK", len(reports), "cases x 2", reports["full"]["end"], manifest["package"])

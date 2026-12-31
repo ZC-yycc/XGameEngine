@@ -246,7 +246,7 @@ for line in p.stdout.splitlines():
 | 二进制世界 `XGCB` | **9** | [格式入口](../crates/xgc-store/src/binary.rs)与[实体行](../crates/xgc-store/src/binary/rows.rs)。`pack` 输出到 `Worlds/*.xgcb`，固定小端。每 32 行的首行写全量，后续同布局行可沿用上一行的组件和字段顺序。ID 和修订号逐行独立，组件数最高位置位时低 31 位标记变更字段。组件或字段总数超过 31 时写全量。 |
 | 烹饪产物 `cook.json` | **5** | [包清单摘要](#包清单摘要)覆盖场景目录、ID 水位、输入、渲染、碰撞和文件表。`runtime.game_id` 必填，来自工程，独立世界显式为 `null`。 |
 | 传输清单 `delta.json` | **1** | [增量传输目录](#增量传输目录)只供构建工具使用，运行时仍只读取完整包。 |
-| 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
+| 存档 `Saves/<slot>.sav` | **2** | [存档模型](../crates/xgc-world/src/savegame.rs)规定 `SAVE_FORMAT_VERSION = 2`，必填水平原点 `origin`。RON 文本，原子写，读前校验。 |
 | [玩家设置](user-guide.md#玩家设置) `settings.json` | **1** | [Preferences](../crates/xgc-host/src/preferences.rs) 保存 JSON。字段为 `version`、`language`、`volume`（0–100）、`quality`（`null`、`Low`、`Medium`、`High`）、`bindings`（按动作或轴方向记录的单键覆盖）。 |
 | [游戏译文](user-guide.md#六语界面) `locales.ron` | 无独立版本 | 可选的工程根文件。RON 映射从词条 ID 指向一份或多份按语言代码区分的译文，随包记录摘要。`check` 分别用 `text.catalog`、`text.binding`、`text.reference`、`text.glyph` 标识表结构、输入绑定、静态引用与本机缺字。 |
 | [Windows 导出配置](user-guide.md#配置与命令行) `export.windows.json` | 无独立版本 | 严格 JSON，拒绝未知字段。配置和项目许可文件可随工程另存。 |

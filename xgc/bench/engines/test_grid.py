@@ -8,6 +8,7 @@ from statistics import median
 from unittest.mock import patch
 
 import frame_phases
+import origin_route
 import run
 import shadow_sweep
 import stability
@@ -21,6 +22,59 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
 
 class GridTests(unittest.TestCase):
+    def test_origin_route_keeps_the_same_controls(self):
+        hashes = {}
+        for file, names in [
+            ("route", ["absolute", "relative"]),
+            ("shifted", ["relative", "shifted"]),
+            ("tracked", ["shifted", "tracked"]),
+            ("verified", ["tracked", "verified"]),
+        ]:
+            path = EVIDENCE / f"origin-{file}.jsonl"
+            series = origin_route.verify(path)
+            self.assertEqual(list(series), names)
+            with path.open(encoding="utf8") as stream:
+                binaries = json.loads(next(stream))["binaries"]
+            for name, digest in binaries.items():
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                self.assertEqual(hashes.setdefault(name, digest), digest)
+        self.assertEqual(len(set(hashes.values())), 5)
+
+    def test_origin_motion_keeps_both_temporal_histories(self):
+        path = EVIDENCE / "origin-motion.jsonl"
+        rows = [json.loads(line) for line in path.read_text(encoding="utf8").splitlines()]
+        groups = {}
+        channels = 256 * 144 * 3
+        for row in rows:
+            home = row["home"]
+            key = (row["stage"], home["x"], home["z"])
+            self.assertNotIn(key, groups)
+            groups[key] = row
+            frames = row["frames"]
+            self.assertEqual([f["frame"] for f in frames], list(range(32)))
+            self.assertGreater(len({f["hashes"][0] for f in frames}), 24)
+            last = 0
+            for frame in frames:
+                a, b = frame["hashes"]
+                for digest in (a, b):
+                    self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                total, motion, peak = frame["total"], frame["motion"], frame["peak"]
+                self.assertEqual(a == b, total == 0)
+                self.assertTrue(0 <= peak <= 255 and peak <= total <= channels * peak)
+                self.assertTrue(abs(total - last) <= motion <= total + last)
+                last = total
+            for field, raw in [("spatial", "total"), ("motion", "motion")]:
+                self.assertAlmostEqual(row[field], max(f[raw] for f in frames) / channels)
+        self.assertEqual(len({(r["adapter"], r["backend"]) for r in rows}), 1)
+        self.assertGreater(groups["before", 0, 0]["motion"], 0.05)
+        self.assertGreater(groups["aligned", 0, 0]["motion"], 0.05)
+        self.assertGreater(groups["phase", 781, -782]["motion"], 0.05)
+        for cell in [(0, 0), (781, -782)]:
+            result = groups[("final", *cell)]
+            self.assertLess(max(result["spatial"], result["motion"]), 0.05)
+            self.assertLessEqual(max(f["peak"] for f in result["frames"]), 16)
+            self.assertEqual(result["frames"], groups[("repeat", *cell)]["frames"])
+
     def test_material_updates_keep_pixels_and_bound_uploads(self):
         folder = EVIDENCE / "material-updates"
         plan, batches = surface_updates.verify(folder / "stream.jsonl")
