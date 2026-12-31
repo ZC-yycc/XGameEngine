@@ -1,5 +1,5 @@
 //! 空对象、模型、子树和预制体共用提交边界，规划完成才向项目领取身份。
-use xgc_base::EntityId;
+use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     Command, ComponentData, EntityData, GlobalTransform, MeshRenderer, Name, Plan, SceneBranch,
     Transform, World,
@@ -43,71 +43,129 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub struct Rename {
-    scene: SceneToken,
-    pub(crate) id: EntityId,
+/// 草稿由编辑会话持有。迟到的输入、确认和取消只认发起它们的那次改名。
+#[derive(Clone)]
+pub struct Rename(Arc<NameTarget>);
+
+struct NameTarget {
+    id: EntityId,
+    key: EntityKey,
     before: Option<String>,
-    pub(crate) text: String,
 }
 
 impl Rename {
-    pub fn begin(state: &EditorState, id: EntityId) -> Option<Self> {
+    pub fn begin(state: &mut EditorState, id: EntityId) -> Result<Self, &'static str> {
+        state.ensure_name_ready()?;
         if state.is_playing() {
-            return None;
+            return Err("Stop Play before renaming");
         }
-        let key = state.world().key(id)?;
+        let key = state.world().key(id).ok_or("Object no longer exists")?;
         let before = state
             .world()
             .get::<Name>(key)
             .map(|name| name.value.clone());
-        Some(Self {
-            scene: state.scene_context.clone(),
-            id,
-            text: before.clone().unwrap_or_default(),
-            before,
-        })
+        let text = before.clone().unwrap_or_default();
+        let draft = Self(Arc::new(NameTarget { id, key, before }));
+        state.views.interrupt_row_clicks();
+        state.rename = Some((draft.clone(), text));
+        Ok(draft)
     }
 
-    pub fn apply(&self, state: &mut crate::EditorState) -> Result<(), &'static str> {
-        if state.is_playing() {
-            return Err("Stop Play before renaming");
+    pub fn id(&self) -> EntityId {
+        self.0.id
+    }
+
+    fn buffer<'a>(&self, state: &'a mut EditorState) -> Result<&'a mut String, &'static str> {
+        state
+            .rename
+            .as_mut()
+            .filter(|(owner, _)| Arc::ptr_eq(&owner.0, &self.0))
+            .map(|(_, text)| text)
+            .ok_or("This name draft is no longer active.")
+    }
+
+    fn target(&self, state: &EditorState) -> Result<EntityKey, &'static str> {
+        if state.is_playing() || state.world().key(self.id()) != Some(self.0.key) {
+            return Err("Object no longer exists. Cancel the name draft.");
         }
-        self.scene.check(state)?;
-        validate_name(&self.text)?;
-        let key = state
-            .world()
-            .key(self.id)
-            .ok_or("Object no longer exists")?;
+        Ok(self.0.key)
+    }
+
+    /// 显式找回时展开原行，普通选中、查找与改名互不改写目标。
+    pub fn reveal(&self, state: &mut EditorState) -> Result<(), &'static str> {
+        self.buffer(state)?;
+        self.target(state)?;
+        state.reveal_object(Some(self.id()));
+        Ok(())
+    }
+
+    pub fn edit(
+        &self,
+        state: &mut EditorState,
+        text: impl Into<String>,
+    ) -> Result<(), &'static str> {
+        *self.buffer(state)? = text.into();
+        Ok(())
+    }
+
+    pub fn cancel(&self, state: &mut EditorState) -> Result<(), &'static str> {
+        self.buffer(state)?;
+        state.rename = None;
+        Ok(())
+    }
+
+    /// 一个输入批次结束后再确认，读取最后一次编辑。失败保留全文供修正。
+    pub fn apply(&self, state: &mut EditorState) -> Result<(), &'static str> {
+        let key = self.target(state)?;
         let current = state
             .world()
             .get::<Name>(key)
             .map(|name| name.value.as_str());
-        if current != self.before.as_deref() {
+        if current != self.0.before.as_deref() {
             return Err("Name changed. Cancel and retry.");
         }
-        if current == Some(&self.text) {
-            return Ok(());
+        let text = self.buffer(state)?.as_str();
+        validate_name(text)?;
+        if self.0.before.as_deref() != Some(text) {
+            // 新增名称和初始值只写一笔，撤销后恢复没有 Name 的对象。
+            let command = if self.0.before.is_some() {
+                Command::SetField {
+                    entity: self.id(),
+                    component: Name::ID,
+                    field: "value".into(),
+                    value: Value::String(text.to_owned()),
+                }
+            } else {
+                Command::AddComponent {
+                    entity: self.id(),
+                    component: ComponentData::from_component(&Name {
+                        value: text.to_owned(),
+                    }),
+                }
+            };
+            let plan = state.world().plan(vec![command]);
+            state
+                .apply_edit_plan(&plan)
+                .map_err(|_| "Cannot apply this name")?;
         }
-        // 新增名称与初始值必须是同一条命令。撤销后原来没有 Name 的对象仍然无名。
-        let command = if current.is_some() {
-            Command::SetField {
-                entity: self.id,
-                component: Name::ID,
-                field: "value".into(),
-                value: Value::String(self.text.clone()),
-            }
-        } else {
-            Command::AddComponent {
-                entity: self.id,
-                component: ComponentData::from_component(&Name {
-                    value: self.text.clone(),
-                }),
-            }
-        };
-        let plan = state.world().plan(vec![command]);
-        state
-            .apply_edit_plan(&plan)
-            .map_err(|_| "Cannot apply this name")
+        state.rename = None;
+        Ok(())
+    }
+}
+
+impl EditorState {
+    pub fn pending_rename(&self) -> Option<(&Rename, &str)> {
+        self.rename
+            .as_ref()
+            .map(|(owner, text)| (owner, text.as_str()))
+    }
+
+    /// 即使场景本身干净，未提交的名称也必须在关闭、切换或写盘前单独处理。
+    pub fn ensure_name_ready(&self) -> Result<(), &'static str> {
+        if self.rename.is_some() {
+            return Err("Apply or cancel the name draft first.");
+        }
+        Ok(())
     }
 }
 
@@ -213,6 +271,7 @@ impl EditorState {
         &mut self,
         build: impl FnOnce(&World, EntityId) -> Result<(Plan, EntityId), String>,
     ) -> Result<EntityId, String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before creating entities".into());
         }

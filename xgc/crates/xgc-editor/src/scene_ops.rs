@@ -58,6 +58,7 @@ impl EditorState {
         choice: LeaveScene,
         focus: Option<&crate::resource_ops::Usage>,
     ) -> Result<(), String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before switching scenes".into());
         }

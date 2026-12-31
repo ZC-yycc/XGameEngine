@@ -136,6 +136,7 @@ impl EditorState {
     }
 
     pub fn undo(&mut self) -> Result<bool, String> {
+        self.ensure_name_ready()?;
         if self.play.is_some() {
             return Err("Stop Play before undoing edits".to_string());
         }
@@ -145,6 +146,7 @@ impl EditorState {
     }
 
     pub fn redo(&mut self) -> Result<bool, String> {
+        self.ensure_name_ready()?;
         if self.play.is_some() {
             return Err("Stop Play before redoing edits".to_string());
         }

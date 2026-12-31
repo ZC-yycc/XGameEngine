@@ -144,6 +144,7 @@ pub struct EditorState {
     edit_context: Arc<()>,
     /// 草稿与剪贴板可跨选择存活，只有换掉编辑世界才使它们失效。
     scene_context: authoring::SceneToken,
+    rename: Option<(authoring::Rename, String)>,
     /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
     project_context: Arc<()>,
     views: scene_ops::views::Session,
@@ -177,6 +178,7 @@ impl EditorState {
         Self {
             edit_context: Arc::new(()),
             scene_context: authoring::SceneToken::default(),
+            rename: None,
             project_context: Arc::new(()),
             views: Default::default(),
             registry: world.registry(),
@@ -601,6 +603,7 @@ impl EditorState {
     }
 
     pub fn save(&mut self) -> Result<(), String> {
+        self.ensure_name_ready()?;
         if self.play.is_some() {
             return Err("Stop Play before saving".to_string());
         }
@@ -624,6 +627,7 @@ impl EditorState {
     }
 
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), String> {
+        self.ensure_name_ready()?;
         if self.play.is_some() {
             return Err("Stop Play before saving".to_string());
         }

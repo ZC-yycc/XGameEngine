@@ -22,6 +22,12 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(crate) fn interrupt_row_clicks(&mut self) {
+        if let Some(view) = self.active.as_mut() {
+            view.interrupt_row_clicks();
+        }
+    }
+
     pub(crate) fn interrupt_navigation(&mut self) {
         if let Some(view) = self.active.as_mut() {
             view.navigation.park();

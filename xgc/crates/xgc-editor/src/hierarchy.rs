@@ -88,6 +88,7 @@ pub struct Removal {
 impl Removal {
     pub(crate) fn current(&self, state: &EditorState) -> bool {
         !state.is_playing()
+            && state.pending_rename().is_none()
             && std::sync::Arc::ptr_eq(&self.context, &state.edit_context)
             && state.selection() == self.selection
             && self.revision == state.world().revision()
@@ -107,6 +108,7 @@ impl EditorState {
     }
 
     fn review_removal(&mut self) -> Result<Removal, String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before deleting entities".into());
         }

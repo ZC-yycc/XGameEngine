@@ -1,5 +1,6 @@
 //! 检查工程字节、实体、引用和历史边界，不初始化窗口或输入设备。
 use super::*;
+mod naming;
 use crate::{
     fixtures::{membership, model_project, static_project},
     hierarchy::{branch, rebuild},
@@ -125,8 +126,8 @@ fn replace_scene_expires_drafts_and_clipboard_only_on_success() {
     let mut state = EditorState::open(&tmp.0).unwrap();
     let mut draft = ObjectDraft::begin(&state);
     draft.name = "New object".into();
-    let mut rename = Rename::begin(&state, id(13)).unwrap();
-    rename.text = "Other".into();
+    let rename = Rename::begin(&mut state, id(13)).unwrap();
+    rename.edit(&mut state, "Other").unwrap();
     let clipboard = copy(&state, id(22));
     assert!(state.open_scene("missing.json").is_err());
     rename.apply(&mut state).unwrap();
@@ -148,18 +149,21 @@ fn replace_scene_expires_drafts_and_clipboard_only_on_success() {
 fn rename_tracks_original_object_and_rejects_changed_name() {
     let tmp = static_project();
     let mut state = EditorState::open(&tmp.0).unwrap();
-    let mut draft = Rename::begin(&state, id(22)).unwrap();
+    let draft = Rename::begin(&mut state, id(22)).unwrap();
     draft.apply(&mut state).unwrap();
     assert!(!state.can_undo());
-    let mut stale = Rename::begin(&state, id(22)).unwrap();
-    stale.text = "Stale".into();
+    let stale = Rename::begin(&mut state, id(22)).unwrap();
+    stale.edit(&mut state, "Stale").unwrap();
     state.select(Some(id(13)));
-    draft.text = "塔・탑".into();
-    draft.apply(&mut state).unwrap();
+    state
+        .edit_field(id(22), Name::ID.0, "value", Value::String("塔・탑".into()))
+        .unwrap();
     assert_eq!(
         stale.apply(&mut state),
         Err("Name changed. Cancel and retry.")
     );
+    assert_eq!(state.pending_rename().unwrap().1, "Stale");
+    stale.cancel(&mut state).unwrap();
     assert_eq!(name(&state, id(13)), Some("Platform"));
     assert_eq!(name(&state, id(22)), Some("塔・탑"));
     assert!(state.undo().unwrap() && !state.can_undo());
@@ -177,14 +181,14 @@ fn rename_adds_missing_component_in_one_edit() {
     let mut world = World::new();
     world.spawn(());
     let mut state = EditorState::new(world);
-    let mut draft = Rename::begin(&state, id(0)).unwrap();
+    let draft = Rename::begin(&mut state, id(0)).unwrap();
     for invalid in ["\n", "x\ty", " "] {
-        draft.text = invalid.into();
+        draft.edit(&mut state, invalid).unwrap();
         assert!(draft.apply(&mut state).is_err());
         assert_eq!(name(&state, id(0)), None);
         assert!(!state.can_undo());
     }
-    draft.text = "First".into();
+    draft.edit(&mut state, "First").unwrap();
     draft.apply(&mut state).unwrap();
     assert_eq!(name(&state, id(0)), Some("First"));
     assert!(state.undo().unwrap() && !state.can_undo());
@@ -229,12 +233,14 @@ fn play_rejects_creation_clipboard_rename_and_removal() {
     let tmp = static_project();
     let mut state = EditorState::open(&tmp.0).unwrap();
     let clipboard = copy(&state, id(13));
-    let rename = Rename::begin(&state, id(13)).unwrap();
+    let rename = Rename::begin(&mut state, id(13)).unwrap();
+    rename.cancel(&mut state).unwrap();
     let before = state.world().world_data();
     state.play(Default::default()).unwrap();
     assert!(state.copy_branch(&[id(15)]).is_err());
     assert!(state.paste_branch(&clipboard).is_err());
     assert!(state.spawn_entity("New").is_err());
+    assert!(Rename::begin(&mut state, id(13)).is_err());
     assert!(rename.apply(&mut state).is_err());
     assert!(state.request_removal().is_err());
     state.stop();

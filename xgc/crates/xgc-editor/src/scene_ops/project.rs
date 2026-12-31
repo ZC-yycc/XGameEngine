@@ -163,6 +163,7 @@ impl ProjectRequest {
         state: &mut EditorState,
         save: Option<SaveTarget<'_>>,
     ) -> Result<(), String> {
+        state.ensure_name_ready()?;
         if state.is_playing() {
             return Err("Stop Play before switching projects".into());
         }

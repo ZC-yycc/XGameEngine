@@ -82,6 +82,7 @@ impl EditorState {
     }
 
     pub fn play(&mut self, trust: NativePluginTrust<'_>) -> Result<(), String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Ok(());
         }

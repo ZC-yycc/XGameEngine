@@ -131,7 +131,7 @@ impl Review {
     }
 
     pub fn current(&self, state: &EditorState) -> bool {
-        !self.finished && self.draft.current(state)
+        !self.finished && state.pending_rename().is_none() && self.draft.current(state)
     }
 
     pub fn decide(&mut self, state: &mut EditorState, choice: Choice) -> Result<Outcome, String> {
@@ -139,6 +139,7 @@ impl Review {
             self.finished = true;
             return Ok(Outcome::Cancel);
         }
+        state.ensure_name_ready()?;
         if !self.current(state) {
             return Err(STALE.into());
         }
@@ -205,6 +206,7 @@ impl FileRequest {
     }
 
     pub fn save(&self, state: &mut EditorState, path: &Path) -> Result<(), &'static str> {
+        state.ensure_name_ready()?;
         // 工作页可以跨普通编辑保留路径。带离开意图时不能悄悄换掉获准离开的草稿。
         if !self.same_document(state)
             || (!matches!(self.destination, Destination::Stay) && !self.draft.current(state))

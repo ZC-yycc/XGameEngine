@@ -61,6 +61,7 @@ impl EditorState {
         target: Option<EntityId>,
         size: [u32; 2],
     ) -> Result<bool, String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Finish Play before changing parents".into());
         }

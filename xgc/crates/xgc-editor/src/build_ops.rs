@@ -168,6 +168,7 @@ impl Export {
         trust: NativePluginTrust<'_>,
         pending: Option<&'static str>,
     ) -> Result<(), String> {
+        state.ensure_name_ready()?;
         if state.is_playing() || state.is_dirty() || self.draft.is_some() || self.running() {
             return Err("Stop Play and save your work first.".into());
         }

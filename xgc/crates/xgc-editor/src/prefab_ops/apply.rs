@@ -96,7 +96,9 @@ impl Review {
     }
 
     pub fn current(&self, state: &EditorState) -> bool {
-        self.selection.current(state) && state.path() == Some(&self.file)
+        state.pending_rename().is_none()
+            && self.selection.current(state)
+            && state.path() == Some(&self.file)
     }
 
     pub fn commit(self, state: &mut EditorState) -> Result<usize, String> {
@@ -120,6 +122,7 @@ impl EditorState {
     }
 
     fn prepare_prefab(&self) -> Result<PrefabApply, String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before applying prefabs".into());
         }
@@ -138,6 +141,7 @@ impl EditorState {
     }
 
     fn commit_prefab(&mut self, plan: PrefabApply) -> Result<usize, String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before applying prefabs".into());
         }

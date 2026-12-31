@@ -13,7 +13,7 @@ use xgc_base::EntityId;
 use xgc_host::prefab::{
     canonical_prefab_path, load_instance_prefab, load_standalone, ProjectPrefabs,
 };
-use xgc_reflect::ComponentId;
+use xgc_reflect::{Component, ComponentId};
 use xgc_world::{revert_prefab, revert_prefab_with_ids, Plan, PrefabInstance, World, WorldData};
 
 use crate::EditorState;
@@ -109,7 +109,7 @@ impl EditorState {
     }
 
     pub fn can_revert_prefab(&self) -> bool {
-        self.selected.is_some_and(|id| self.can_revert_at(id))
+        self.pending_rename().is_none() && self.selected.is_some_and(|id| self.can_revert_at(id))
     }
 
     pub fn can_revert_at(&self, id: EntityId) -> bool {
@@ -120,6 +120,7 @@ impl EditorState {
     }
 
     pub fn revert_selected_prefab(&mut self) -> Result<usize, String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before reverting prefabs".to_string());
         }
@@ -169,6 +170,9 @@ impl EditorState {
         component: u32,
         field: &str,
     ) -> Result<(PathBuf, Plan), String> {
+        if component == xgc_world::Name::ID.0 {
+            self.ensure_name_ready()?;
+        }
         if self.is_playing() {
             return Err("Stop Play before reverting fields".into());
         }

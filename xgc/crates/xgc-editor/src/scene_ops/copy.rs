@@ -13,7 +13,7 @@ pub struct ProjectCopy {
 
 impl ProjectCopy {
     pub fn current(&self, state: &EditorState) -> bool {
-        self.draft.current(state)
+        state.pending_rename().is_none() && self.draft.current(state)
     }
     pub fn enough_space(&self) -> bool {
         self.free.is_none_or(|free| free >= self.plan.bytes())
@@ -40,6 +40,7 @@ impl EditorState {
         &self,
         destination: &std::path::Path,
     ) -> Result<ProjectCopy, String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before saving a project copy".into());
         }
@@ -60,6 +61,7 @@ impl EditorState {
     }
 
     pub fn accept_project_copy(&mut self, review: &ProjectCopy) -> Result<(), String> {
+        self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before saving a project copy".into());
         }
