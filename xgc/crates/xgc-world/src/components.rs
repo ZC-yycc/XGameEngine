@@ -203,7 +203,8 @@ pub struct Name {
     doc = "以此根实体为中心按需装卸分区"
 )]
 pub struct StreamingSource {
-    #[field(doc = "项目相对的 .xgcells 分区目录")]
+    /// 分区目录文件相对于项目根目录的路径。
+    #[field(doc = "Path to the .xgcells file relative to the project root")]
     pub catalog: String,
 }
 
