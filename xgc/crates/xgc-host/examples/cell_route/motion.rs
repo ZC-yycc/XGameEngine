@@ -11,9 +11,12 @@ pub(super) fn check(root: &Path) {
     let entries: Vec<Entry> = serde_json::from_slice(&bytes).unwrap();
     let gpu = GpuContext::headless().unwrap();
     let mut runs = Vec::new();
-    for axis in [0, 2] {
-        for wet in [false, true] {
-            runs.push(traverse(&gpu, root, &entries, axis, wet));
+    // 第二组分别在 783 → 784 和 −777 → −776 跨过八单元重复周期。
+    for origin in [cell([192, 192]), cell([320, 704])] {
+        for axis in [0, 2] {
+            for wet in [false, true] {
+                runs.push(traverse(&gpu, root, &entries, origin, axis, wet));
+            }
         }
     }
     println!(
@@ -27,6 +30,7 @@ fn traverse(
     gpu: &GpuContext,
     root: &Path,
     entries: &[Entry],
+    a: WorldCell,
     axis: usize,
     wet: bool,
 ) -> serde_json::Value {
@@ -40,11 +44,9 @@ fn traverse(
         ))
         .unwrap();
     let texture = target.as_texture().unwrap();
-    let a = cell([192, 192]);
-    let b = if axis == 0 {
-        cell([256, 192])
-    } else {
-        cell([192, 256])
+    let b = WorldCell {
+        x: a.x + i32::from(axis == 0),
+        z: a.z + i32::from(axis == 2),
     };
     let mut views = [false, true].map(|streamed| {
         let (mut sim, mut stream, camera) = prepare(root, entries, a);

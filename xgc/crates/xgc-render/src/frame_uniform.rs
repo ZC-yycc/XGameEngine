@@ -13,7 +13,7 @@ use xgc_world::SceneEnvironment;
 
 /// 帧 uniform 布局：view-proj 64B、相机 / ambient 2 个 vec4、9 个 vec4 的天空球谐、
 /// 天空开关 vec4、4 级光视图投影 256B、切分 / 视线 / 参数 / 阴影画质 4 个 vec4、
-/// 光源盏数 vec4、8 盏灯各 48B（共 976B），再加点光立方体阴影段（光位置 + 参数，
+/// 光源数与着色模式 vec2、原点单元 ivec2、8 盏灯各 48B（共 976B），再加点光立方体阴影段（光位置 + 参数，
 /// 32B）共 1008B。六面视图投影只在阴影 pass 的每面 64B 帧缓冲里，不进这里。
 ///
 /// 光源本身只在 `lights[]` 里出现一次：以前另有 sun_dir / sun_color 两个 vec4，
@@ -28,6 +28,7 @@ pub(crate) const FRAME_UNIFORM_BYTES: u64 =
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FrameLighting {
     pub(crate) eye: [f32; 3],
+    pub(crate) origin: xgc_world::WorldCell,
     pub(crate) ambient: [f32; 3],
     pub(crate) sun_direction: [f32; 3],
     pub(crate) sun_intensity: f32,
@@ -50,11 +51,16 @@ pub(crate) struct FrameLighting {
 }
 
 impl FrameLighting {
-    pub(crate) fn from_environment(environment: &SceneEnvironment, eye: [f32; 3]) -> Self {
+    pub(crate) fn from_environment(
+        environment: &SceneEnvironment,
+        eye: [f32; 3],
+        origin: xgc_world::WorldCell,
+    ) -> Self {
         let sun = environment.sun();
         let packed = lights::pack(environment);
         Self {
             eye,
+            origin,
             ambient: environment.ambient,
             sun_direction: sun
                 .map(|light| light.normalized_direction())
@@ -152,12 +158,20 @@ impl FrameLighting {
         for value in [shadow_enabled, shadow_bias, 0.0, count] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        // x = 软阴影尺寸，y = 级间混合带宽；z / w 留给以后（显式写 0 而不是留空洞）。
-        for value in [self.shadow_softness, self.shadow_cascade_blend, 0.0, 0.0] {
+        // 表面着色器复用帧参数的空位。单元边长与模拟层取自同一常量。
+        for value in [
+            self.shadow_softness,
+            self.shadow_cascade_blend,
+            xgc_world::CELL_METRES as f32,
+            0.0,
+        ] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        // x = 有效光源数，y = 当前视口的着色模式。复用预留分量，保持帧参数布局。
-        for value in [self.light_count as f32, self.shading as u8 as f32, 0.0, 0.0] {
+        for value in [self.light_count as f32, self.shading as u8 as f32] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        // 强制保留有符号整数，远离初始单元时仍可在取模后再转单精度。
+        for value in [self.origin.x, self.origin.z] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         for light in &self.lights {
@@ -333,4 +347,29 @@ pub(crate) fn create_frame_bind(
             layout,
             entries,
         })
+}
+
+#[test]
+fn origin_cell_keeps_all_integer_bits_and_frame_offsets() {
+    let bytes = |origin| {
+        let frame = FrameLighting::from_environment(&SceneEnvironment::default(), [0.; 3], origin);
+        let mut bytes = Vec::new();
+        frame.write([0.; 16], &mut bytes);
+        bytes
+    };
+    let reference = bytes(xgc_world::WorldCell::ZERO);
+    let origin = xgc_world::WorldCell {
+        x: i32::MIN + 7,
+        z: i32::MAX - 1,
+    };
+    let actual = bytes(origin);
+    assert_eq!(actual.len(), 1008);
+    assert_eq!(
+        &actual[568..572],
+        &(xgc_world::CELL_METRES as f32).to_le_bytes()
+    );
+    assert_eq!(&actual[584..588], &origin.x.to_le_bytes());
+    assert_eq!(&actual[588..592], &origin.z.to_le_bytes());
+    assert_eq!(&actual[..584], &reference[..584]);
+    assert_eq!(&actual[592..], &reference[592..]);
 }

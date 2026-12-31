@@ -295,7 +295,8 @@ impl Renderer {
             let [x, y, z] = light.normalized_direction();
             ([-x, -y, -z], light.color)
         });
-        FrameLighting::from_environment(environment, eye).with_sky(sky_irradiance(&self.sky, sun))
+        FrameLighting::from_environment(environment, eye, world.origin())
+            .with_sky(sky_irradiance(&self.sky, sun))
     }
 
     /// 抽 DrawList 并合成最终颜色：模型材质因子 × 实体材质在前，选择高亮在后。

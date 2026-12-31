@@ -43,10 +43,11 @@ struct Frame {
     shadow_forward: vec4<f32>,
     // x = 阴影是否开启，y = 深度偏置，w = 级联层数
     shadow_params: vec4<f32>,
-    // x = 软阴影（PCSS）的灯光尺寸，y = 级间混合带宽；两个 0 = 硬阴影
+    // x = 软阴影（PCSS）的灯光尺寸，y = 级间混合带宽，z = 当前单元边长（米）
     shadow_soft: vec4<f32>,
-    // x = 有效光源数，y = SceneShading，z / w 预留
-    light_count: vec4<f32>,
+    // x = 有效光源数，y = SceneShading。紧随其后的是有符号的水平原点单元。
+    light_count: vec2<f32>,
+    origin_cell: vec2<i32>,
     lights: array<GpuLight, 8>,
     point_shadow: PointShadow,
 };
@@ -364,7 +365,8 @@ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
     // 反照率 = 基色因子 × 实体颜色 × 贴图（没贴图时采样 1×1 白纹理）。
     let base = input.color.rgb * textureSample(albedo_texture, albedo_sampler, input.uv).rgb;
     let mapped = xgc_sample_maps(XgcSurface(input.world, normal, input.uv, to_camera,
-        XgcMaterial(base, input.material.x, input.material.y), input.material.w), input.material.z);
+        XgcMaterial(base, input.material.x, input.material.y), input.material.w,
+        frame.origin_cell, frame.shadow_soft.z), input.material.z);
     normal = mapped.normal;
     let surface = xgc_select_surface(mapped, input.material.z);
     let albedo = surface.albedo;
