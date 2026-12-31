@@ -142,7 +142,12 @@ impl World {
                     move_point(&mut global.position);
                 }
             }
-            if let Some(slopes) = arch.columns.component_slice_mut::<Slope>() {
+            // 可写借用会使非变换列版本失效。普通网格不能因为探测不存在的坡面而重建绘制列表。
+            if arch.columns.contains_key(&Slope::ID) {
+                let slopes = arch
+                    .columns
+                    .component_slice_mut::<Slope>()
+                    .expect("内置坡面列");
                 for slope in slopes {
                     move_point(&mut slope.origin);
                 }

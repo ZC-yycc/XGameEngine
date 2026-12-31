@@ -208,6 +208,16 @@ impl ScriptedRunner {
         Ok(frame)
     }
 
+    /// 固定步之间切换世界原点。调用方随后提交的局部坐标必须使用新参考系。
+    pub fn rebase(&mut self, next: xgc_world::WorldCell) -> [f32; 3] {
+        let shift = self.simulation.rebase(next);
+        if shift != [0.; 3] {
+            self.particles.translate_origin(shift);
+            self.audio.translate_origin(shift);
+        }
+        shift
+    }
+
     /// 在步间提交命令；挂载事件由下一次固定步处理，不在命令事务内运行插件。
     pub fn apply_commands(&mut self, commands: Vec<Command>) -> Result<(), String> {
         let world = self.simulation.world_mut();

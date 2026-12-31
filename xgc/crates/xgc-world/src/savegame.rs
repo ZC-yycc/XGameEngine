@@ -8,9 +8,9 @@
 //! RON 读写和原子替换放在 `xgc-store::savegame`。两边共享同一个 `SaveGame` 定义，
 //! 不复制字段，也不做双读双写。
 //!
-//! # 存什么 / 不存什么（v1 的边界）
+//! # 存档边界
 //!
-//! 存：每个实体的**局部变换**、动态刚体的**线速度 / 角速度**、全局变量与每实体变量。
+//! 存：世界原点、每个实体的**局部变换**、动态刚体的**线速度 / 角速度**、全局变量与每实体变量。
 //! 不存：运行时新生成或已销毁的实体、脚本内部 `state_*` 表、时钟（`game_time`
 //! 只作展示，读档不恢复时钟 —— 倒改时钟会打乱固定步与动画相位）。
 
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use xgc_base::EntityId;
 
 /// 存档格式版本。读档时必须相等：存档是玩家数据，宁可报错让人看见也不静默迁就。
-pub const SAVE_FORMAT_VERSION: u32 = 1;
+pub const SAVE_FORMAT_VERSION: u32 = 2;
 
 /// 一个存档值：只有数字 / 布尔 / 文本三种标量。
 ///
@@ -119,6 +119,8 @@ fn is_zero3(v: &[f32; 3]) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SaveGame {
     pub format_version: u32,
+    /// 根节点的 position 相对此单元，子节点仍相对父节点。没有此字段无法确定存档位置。
+    pub origin: crate::WorldCell,
     /// 存档时的场景（项目相对路径；空 = 宿主没告诉运行时）。
     ///
     /// 读档时若场景不同，宿主先切场景再套状态，所以主菜单里也能直接读档回关卡。
@@ -138,6 +140,7 @@ impl Default for SaveGame {
     fn default() -> Self {
         Self {
             format_version: SAVE_FORMAT_VERSION,
+            origin: crate::WorldCell::ZERO,
             scene: String::new(),
             game_time: 0.0,
             vars: BTreeMap::new(),

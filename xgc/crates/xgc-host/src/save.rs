@@ -129,6 +129,7 @@ impl ScriptedRunner {
 
     fn capture_save(&self) -> SaveGame {
         let mut save = SaveGame::new();
+        save.origin = self.world().origin();
         save.scene = self
             .runtime
             .current_scene()
@@ -195,6 +196,7 @@ impl ScriptedRunner {
     }
 
     fn apply_save(&mut self, save: &SaveGame) -> SaveApplyReport {
+        self.rebase(save.origin);
         let world = self.simulation.world_mut();
         // 世界保证 ID 唯一。索引按首次出现建表，避免条目被重复覆盖。
         let mut first_seen: HashMap<EntityId, EntityKey> = HashMap::new();

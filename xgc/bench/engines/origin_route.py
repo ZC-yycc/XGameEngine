@@ -13,15 +13,15 @@ ORDER = ["absolute", "relative"]
 ROUTE = [*range(2048), *range(2048, 0, -1), *[95, 96] * 100]
 
 
-def capture(path, binaries, rounds):
+def capture(path, binaries, rounds, names):
     if rounds < 5 or binaries[0].resolve() == binaries[1].resolve():
         raise ValueError("需要两份不同的程序和至少五对独立进程")
-    paths = dict(zip(ORDER, binaries, strict=True))
+    paths = dict(zip(names, binaries, strict=True))
     digests = {name: sha256(file.read_bytes()).hexdigest() for name, file in paths.items()}
     with path.open("x", encoding="utf8") as out:
         print(json.dumps(dict(binaries=digests, rounds=rounds)), file=out)
         for n in range(rounds):
-            for name in ORDER[::-1] if n % 2 else ORDER:
+            for name in names[::-1] if n % 2 else names:
                 data = json.loads(subprocess.check_output([paths[name]], timeout=120))
                 assert sha256(paths[name].read_bytes()).hexdigest() == digests[name]
                 print(json.dumps(dict(pair=n, program=name, **data), separators=(",", ":")),
@@ -35,16 +35,17 @@ def stats(values):
 
 def verify(path):
     header, *runs = map(json.loads, path.read_text(encoding="utf8").splitlines())
-    assert list(header["binaries"]) == ORDER and len(set(header["binaries"].values())) == 2
+    names = list(header["binaries"])
+    assert names in (ORDER, ["relative", "shifted"]) and len(set(header["binaries"].values())) == 2
     assert len(runs) == 2 * header["rounds"]
-    series = {name: [] for name in ORDER}
+    series = {name: [] for name in names}
     for i, r in enumerate(runs):
         pair, slot = divmod(i, 2)
-        name = (ORDER[::-1] if pair % 2 else ORDER)[slot]
+        name = (names[::-1] if pair % 2 else names)[slot]
         assert r["program"] == name and r["pair"] == pair
         assert r["entities"] == 4227 and r["road"] == 129
         assert len(r["steps"]) == r["hits"] == len(ROUTE)
-        relative = name == "relative"
+        relative = name != "absolute"
         assert r["lost"] == (0 if relative else len(ROUTE))
         for key in ("root_um", "child_um"):
             assert math.isfinite(r[key]) and 0 <= r[key]
@@ -86,7 +87,8 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path)
     parser.add_argument("--binaries", nargs=2, type=Path)
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--optimized", action="store_true")
     args = parser.parse_args()
     if args.binaries:
-        capture(args.path, args.binaries, args.rounds)
+        capture(args.path, args.binaries, args.rounds, ["relative", "shifted"] if args.optimized else ORDER)
     report(args.path)

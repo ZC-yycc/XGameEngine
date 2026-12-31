@@ -47,7 +47,7 @@ fn save_validation_sorts_entities_and_rejects_bad_data() {
     near_unit.validated().unwrap();
 
     let mut wrong_version = SaveGame::new();
-    wrong_version.format_version = 2;
+    wrong_version.format_version = 1;
     assert!(wrong_version.validated().is_err());
 
     let mut bad_position = SaveGame::new();

@@ -32,6 +32,10 @@ impl AudioStage {
         }
     }
 
+    pub(crate) fn translate_origin(&mut self, shift: [f32; 3]) {
+        self.mixer.translate_origin(shift);
+    }
+
     pub(crate) fn update(&mut self, runtime: &mut ScriptRuntime, world: &World, volume: u8) {
         runtime.finish_audio_frame(world.audio_mixer(), |mix, listener, commands| {
             self.mixer.set_mix(mix);

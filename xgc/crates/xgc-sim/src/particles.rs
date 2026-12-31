@@ -336,6 +336,22 @@ impl ParticleSystem {
         Self::default()
     }
 
+    /// 已发射粒子在世界空间。换原点同时移动模拟数据和当前可见帧，保持年龄及速度。
+    pub fn translate_origin(&mut self, shift: [f32; 3]) {
+        for emitter in self.emitters.values_mut() {
+            for p in &mut emitter.particles {
+                for (v, d) in p.position.iter_mut().zip(shift) {
+                    *v += d;
+                }
+            }
+        }
+        for quad in &mut self.quads {
+            for (v, d) in quad.position.iter_mut().zip(shift) {
+                *v += d;
+            }
+        }
+    }
+
     /// 推进一帧（`dt` 秒），刷新 [`Self::quads`]。
     pub fn update(&mut self, dt: f32, world: &World) {
         if !dt.is_finite() || dt <= 0.0 {

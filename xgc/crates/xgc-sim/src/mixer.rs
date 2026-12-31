@@ -108,6 +108,21 @@ impl SoftwareMixer {
         self.mix = mix;
     }
 
+    /// 已在播放的独立空间声源没有挂载实体，需与监听者一起平移。
+    pub fn translate_origin(&mut self, shift: [f32; 3]) {
+        let moved = |p: &mut [f32; 3]| {
+            for (v, d) in p.iter_mut().zip(shift) {
+                *v += d;
+            }
+        };
+        moved(&mut self.listener_position);
+        for voice in &mut self.voices {
+            if let Some(p) = voice.sound.position.as_mut() {
+                moved(p);
+            }
+        }
+    }
+
     pub fn set_listener_position(&mut self, position: [f32; 3]) {
         self.listener_position = position;
     }

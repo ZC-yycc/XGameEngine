@@ -123,7 +123,8 @@ fn save_roundtrip_is_deterministic_and_lossless() {
     let second = fs::read(&path).unwrap();
     assert_eq!(first, second);
     let text = String::from_utf8(first).unwrap();
-    assert!(text.contains("format_version: 1"), "{text}");
+    assert!(text.contains("format_version: 2"), "{text}");
+    assert!(text.contains("origin:"), "{text}");
     assert_eq!(text.matches("angular_velocity").count(), 1, "{text}");
 
     let loaded = read_save(root.path(), "slot1").unwrap();
@@ -188,11 +189,18 @@ fn invalid_slots_and_bad_files_are_rejected_without_side_effects() {
     assert!(err.to_string().contains("存档解析失败"));
 
     fs::write(
-        dir.join("v2.sav"),
-        "(\n    format_version: 2,\n    scene: \"\",\n    game_time: 0.0,\n    entities: [],\n)",
+        dir.join("absent.sav"),
+        "(format_version:2,scene:\"\",entities:[])",
     )
     .unwrap();
-    let err = read_save(root.path(), "v2").unwrap_err();
+    assert!(matches!(
+        read_save(root.path(), "absent"),
+        Err(SaveError::Parse { .. })
+    ));
+    let mut wrong = save.clone();
+    wrong.format_version = 1;
+    fs::write(dir.join("wrong.sav"), ron::to_string(&wrong).unwrap()).unwrap();
+    let err = read_save(root.path(), "wrong").unwrap_err();
     assert!(matches!(err, SaveError::Invalid { .. }), "{err}");
 
     let mut bad_rotation = save.clone();

@@ -421,8 +421,8 @@ impl RapierWorld {
         self.bodies
             .propagate_modified_body_positions_to_colliders(&mut self.colliders);
         self.query.update(&self.colliders);
-        // 下一步刷新宽相。保留刚体及碰撞体句柄、连接、睡眠和接触边沿。
-        self.pipeline_initialized = false;
+        // 统一平移不改变接触对，静止世界仍可跳步。Rapier 保留修改队列，下一次唤醒、
+        // 创建或运动时同步宽相，沿用原有速度、睡眠和接触边沿。
     }
 }
 
