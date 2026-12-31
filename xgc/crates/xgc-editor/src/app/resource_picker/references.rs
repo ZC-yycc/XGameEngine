@@ -39,12 +39,12 @@ impl EditorApp<'_> {
         };
         self.refresh_assets();
         self.reset_asset_renderer();
-        let Some(mut picker) = self.make_picker(back.slot, Target::References, back.path.clone())
+        let Some(mut picker) = self.make_picker(Target::References(back.slot), back.path.clone())
         else {
             return;
         };
-        picker.query = back.query;
-        if back.path.is_some() && picker.path.is_none() {
+        picker.selection.query = back.query;
+        if back.path.is_some() && picker.selection.path().is_none() {
             picker.error = Some("Previous file unavailable. Select a file or refresh.".into());
         } else {
             picker.groups.group = back.group;
@@ -59,13 +59,13 @@ impl EditorApp<'_> {
 impl Picker {
     pub(super) fn bookmark(&self) -> Return {
         Return {
-            slot: if matches!(self.slot, Binding::Script(_)) {
+            slot: if matches!(self.selection.slot(), Binding::Script(_)) {
                 Binding::Script(None)
             } else {
-                self.slot
+                self.selection.slot()
             },
-            query: self.query.clone(),
-            path: self.path.clone(),
+            query: self.selection.query.clone(),
+            path: self.selection.path().map(str::to_owned),
             group: self.groups.group,
         }
     }
@@ -74,7 +74,7 @@ impl Picker {
         let back = ui
             .horizontal(|ui| {
                 let back = tool(ui, Icon::Undo, "Back to list", INK, false).clicked();
-                ui.strong(self.report.relation(row));
+                ui.strong(self.selection.report.relation(row));
                 back
             })
             .inner;
@@ -98,7 +98,7 @@ impl Picker {
                         .wrap()
                         .selectable(true),
                 );
-                for (label, value) in self.report.chain(row) {
+                for (label, value) in self.selection.report.chain(row) {
                     ui.separator();
                     ui.add(egui::Label::new(label).wrap().selectable(true));
                     ui.add(
@@ -113,17 +113,17 @@ impl Picker {
 
     pub(super) fn usage(&mut self, ui: &mut Ui, state: &EditorState) -> Option<Action> {
         ui.separator();
-        let rows = self.report.rows(self.path.as_deref());
+        let rows = self.selection.report.rows(self.selection.path());
         if let Some(row) = self.groups.detail.and_then(|index| rows.get(index)) {
             if self.source_chain(ui, row) {
                 self.groups.detail = None;
             }
             return None;
         }
-        let audio = self.slot == Binding::Audio;
-        let lua = self.report.lua_rows(self.path.as_deref());
+        let audio = self.selection.slot() == Binding::Audio;
+        let lua = self.selection.report.lua_rows(self.selection.path());
         let scenes = rows.partition_point(|row| !row.prefab);
-        let title = match (audio, self.path.is_some()) {
+        let title = match (audio, self.selection.path().is_some()) {
             (true, true) => "Audio source",
             (true, false) => "Broken audio source",
             (false, true) => "References",
@@ -163,7 +163,7 @@ impl Picker {
         } else {
             &[]
         };
-        let errors = &self.report.errors;
+        let errors = &self.selection.report.errors;
         let count = range.len() + errors.len() + literals.len();
         let mut action = None;
         let limit = (ui.available_height() - if audio { 30. } else { 0. }).clamp(86., 440.);
@@ -171,7 +171,7 @@ impl Picker {
             ui.colored_label(MUTED, "No indexed matches");
         }
         egui::ScrollArea::vertical()
-            .id_salt(("usage", &self.path, *group))
+            .id_salt(("usage", self.selection.path(), *group))
             .max_height(limit)
             .auto_shrink([false, true])
             .show_rows(ui, 23., count, |ui, visible| {
@@ -210,7 +210,7 @@ impl Picker {
                     } else {
                         format!("{}    #{} {}", row.source, row.entity.raw(), row.name)
                     };
-                    let kind = self.report.relation(row);
+                    let kind = self.selection.report.relation(row);
                     let color = match kind {
                         "Override" | "Unknown" => GOLD,
                         "Inherited" => BLUE,

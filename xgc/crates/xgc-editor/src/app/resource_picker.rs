@@ -1,8 +1,11 @@
 //! 资源字段、拖放目标和共用的只读预览。仅应用、清除和有效拖放产生编辑命令。
 use super::{theme::*, windows::Tab, EditorApp};
 use crate::{
-    resource_ops::{Binding, Library, Preview, References},
-    AssetEntry, AssetKind, EditorState,
+    resource_ops::{
+        selection::{Change, FieldTarget, Selection, Target},
+        Binding, Library, Preview,
+    },
+    AssetEntry, EditorState,
 };
 use eframe::egui::{self, vec2, RichText, Ui};
 use std::cell::Cell;
@@ -148,37 +151,13 @@ impl ResourceField<'_> {
     }
 }
 
-enum Target {
-    References,
-    Bind(EntityId),
-    Create(crate::authoring::ObjectDraft),
-}
-
-impl Target {
-    fn entity(&self) -> Option<EntityId> {
-        if let Self::Bind(id) = self {
-            Some(*id)
-        } else {
-            None
-        }
-    }
-}
-
 pub(super) struct Picker {
-    slot: Binding,
+    selection: Selection,
     geometry: geometry::View,
     pub(super) lit: Option<lighting::Comparison>,
     audition: audio::Audition,
     reveal_source: bool,
     reader: Option<source::Reader>,
-    target: Target,
-    binding: Option<panel::BindingSnapshot>,
-    revision: u64,
-    play_scene: Option<u64>,
-    path: Option<String>,
-    preview: Option<Result<Preview, String>>,
-    query: String,
-    report: References,
     groups: references::Groups,
     error: Option<String>,
 }
@@ -187,7 +166,6 @@ enum Action {
     Close,
     Clear,
     Apply,
-    Create,
     Inspect(Box<crate::resource_ops::Usage>),
     Refresh,
     Browse(Binding),
@@ -246,18 +224,11 @@ impl EditorApp<'_> {
                 Ok(())
             }
             ResourceAction::Drop(path) => {
-                if AssetKind::from_path(&path) != slot.kind() {
-                    return Err(format!(
-                        "Entity #{}    {} accepts only {} {}",
-                        id.raw(),
-                        slot.qualified(),
-                        slot.extensions(),
-                        slot.label()
-                    ));
-                }
-                let reference = library.reference(&path)?;
-                self.state
-                    .bind_resource(slot, id, Some((&path, reference, None)))?;
+                FieldTarget::capture(&self.state, slot, id).drop_file(
+                    &mut self.state,
+                    library,
+                    &path,
+                )?;
                 if slot.affects_viewport() {
                     self.original_color = Some(id);
                 }
@@ -272,7 +243,10 @@ impl EditorApp<'_> {
         target: Option<EntityId>,
         path: Option<String>,
     ) {
-        self.open_picker(slot, target.map_or(Target::References, Target::Bind), path);
+        let target = target.map_or(Target::References(slot), |id| {
+            Target::Bind(FieldTarget::capture(&self.state, slot, id))
+        });
+        self.open_picker(target, path);
     }
 
     pub(super) fn add_model(&mut self, path: Option<String>) {
@@ -280,61 +254,37 @@ impl EditorApp<'_> {
             return;
         }
         self.open_picker(
-            Binding::Model,
             Target::Create(crate::authoring::ObjectDraft::begin(&self.state)),
             path.or_else(|| Some("builtin://cube".into())),
         );
     }
 
-    fn open_picker(&mut self, slot: Binding, target: Target, path: Option<String>) {
+    fn open_picker(&mut self, target: Target, path: Option<String>) {
         if !self.model_ready() {
             return;
         }
-        if let Some(picker) = self.make_picker(slot, target, path) {
+        if let Some(picker) = self.make_picker(target, path) {
             self.windows.reference_return = None;
             self.windows.picker = Some(picker);
             self.open_tab(Tab::Resources);
         }
     }
 
-    fn make_picker(
-        &mut self,
-        slot: Binding,
-        target: Target,
-        path: Option<String>,
-    ) -> Option<Box<Picker>> {
+    fn make_picker(&mut self, target: Target, path: Option<String>) -> Option<Box<Picker>> {
         self.ensure_resources();
         let (Some(library), Some(assets)) = (&self.resources, &self.assets) else {
             return None;
         };
-        let mut picker = Picker {
-            slot,
+        Some(Box::new(Picker {
+            selection: Selection::open(&self.state, library, assets, target, path),
             geometry: Default::default(),
             lit: None,
             audition: Default::default(),
-            reveal_source: false,
+            reveal_source: true,
             reader: None,
-            path: None,
-            preview: None,
-            query: String::new(),
             groups: Default::default(),
-            report: if matches!(target, Target::Create(_)) {
-                References::default()
-            } else {
-                self.state.resource_references(slot, library, assets)
-            },
-            binding: target
-                .entity()
-                .map(|id| panel::BindingSnapshot::read(&self.state, slot, id)),
-            revision: self.state.world().revision(),
-            play_scene: self.state.play_scene_generation(),
-            target,
             error: None,
-        };
-        if let Some(path) = path.filter(|p| library.resolve(slot, p).is_some()) {
-            picker.choose(&self.state, path);
-        }
-        Some(Box::new(picker))
+        }))
     }
 
     pub(super) fn reveal_resource(&mut self, id: EntityId, slot: Binding) {
@@ -376,12 +326,12 @@ impl EditorApp<'_> {
                 .windows
                 .picker
                 .as_ref()
-                .is_some_and(|p| p.slot == Binding::Material)
+                .is_some_and(|p| p.selection.slot() == Binding::Material)
         {
             self.release_material_renderer();
         }
         if let Some(picker) = &mut self.windows.picker {
-            if picker.play_scene != self.state.play_scene_generation() {
+            if picker.selection.play_changed(&self.state) {
                 self.windows.close(Tab::Resources);
             } else if hidden || self.state.is_playing() {
                 picker.audition = Default::default();
@@ -396,7 +346,7 @@ impl EditorApp<'_> {
             .windows
             .picker
             .take()
-            .or_else(|| self.make_picker(Binding::Material, Target::References, None))
+            .or_else(|| self.make_picker(Target::References(Binding::Material), None))
         else {
             ui.colored_label(MUTED, "Open a project first");
             return;
@@ -405,7 +355,7 @@ impl EditorApp<'_> {
             self.windows.picker = Some(picker);
             return;
         };
-        if picker.play_scene != self.state.play_scene_generation() {
+        if picker.selection.play_changed(&self.state) {
             self.windows.close(Tab::Resources);
             return;
         }
@@ -417,7 +367,7 @@ impl EditorApp<'_> {
                 return;
             }
             Some(Action::Browse(slot)) => {
-                self.windows.picker = self.make_picker(slot, Target::References, None);
+                self.windows.picker = self.make_picker(Target::References(slot), None);
                 return;
             }
             Some(Action::Refresh) => {
@@ -425,17 +375,12 @@ impl EditorApp<'_> {
                 self.reset_asset_renderer();
                 self.ensure_resources();
                 if let (Some(lib), Some(files)) = (&self.resources, &self.assets) {
-                    if !matches!(picker.target, Target::Create(_)) {
-                        picker.report = self.state.resource_references(picker.slot, lib, files);
-                        picker.revision = self.state.world().revision();
-                    }
-                    picker.groups = Default::default();
-                    if let Some(path) = picker.path.clone() {
-                        let reading = picker.reader.is_some();
-                        picker.choose(&self.state, path);
-                        if reading && matches!(picker.preview, Some(Ok(Preview::Script(_)))) {
-                            picker.reader = Some(source::Reader::default());
-                        }
+                    let reading = picker.reader.is_some();
+                    picker.reset_preview();
+                    picker.selection.refresh(&self.state, lib, files);
+                    if reading && matches!(picker.selection.preview(), Some(Ok(Preview::Script(_))))
+                    {
+                        picker.reader = Some(source::Reader::default());
                     }
                 }
             }
@@ -455,51 +400,31 @@ impl EditorApp<'_> {
                 ctx.request_repaint();
                 return;
             }
-            Some(Action::Create) => {
-                let (Target::Create(draft), Some(path), Some(Ok(preview))) =
-                    (&picker.target, &picker.path, &picker.preview)
-                else {
-                    return;
+            Some(action @ (Action::Apply | Action::Clear)) => {
+                let result = match action {
+                    Action::Clear => picker.selection.clear(&mut self.state),
+                    _ => picker.selection.apply(&mut self.state, library),
                 };
-                let result = draft.create_model(&mut self.state, library, path, preview);
                 match result {
-                    Ok(id) => {
+                    Ok(change) => {
                         self.windows.close(Tab::Resources);
-                        self.reveal_object(id);
-                        self.original_color = Some(id);
+                        match change {
+                            Change::Created(id) => {
+                                self.reveal_object(id);
+                                self.original_color = Some(id);
+                            }
+                            Change::Bound(id, slot) => {
+                                if slot.affects_viewport() {
+                                    self.original_color = Some(id);
+                                }
+                                self.status =
+                                    Some(format!("Set #{}    {}", id.raw(), slot.qualified()));
+                            }
+                        }
                         ctx.request_repaint();
                         return;
                     }
                     Err(error) => picker.error = Some(error),
-                }
-            }
-            Some(action @ (Action::Apply | Action::Clear)) => {
-                let Some(id) = picker.target.entity() else {
-                    return;
-                };
-                let result = if matches!(action, Action::Clear) {
-                    self.state.bind_resource(picker.slot, id, None)
-                } else {
-                    let (Some(path), Some(Ok(preview))) = (&picker.path, &picker.preview) else {
-                        return;
-                    };
-                    library.reference(path).and_then(|r| {
-                        self.state
-                            .bind_resource(picker.slot, id, Some((path, r, Some(preview))))
-                    })
-                };
-                match result {
-                    Ok(()) => {
-                        self.windows.close(Tab::Resources);
-                        if picker.slot.affects_viewport() {
-                            self.original_color = Some(id);
-                        }
-                        self.status =
-                            Some(format!("Set #{}    {}", id.raw(), picker.slot.qualified()));
-                        ctx.request_repaint();
-                        return;
-                    }
-                    Err(e) => picker.error = Some(e),
                 }
             }
             None => {}
@@ -509,42 +434,47 @@ impl EditorApp<'_> {
 }
 
 impl Picker {
-    fn choose(&mut self, state: &EditorState, path: String) {
+    fn reset_preview(&mut self) {
         self.audition = Default::default();
         self.geometry = Default::default();
         self.lit = None;
         self.groups = Default::default();
         self.reveal_source = true;
         self.reader = None;
-        self.preview = Some(state.preview_resource(self.slot, &path));
-        self.path = Some(path);
         self.error = None;
     }
 
-    fn details(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) {
-        let Some(path) = &self.path else {
-            ui.colored_label(MUTED, format!("Select a {} to preview.", self.slot.label()));
+    fn details(&mut self, ui: &mut Ui, state: &EditorState) {
+        let Some(candidate) = self.selection.candidate() else {
+            ui.colored_label(
+                MUTED,
+                format!("Select a {} to preview.", self.selection.slot().label()),
+            );
             return;
         };
+        let path = candidate.path();
         ui.add(egui::Label::new(RichText::new(path).strong()).truncate())
             .on_hover_text(path);
-        match library.reference(path) {
+        match candidate.identity() {
             Ok(reference) if reference != path => {
                 ui.add(egui::Label::new(RichText::new(reference).small().color(MUTED)).truncate())
                     .on_hover_text(reference);
             }
-            Ok(_) if self.slot == Binding::Audio => {
+            Ok(_) if self.selection.slot() == Binding::Audio => {
                 // 和 GUID 共用实际排版行高，避免按字体估算时试听按钮发生亚像素偏移。
                 ui.add(egui::Label::new(RichText::new(" ").small()).truncate());
             }
             Ok(_) => {}
-            Err(e) => warning(ui, &e),
+            Err(e) => warning(ui, e),
         }
-        match &self.preview {
+        match self.selection.preview() {
             Some(Ok(Preview::Audio(audio))) => self.audition.draw(
                 ui,
                 audio,
-                self.target.entity().and_then(|id| audio::source(state, id)),
+                self.selection
+                    .target
+                    .entity()
+                    .and_then(|id| audio::source(state, id)),
             ),
             Some(Ok(Preview::Script(script))) => {
                 self.reader =
@@ -552,7 +482,7 @@ impl Picker {
                         .then(source::Reader::default);
             }
             Some(Ok(Preview::Model(mesh))) => {
-                let target = self.target.entity().map(|id| geometry::Target {
+                let target = self.selection.target.entity().map(|id| geometry::Target {
                     id,
                     pose: state
                         .world()

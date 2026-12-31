@@ -90,27 +90,21 @@ fn model_commit_rechecks_preview_before_claim_and_persists_guid() {
     let file = tmp.0.join(path);
     let data = fs::read(&file).unwrap();
     let library = Library::collect(&tmp.0, &state.assets(), &[]);
-    let preview = state.preview_resource(Binding::Model, path).unwrap();
+    let preview = Candidate::read(&state, &library, Binding::Model, path.into());
     let mut draft = ObjectDraft::begin(&state);
     let manifest = tmp.0.join("project.xgc");
     let disk = fs::read(&manifest).unwrap();
     fs::write(&file, b"invalid").unwrap();
-    assert!(draft
-        .create_model(&mut state, &library, path, &preview)
-        .is_err());
+    assert!(draft.create_model(&mut state, &library, &preview).is_err());
     assert_eq!(fs::read(&manifest).unwrap(), disk);
     assert!(!state.can_undo() && !state.is_dirty());
     fs::write(&file, data).unwrap();
     draft.name = "桥头 Kit".into();
-    let named = draft
-        .create_model(&mut state, &library, path, &preview)
-        .unwrap();
+    let named = draft.create_model(&mut state, &library, &preview).unwrap();
     assert_eq!(name(&state, named), Some("桥头 Kit"));
     assert!(state.undo().unwrap() && !state.can_undo());
     draft.name.clear();
-    let root = draft
-        .create_model(&mut state, &library, path, &preview)
-        .unwrap();
+    let root = draft.create_model(&mut state, &library, &preview).unwrap();
     assert!(state.undo().unwrap() && !state.can_undo());
     assert!(state.redo().unwrap());
     state.save().unwrap();

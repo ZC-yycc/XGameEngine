@@ -242,3 +242,20 @@ fn inspector_locate_at_three_widths() {
         assert!(!app.state.can_undo() && before == app.state.world().world_data());
     }
 }
+
+#[test]
+fn resource_session_single_click_expires_when_reopening_the_same_scene() {
+    let (tmp, mut ui) = workspace(BEEP);
+    let pos = pointer(&mut ui, "Beep.wav");
+    ui.button(pos, true);
+    ui.button(pos, false);
+    assert!(ui.app.pending_pick.is_some());
+    let id = ui.app.state.selected().unwrap();
+    ui.app.state = EditorState::open(&tmp.0).unwrap();
+    ui.app.state.select(Some(id));
+    for _ in 0..27 {
+        ui.frame(vec![]);
+    }
+    assert!(ui.app.windows.picker.is_none());
+    assert!(ui.app.pending_pick.is_none());
+}

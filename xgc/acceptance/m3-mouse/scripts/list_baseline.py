@@ -141,6 +141,16 @@ def classify(names, samples):
     return cases
 
 
+def resource_samples(cases):
+    # 只取四类资源和字段定位本层。子模块另含动画、混音、录制等任务，实际设备试听单列。
+    devices = {
+        "app::hierarchy_tests::audio::audition_can_stop_switch_cancel_refresh_and_finish_on_device",
+        "app::hierarchy_tests::audio::audition_parameters_on_device_stop_with_owner_and_on_exit",
+    }
+    pattern = r"app::hierarchy_tests::(?:materials|models|scripts|audio|locate)::[^:]+"
+    return {name for name in cases if re.fullmatch(pattern, name)} - devices
+
+
 def check_samples(cases, samples):
     checked = set()
     fields = ("原入口", "来源", "任务编号", "创作任务与预期结果", "读写对象",
@@ -162,6 +172,8 @@ def check_samples(cases, samples):
                 and name != "app::hierarchy_tests::search::hierarchy_search_layout_sample"}
     if missing := required - checked:
         raise ValueError(f"遗漏层级或框选操作 {sorted(missing)}")
+    if missing := resource_samples(cases) - checked:
+        raise ValueError(f"遗漏资源选择或定位操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

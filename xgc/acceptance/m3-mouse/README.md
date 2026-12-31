@@ -288,7 +288,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 双击引用定位
 
-沿用[属性目标锁定](#属性目标锁定)的环境变量和构建命令。从仓库根目录运行，实窗用独立的 XGame 副本和 100% 缩放。
+沿用[属性目标锁定](#属性目标锁定)的环境变量和构建命令。从仓库根目录运行，实窗从 `XGC_SAVE_PROJECT` 复制已准备的 XGame，按组件搜索材质字段，使用 100% 缩放。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture inspector_locate_ locate_source_by_guid_without_replacing_filters_or_placement
@@ -637,7 +637,9 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 
 ## 资源选择工作窗口
 
-在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。实窗脚本使用 Pillow 与 100% 缩放，目标目录须不存在。
+先从仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib resource_ops::tests::`。[无窗口回归](../../crates/xgc-editor/src/resource_ops/tests.rs)直接检查字段、脚本列表、资源标识、预览内容、清单和历史。重开同一场景后再用旧选择器提交或移除应失败。浏览器重建索引不能改变已预览的 GUID，只有显式刷新候选或重选才接受新身份。刷新不能把脚本写入已移位的槽位。
+
+设置 `XGC_SAVE_PROJECT` 为本次准备好的 XGame 副本绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。资源窗口、引用定位、材质和模型实窗脚本都读取这份副本，脚本和音频实窗另用各自三档测试产出的工程。实窗需要 Pillow 与 100% 缩放，目标目录须不存在。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resource_window_

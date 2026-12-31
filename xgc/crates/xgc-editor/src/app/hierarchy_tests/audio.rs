@@ -2,71 +2,24 @@
 use super::{
     egui, materials::drag, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi,
 };
-use crate::{fixtures::static_project, scratch::Scratch};
-use std::{fs, path::Path};
+use crate::{
+    fixtures::resources::{audio_project, pulse, BEEP, NEW, OLD},
+    scratch::Scratch,
+};
+use std::fs;
 use xgc_reflect::{Component, Value};
 use xgc_world::{AudioSource, Script};
 
 mod range;
 
 const ID: EntityId = EntityId::from_raw(16);
-const BEEP: &str = "guid://9b1f53440712e1c691708b1f952e9208";
-const OLD: &str = "Resources/Beep.wav";
-const NEW: &str = "Resources/Click.wav";
-
 fn source(state: &EditorState) -> &AudioSource {
     let w = state.world();
     w.get(w.key(ID).unwrap()).unwrap()
 }
 
-fn pulse(path: &Path) {
-    let mut samples = vec![0.; 8000];
-    for (i, sample) in samples.iter_mut().take(500).enumerate() {
-        *sample = (if i % 2 == 0 { 0.01 } else { -0.01 }) * (1. - i as f32 / 500.);
-    }
-    xgc_sim::write_wav_mono(path, 8000, &samples).unwrap();
-}
-
 pub(super) fn workspace(reference: &str) -> (Scratch, HierarchyUi<'static>) {
-    let tmp = static_project();
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
-    let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
-    data.entities.retain(|e| e.id == ID);
-    let field = |id| {
-        data.entities[0]
-            .components
-            .iter()
-            .position(|c| c.component == id)
-            .unwrap()
-    };
-    let (script, audio) = (field(Script::ID), field(AudioSource::ID));
-    data.entities[0].components[script].fields[0].1 =
-        Value::List(vec![Value::String("Scripts/fx.lua".into())]);
-    data.entities[0].components[audio].fields[0].1 = Value::String(reference.into());
-    xgc_store::save_world(&tmp.0.join("showcase.json"), &data).unwrap();
-    for dir in ["Resources", "Scripts", "Library"] {
-        fs::create_dir_all(tmp.0.join(dir)).unwrap();
-    }
-    for file in ["Beep.wav", "Beep.wav.meta"] {
-        fs::copy(
-            src.join("Resources/Audio").join(file),
-            tmp.0.join("Resources").join(file),
-        )
-        .unwrap();
-    }
-    pulse(&tmp.0.join(NEW));
-    fs::write(tmp.0.join("Resources/Bad.wav"), "bad").unwrap();
-    fs::write(tmp.0.join("Resources/Unsupported.ogg"), "bad").unwrap();
-    fs::write(
-        tmp.0.join("Scripts/fx.lua"),
-        "-- 'Click.wav'\nlocal fx = [[Beep.wav]]\nlocal also = 'Resources/Beep.wav'",
-    )
-    .unwrap();
-    fs::write(tmp.0.join("Scripts/unused.lua"), "local fx = 'Click.wav'").unwrap();
-    let manifest = tmp.0.join("project.xgc");
-    let mut project = xgc_store::load_project(&manifest).unwrap();
-    project.search_paths = vec!["Library".into(), "Resources".into()];
-    xgc_store::save_project(&manifest, &project).unwrap();
+    let tmp = audio_project(reference);
     let mut state = EditorState::open(&tmp.0).unwrap();
     state.select(Some(ID));
     let mut ui = HierarchyUi::with_state(state, 1280);

@@ -4,7 +4,7 @@ use super::super::{
     EditorApp,
 };
 use super::{
-    click, egui, fixture, fs, mounts, text, visible_text, workspace, EditorState, ID, START,
+    click, egui, fs, mounts, script_project, text, visible_text, workspace, EditorState, ID, START,
 };
 use std::{path::PathBuf, time::Instant};
 
@@ -20,7 +20,7 @@ fn contains(output: &egui::FullOutput, part: &str) -> bool {
 
 #[test]
 fn script_reader_long_line_and_recheck_stay_read_only() {
-    let tmp = fixture(&[START]);
+    let tmp = script_project(&[START]);
     let source = format!(
         "error('do not run')\r\n{}-- {}SAPPHIRE\r\n-- between\r\n-- sapphire tail",
         "-- line\r\n".repeat(1100),
@@ -140,7 +140,7 @@ fn script_reader_camera_follow_at_three_widths() {
 }
 #[test]
 fn script_reader_disk_change_blocks_replacement_until_explicit_refresh() {
-    let tmp = fixture(&[super::SPIN, START, super::END]);
+    let tmp = script_project(&[super::SPIN, START, super::END]);
     let mut ui = workspace(&tmp);
     let before = mounts(&ui.app.state, ID).to_vec();
     click(&mut ui, "start.lua");
@@ -176,7 +176,7 @@ fn script_reader_disk_change_blocks_replacement_until_explicit_refresh() {
 
 #[test]
 fn script_reader_keyboard_cycles_matching_lines_with_focus() {
-    let tmp = fixture(&[START]);
+    let tmp = script_project(&[START]);
     fs::write(tmp.0.join(START), "-- π\n-- π\n-- π").unwrap();
     let mut ui = workspace(&tmp);
     click(&mut ui, "start.lua");

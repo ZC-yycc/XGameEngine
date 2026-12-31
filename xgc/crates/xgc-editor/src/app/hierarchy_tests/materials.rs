@@ -1,36 +1,17 @@
 //! 用实际 Ground 和材质文件驱动工程属性面板，每个用例只编辑临时工程。
 use super::{egui, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi};
-use crate::{fixtures::static_project, scratch::Scratch};
-use std::{fs, path::Path};
+use crate::{
+    fixtures::resources::{material_project, BLUE, GROUND},
+    scratch::Scratch,
+};
+use std::fs;
 use xgc_world::Material;
 
 mod lighting;
 
-const BLUE: &str = "guid://17e23593a51c476c2f1047b0ca0c4389";
-const GROUND: EntityId = EntityId::from_raw(12);
-
 fn fixture() -> (Scratch, HierarchyUi<'static>) {
-    let tmp = static_project();
-    let root = &tmp.0;
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
-    let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
-    data.entities.retain(|e| e.id == GROUND);
-    xgc_store::save_world(&root.join("showcase.json"), &data).unwrap();
-    fs::create_dir_all(root.join("Resources")).unwrap();
-    for file in [
-        "Concrete.mat",
-        "Concrete.mat.meta",
-        "BlueGloss.mat",
-        "BlueGloss.mat.meta",
-    ] {
-        fs::copy(
-            src.join("Resources/Materials").join(file),
-            root.join("Resources").join(file),
-        )
-        .unwrap();
-    }
-    fs::write(root.join("Resources/wrong.lua"), "return {}").unwrap();
-    let mut state = EditorState::open(root).unwrap();
+    let tmp = material_project();
+    let mut state = EditorState::open(&tmp.0).unwrap();
     state.select(Some(GROUND));
     let mut ui = HierarchyUi::with_state(state, 1280);
     ui.app.field_query = "render.material".into();
@@ -478,11 +459,13 @@ fn clearing_and_using_a_relative_material_without_creating_metadata() {
     ui.app.state.undo().unwrap();
     assert!(!ui.app.state.is_dirty());
     ui.app.state.play(Default::default()).unwrap();
-    assert!(ui
-        .app
-        .state
-        .bind_resource(crate::resource_ops::Binding::Material, GROUND, None)
-        .is_err());
+    assert!(crate::resource_ops::selection::FieldTarget::capture(
+        &ui.app.state,
+        crate::resource_ops::Binding::Material,
+        GROUND
+    )
+    .clear(&mut ui.app.state)
+    .is_err());
     ui.app.state.stop();
     assert!(!ui.app.state.can_undo());
 }

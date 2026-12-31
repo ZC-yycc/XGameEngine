@@ -1,5 +1,6 @@
 //! 无窗口操作与交互回归使用相同的隔离工程，避免依赖编辑器窗口初始化。
 use crate::scratch::Scratch;
+pub(crate) mod resources;
 use std::{fs, path::Path};
 use xgc_base::EntityId;
 use xgc_store::{save_project, save_world, ProjectContent, ProjectManifest, SceneCatalog};

@@ -316,3 +316,28 @@ fn object_review_cannot_paste_into_reopened_scene() {
     assert_eq!(ui.app.state.world().world_data(), before);
     assert_eq!(fs::read(&manifest).unwrap(), disk);
 }
+
+#[test]
+fn resource_session_does_not_claim_an_object_for_a_replaced_identity() {
+    let tmp = model_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    let manifest = tmp.0.join("project.xgc");
+    let disk = fs::read(&manifest).unwrap();
+    ui.app.add_model(Some("Resources/Box.glb".into()));
+    text(&ui.frame(vec![]), "Resources/Box.glb");
+    fs::remove_file(tmp.0.join("Resources/Box.glb.meta")).unwrap();
+    ui.app.refresh_assets();
+    ui.app.ensure_resources();
+    assert_eq!(
+        ui.app
+            .resources
+            .as_ref()
+            .unwrap()
+            .reference("Resources/Box.glb")
+            .unwrap(),
+        "Resources/Box.glb"
+    );
+    click(&mut ui, "Create Object");
+    assert!(!ui.app.state.can_undo());
+    assert_eq!(fs::read(&manifest).unwrap(), disk);
+}

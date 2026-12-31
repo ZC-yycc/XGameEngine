@@ -8,7 +8,7 @@ import time
 
 from verify import XGC, object_row, require, write
 from verify_close import test_window
-from verify_picker import wait_picker
+from verify_picker import filter_reference, prepared_project, wait_picker
 from verify_projects import snapshot
 
 SCENE = Path("scenes/showcase.json")
@@ -45,21 +45,20 @@ def main():
     mode.add_argument("--audio", type=Path, help="使用三档音频验收生成的工程，复验音频源剪辑")
     args = parser.parse_args()
     binaries = args.bin.resolve()
-    source = (args.audio or args.scripts or XGC.parent / "projects/XGame").resolve()
+    source = (args.audio or args.scripts or prepared_project()).resolve()
     out = args.out.resolve()
     require(not out.is_relative_to(source), "输出目录不能在原工程内")
     out.mkdir(parents=True, exist_ok=False)
-    field_y = 573
     if args.audio:
         project = out / "音频 复验"
         entity, row_y, component, field = "16", object_row(5), 770, "clip"
         choices = [("Beep", BEEP, 445), ("Click", "Resources/Audio/Click.wav", 469)]
-        field_y = 225
+        target = (1144, 225)
     elif args.scripts:
         project = out / "脚本 复验"
         entity, row_y, component, field = "16", object_row(5), 769, "paths"
         choices = [("A_Mid", script_list("Scripts/A_Mid.lua"), 445), ("Jumper", script_list(JUMPER), 637)]
-        field_y = 269
+        target = (1144, 269)
     elif args.models:
         project = out / "模型 复验"
         entity, row_y, component, field = "17", object_row(6), 513, "model"
@@ -93,14 +92,15 @@ def main():
                 click(80, 704)
             else:
                 click(90, row_y)
-            click(1144, field_y)
+                target = filter_reference(hwnd, guard, click, "mesh" if args.models else "material")
+            click(*target)
             wait_picker(hwnd, guard, out, f"{name}-open")
             click(160, y)
             # 应用按钮随资源类型改变宽度。取四种布局中取消按钮的交集。
             click(1110, 388)
             wait_picker(hwnd, guard, out, f"{name}-canceled", False)
             require(snapshot(project) == initial, "预览或取消改写了工程")
-            click(1144, field_y)
+            click(*target)
             wait_picker(hwnd, guard, out, f"{name}-reopen")
             click(160, y)
             wait_picker(hwnd, guard, out, f"{name}-chosen")

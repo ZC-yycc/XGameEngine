@@ -34,6 +34,15 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏层级或框选操作"):
                     check_samples(cases, rows)
 
+    def test_rejects_missing_resource_or_location(self):
+        for name in ("xgame_audio_picker_at_three_widths", "xgame_picker_at_three_widths",
+                     "xgame_model_picker_at_three_widths", "xgame_script_picker_at_three_widths",
+                     "inspector_locate_two_pointer_releases_in_one_render_frame"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                with self.assertRaisesRegex(ValueError, "遗漏资源选择或定位操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

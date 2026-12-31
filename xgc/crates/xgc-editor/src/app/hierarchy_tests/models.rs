@@ -458,3 +458,45 @@ fn missing_world_transform_is_explained_and_repaired_in_one_undoable_step() {
         Some(&expected)
     );
 }
+
+#[test]
+fn resource_session_cannot_apply_to_the_same_entity_in_a_reopened_project() {
+    let tmp = model_project();
+    let mut ui = workspace(&tmp);
+    click(&mut ui, "Built-in cube");
+    click(&mut ui, "Box.glb");
+    ui.app.state = EditorState::open(&tmp.0).unwrap();
+    ui.app.state.select(Some(SPINNER));
+    click(&mut ui, "Apply Model");
+    assert_eq!(model(&ui.app.state), "builtin://cube");
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
+}
+
+#[test]
+fn resource_session_cannot_substitute_a_new_guid_during_browser_refresh() {
+    let tmp = model_project();
+    let mut ui = workspace(&tmp);
+    click(&mut ui, "Built-in cube");
+    click(&mut ui, "Box.glb");
+    let meta = tmp.0.join("Resources/Box.glb.meta");
+    let old = fs::read_to_string(&meta).unwrap();
+    let new = "11111111111111111111111111111111";
+    fs::write(&meta, old.replace(&BOX[7..], new)).unwrap();
+    ui.app.refresh_assets();
+    ui.app.ensure_resources();
+    assert_eq!(
+        ui.app
+            .resources
+            .as_ref()
+            .unwrap()
+            .reference("Resources/Box.glb")
+            .unwrap(),
+        format!("guid://{new}")
+    );
+    click(&mut ui, "Apply Model");
+    assert_eq!(model(&ui.app.state), "builtin://cube");
+    assert!(!ui.app.state.can_undo());
+    click(&mut ui, "Refresh");
+    click(&mut ui, "Apply Model");
+    assert_eq!(model(&ui.app.state), format!("guid://{new}"));
+}

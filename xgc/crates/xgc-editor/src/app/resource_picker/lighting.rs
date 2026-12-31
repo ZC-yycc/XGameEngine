@@ -115,9 +115,11 @@ impl EditorApp<'_> {
         if picker.lit.is_some() {
             return;
         }
-        let (Some(Ok(Preview::Material(candidate))), Some(path), Some(view)) =
-            (&picker.preview, picker.path.as_deref(), &self.viewport)
-        else {
+        let (Some(Ok(Preview::Material(candidate))), Some(path), Some(view)) = (
+            picker.selection.preview(),
+            picker.selection.path(),
+            &self.viewport,
+        ) else {
             return;
         };
         let gpu = &view.context;
@@ -163,7 +165,7 @@ impl EditorApp<'_> {
                 transform: GlobalTransform::default(),
             },
         );
-        let mesh = picker.target.entity().map(|id| {
+        let mesh = picker.selection.target.entity().map(|id| {
             Subject::target(&self.state, id).and_then(|target| studio.paint(&outputs.mesh, target))
         });
         self.windows.picker.as_mut().unwrap().lit = Some(Comparison { sphere, mesh });
@@ -172,7 +174,7 @@ impl EditorApp<'_> {
 
 impl Picker {
     pub(super) fn lighting(&self, ui: &mut Ui, state: &EditorState, asset: &MaterialAsset) {
-        let target = self.target.entity();
+        let target = self.selection.target.entity();
         let shared = self.lit.as_ref().map(|l| l.sphere);
         if shared.is_none() {
             ui.ctx().request_repaint();
@@ -188,9 +190,10 @@ impl Picker {
                 sample(&mut cols[0]);
                 let target = state.material(id);
                 let valid = self
-                    .binding
-                    .as_ref()
-                    .is_some_and(|b| b.current(state, self.slot, id));
+                    .selection
+                    .target
+                    .field()
+                    .is_some_and(|field| field.current(state));
                 let result = if valid {
                     self.lit.as_ref().and_then(|l| l.mesh)
                 } else {

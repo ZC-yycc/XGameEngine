@@ -21,7 +21,7 @@ Placement	原有	UI20	精确输入放置位置，保留草稿且只提交一棵�
 Projects	原有	UI21	创建或导入失败时保留草稿及原文件	目标目录、创建或导入草稿	失败不改已有文件	app::hierarchy_tests::projects::existing_files_and_draft_survive_create_or_import_errors	待设计	未验
 Copy	原有	UI21	另存工程复核后草稿或目标变化，拒绝旧确认	复制源、目标、复核结果	草稿或目标变化后重新复核	app::hierarchy_tests::projects::copy::changed_draft_or_new_destination_must_not_commit_a_stale_review	待设计	未验
 SaveScene	原有	UI21	首次保存拒绝已有文件，再次保存使用刚创建的路径	场景路径、首次落盘文件	冲突时保留草稿与旧文件	app::hierarchy_tests::unsaved::first_save_requires_a_new_file_then_regular_save_uses_that_path	待设计	未验
-Resources	原有	UI19	确认选择前复查文件和资源身份	资源身份、引用目标	文件变化后不提交旧选择	app::hierarchy_tests::materials::picker_rechecks_file_and_identity_before_committing	待设计	未验
+Resources	原有	UI19	确认选择前复查文件和资源身份	资源身份、引用目标	文件变化后不提交旧选择	app::hierarchy_tests::materials::picker_rechecks_file_and_identity_before_committing	UI19 待接新入口	resource_ops::tests::material_rechecks_file_and_identity_before_edit，待验新入口
 Dependencies	原有	UI19	查找脚本引用，缺失时刷新并返回仍保持只读	引用结果、脚本文件	返回保留上下文且不写入	app::assets_panel::tests::views::links_script_missing_literal_refresh_and_return_are_read_only	待设计	未验
 Import	原有	UI19	导入输入缺失或损坏时保留上次预览，可修复再试	导入源、上次有效预览	修复后重试	app::asset_import::tests::asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_files	待设计	未验
 Changes	分支新增	UI21	比较三方场景差异，冲突不覆盖草稿	磁盘、基点、场景草稿	冲突不覆盖草稿	app::hierarchy_tests::changes::scene_changes_compares_three_versions_and_keeps_conflicting_draft	待设计	未验
@@ -121,3 +121,68 @@ Hierarchy	通用	UI17	删除前展示过滤掉的后代	清单、磁盘字节与
 Hierarchy	通用	UI17	拒绝循环父级分支的删除	父链与邻居对象	保留原世界且不新增历史	app::hierarchy_tests::removal::hierarchy_removal_rejects_existing_cycle_without_erasing_neighbors	UI17 待接新入口	hierarchy::tests::hierarchy_removal_rejects_existing_cycle_without_erasing_neighbors，待验新入口
 Hierarchy	通用	UI17	在底部工作区也能核对删除对象	删除目标 ID、分支数量与确认操作	取消不删除目标	app::hierarchy_tests::removal::hierarchy_removal_review_identifies_bottom_dock_target_before_confirmation	UI17 待接新入口	待验在底部工作区也能核对删除对象
 Hierarchy	通用	UI17	长分支清单可以滚到末尾	隐藏后代和最后一行	查看期间不写入世界	app::hierarchy_tests::removal::hierarchy_removal_review_scroll_reaches_the_last_hidden_child	UI17 待接新入口	待验长分支清单可以滚到末尾
+Resources	通用	UI20	区分草稿、另一场景、预制体和丢失的脚本路径	音频源、剪辑文件与脚本依赖	反查不写回间接引用	app::hierarchy_tests::audio::audio_report_separates_draft_other_scene_prefab_and_missing_lua_paths	UI20 待接新入口	待验区分草稿、另一场景、预制体和丢失的脚本路径
+Resources	通用	UI18	由属性定位音频总线并检查路由	音频源、剪辑文件与脚本依赖	编辑时不采集运行样本	app::hierarchy_tests::audio::bus_monitor_from_inspector_tracks_route_and_has_no_edit_samples	UI18 待接新入口	待验由属性定位音频总线并检查路由
+Resources	通用	UI20	重新打开总线监视器并停靠	音频源、剪辑文件与脚本依赖	保持编辑模式	app::hierarchy_tests::audio::bus_monitor_window_reopens_and_docks_without_play	UI20 待接新入口	待验重新打开总线监视器并停靠
+Resources	通用	UI20	拒绝脚本、无效波形和不支持的音频拖入	音频源、剪辑文件与脚本依赖	不污染撤销历史	app::hierarchy_tests::audio::drag_rejects_wrong_types_and_invalid_wav	UI20 待接新入口	待验拒绝脚本、无效波形和不支持的音频拖入
+Resources	通用	UI20	从过滤的浏览器拖入可用剪辑	音频源、剪辑文件与脚本依赖	可撤销到原剪辑	app::hierarchy_tests::audio::dragging_from_filtered_browser_replaces_a_valid_clip	UI20 待接新入口	待验从过滤的浏览器拖入可用剪辑
+Resources	通用	UI20	调整循环与总线	音频源、剪辑文件与脚本依赖	撤销后剪辑绑定不变	app::hierarchy_tests::audio::looping_and_bus_are_reversible_without_rebinding_the_clip	UI20 待接新入口	待验调整循环与总线
+Resources	通用	UI19	定位缺失音频，修复再清空	音频源、剪辑文件与脚本依赖	逐次撤销到原始失效引用	app::hierarchy_tests::audio::missing_clip_can_be_located_repaired_and_cleared	UI19 待接新入口	resource_ops::tests::browse_is_read_only_and_broken_audio_can_be_repaired_and_cleared，待验新入口
+Resources	通用	UI20	仅绑定目标的试听显示源设置	音频源、剪辑文件与脚本依赖	只读浏览不借用已选实体	app::hierarchy_tests::audio::only_bound_audio_previews_offer_the_selected_source_settings	UI20 待接新入口	待验仅绑定目标的试听显示源设置
+Resources	通用	UI20	检查最低音高与零音量	音频源、剪辑文件与脚本依赖	历史操作同步显示值	app::hierarchy_tests::audio::pitch_lower_bound_and_zero_volume_stay_in_sync_with_history	UI20 待接新入口	待验检查最低音高与零音量
+Resources	通用	UI20	仅读取完成模拟步后的增益	音频源、剪辑文件与脚本依赖	不回写运行派生值	app::hierarchy_tests::audio::read_gain_only_after_a_play_step_and_never_write_it_back	UI20 待接新入口	待验仅读取完成模拟步后的增益
+Resources	通用	UI19	动态脚本路径与确定绑定分组	音频源、剪辑文件与脚本依赖	不把动态调用误记成可写字段	app::hierarchy_tests::audio::reference_group_audio_never_counts_dynamic_use_as_a_confirmed_binding	UI19 待接新入口	待验动态脚本路径与确定绑定分组
+Resources	通用	UI20	复查样本、元数据和短路径顺序	音频源、剪辑文件与脚本依赖	同一文件保留短路径，样本变化拒绝提交	app::hierarchy_tests::audio::reject_changed_samples_or_metadata_and_keep_search_path_precedence	UI20 待接新入口	resource_ops::tests::audio_noop_keeps_short_path_and_rejects_replaced_samples，待验新入口
+Resources	通用	UI20	替换剪辑时保留其他音频参数和脚本引用	音频源、剪辑文件与脚本依赖	历史可回退，保存后仍可反查	app::hierarchy_tests::audio::replace_clip_preserves_source_parameters_history_and_script_dependencies	UI20 待接新入口	resource_ops::tests::audio_rebind_leaves_source_parameters_and_indirect_uses_intact，待验新入口
+Resources	通用	UI20	显示物理单位和派生增益	音频源、剪辑文件与脚本依赖	只查看不修改参数	app::hierarchy_tests::audio::source_units_and_derived_gain_follow_real_values_without_editing	UI20 待接新入口	待验显示物理单位和派生增益
+Resources	通用	UI20	切场景后等待新场景的增益样本	音频源、剪辑文件与脚本依赖	清空上个场景读数	app::hierarchy_tests::audio::switched_scene_waits_for_its_own_first_gain	UI20 待接新入口	待验切场景后等待新场景的增益样本
+Resources	通用	UI19	三档替换音频源并定位脚本引用	音频源、剪辑文件与脚本依赖	撤销、保存并返回原浏览器	app::hierarchy_tests::audio::xgame_audio_picker_at_three_widths	UI19 待接新入口	待验三档替换音频源并定位脚本引用
+Inspector	通用	UI19	按最新搜索顺序定位短路径，提示文件消失	属性资源字段、定位动作与浏览上下文	不按同名文件猜测	app::hierarchy_tests::locate::inspector_locate_alias_rechecks_search_order_and_reports_disappearance	UI19 待接新入口	待验按最新搜索顺序定位短路径，提示文件消失
+Inspector	通用	UI19	三档定位材质、模型和脚本文件	属性资源字段、定位动作与浏览上下文	返回时恢复原过滤条件	app::hierarchy_tests::locate::inspector_locate_at_three_widths	UI19 待接新入口	待验三档定位材质、模型和脚本文件
+Inspector	通用	UI19	按标识定位同名文件	属性资源字段、定位动作与浏览上下文	返回原目录、查询及类型过滤	app::hierarchy_tests::locate::inspector_locate_guid_with_same_name_preserves_context_and_can_return	UI19 待接新入口	待验按标识定位同名文件
+Inspector	通用	UI19	中断首次点击后不打开旧选择器	属性资源字段、定位动作与浏览上下文	目标或场景变化使待定动作失效	app::hierarchy_tests::locate::inspector_locate_interrupted_click_must_not_open_a_stale_picker	UI19 待接新入口	resource_ops::tests::a_reference_click_pairs_only_on_the_same_live_field，待验新入口
+Inspector	通用	UI19	锁定检查器时明确区分选择对象与当前字段	属性资源字段、定位动作与浏览上下文	不宣称已显示其他对象字段	app::hierarchy_tests::locate::inspector_locate_locked_target_does_not_claim_to_have_revealed_a_different_field	UI19 待接新入口	待验锁定检查器时明确区分选择对象与当前字段
+Inspector	通用	UI19	定位后返回停靠的检查器	属性资源字段、定位动作与浏览上下文	恢复原最大化状态	app::hierarchy_tests::locate::inspector_locate_return_to_docked_inspector_and_restore_a_maximized_panel	UI19 待接新入口	待验定位后返回停靠的检查器
+Inspector	通用	UI19	按原始脚本槽位定位	属性资源字段、定位动作与浏览上下文	不执行脚本	app::hierarchy_tests::locate::inspector_locate_script_slot_reads_original_path_without_running_code	UI19 待接新入口	待验按原始脚本槽位定位
+Inspector	通用	UI19	单击等待双击间隔后打开选择器	属性资源字段、定位动作与浏览上下文	超时后不触发文件定位	app::hierarchy_tests::locate::inspector_locate_single_click_keeps_the_picker_available_after_the_double_click_interval	UI19 待接新入口	resource_ops::tests::a_reference_click_pairs_only_on_the_same_live_field，待验新入口
+Inspector	通用	UI19	一帧内两次松键识别为双击	属性资源字段、定位动作与浏览上下文	不额外打开选择器	app::hierarchy_tests::locate::inspector_locate_two_pointer_releases_in_one_render_frame	UI19 待接新入口	待验一帧内两次松键识别为双击
+Resources	通用	UI20	清除引用后应用无元数据的相对路径	材质字段、覆盖参数与资产文件	撤销不生成元数据	app::hierarchy_tests::materials::clearing_and_using_a_relative_material_without_creating_metadata	UI20 待接新入口	待验清除引用后应用无元数据的相对路径
+Resources	通用	UI20	拒绝脚本拖入，材质拖入只写一笔	材质字段、覆盖参数与资产文件	单步撤销	app::hierarchy_tests::materials::dragging_a_script_is_rejected_and_material_drag_is_one_edit	UI20 待接新入口	待验拒绝脚本拖入，材质拖入只写一笔
+Resources	通用	UI20	金属度为零时拒绝负值	材质字段、覆盖参数与资产文件	保留有效下限	app::hierarchy_tests::materials::editing_metallic_at_zero_does_not_write_a_negative_value	UI20 待接新入口	待验金属度为零时拒绝负值
+Resources	通用	UI20	筛选材质属性时检查视口边界	材质字段、覆盖参数与资产文件	清除筛选不改实体	app::hierarchy_tests::materials::filtering_material_does_not_push_the_inspector_into_the_viewport	UI20 待接新入口	待验筛选材质属性时检查视口边界
+Resources	通用	UI19	未选对象时反查丢失的材质	材质字段、覆盖参数与资产文件	检查路径、内容和修改时间不变	app::hierarchy_tests::materials::find_missing_material_without_prior_selection_or_project_writes	UI19 待接新入口	待验未选对象时反查丢失的材质
+Resources	通用	UI20	绑定后切换粗糙度继承与覆盖	材质字段、覆盖参数与资产文件	撤销恢复覆盖来源与本地值	app::hierarchy_tests::materials::inherited_roughness_tracks_binding_toggle_and_history	UI20 待接新入口	待验绑定后切换粗糙度继承与覆盖
+Resources	通用	UI20	错误文件与重复标识不可写入	材质字段、覆盖参数与资产文件	保留原材质	app::hierarchy_tests::materials::malformed_asset_and_duplicate_guid_cannot_be_applied	UI20 待接新入口	待验错误文件与重复标识不可写入
+Resources	通用	UI20	检查地面材质未筛选时仍可操作	材质字段、覆盖参数与资产文件	查看不改变覆盖	app::hierarchy_tests::materials::material_binding_is_visible_on_ground_before_filtering	UI20 待接新入口	待验检查地面材质未筛选时仍可操作
+Resources	通用	UI20	三档检查材质继承与模型对照	材质字段、覆盖参数与资产文件	只在内存里调整覆盖	app::hierarchy_tests::materials::material_override_at_three_widths	UI20 待接新入口	待验三档检查材质继承与模型对照
+Resources	通用	UI20	搜索金属度并检查试玩只读和破损引用	材质字段、覆盖参数与资产文件	不误写继承值	app::hierarchy_tests::materials::metallic_search_read_only_play_and_broken_material_use_the_model	UI20 待接新入口	待验搜索金属度并检查试玩只读和破损引用
+Resources	通用	UI20	按对象和字段报告材质缺失	材质字段、覆盖参数与资产文件	不自动修复资产	app::hierarchy_tests::materials::missing_material_shows_entity_and_field_without_repairing_files	UI20 待接新入口	待验按对象和字段报告材质缺失
+Resources	通用	UI19	搜索预览后取消，重新绑定并保存	材质字段、覆盖参数与资产文件	保留覆盖值和撤销历史	app::hierarchy_tests::materials::pick_preview_cancel_and_preserve_overrides_through_history_and_reload	UI19 待接新入口	resource_ops::tests::material_search_cancel_pin_and_history_preserve_overrides，待验新入口
+Resources	通用	UI20	查看真实颜色仍保留所选对象	材质字段、覆盖参数与资产文件	不提交场景修改	app::hierarchy_tests::materials::real_color_can_be_checked_without_deselecting_or_editing	UI20 待接新入口	待验查看真实颜色仍保留所选对象
+Resources	通用	UI19	从草稿反查预制体和另一场景	材质字段、覆盖参数与资产文件	切换前先确认未保存草稿	app::hierarchy_tests::materials::references_follow_drafts_prefabs_and_confirm_before_switching_scenes	UI19 待接新入口	待验从草稿反查预制体和另一场景
+Resources	通用	UI19	停靠、隐藏、恢复后仅向当前检查目标绑定	材质字段、覆盖参数与资产文件	暂离后可重选，不能写入其他目标	app::hierarchy_tests::materials::resource_window_dock_hide_recover_and_bind_only_the_inspected_target	UI19 待接新入口	resource_ops::tests::material_search_cancel_pin_and_history_preserve_overrides，待验新入口
+Resources	通用	UI19	三档检查停靠、搜索、失效、草稿与恢复	材质字段、覆盖参数与资产文件	隐藏保留候选，关闭取消操作	app::hierarchy_tests::materials::resource_window_workflow_at_three_widths	UI19 待接新入口	待验三档检查停靠、搜索、失效、草稿与恢复
+Resources	通用	UI19	从场景页签定位引用并保留拾取保护	材质字段、覆盖参数与资产文件	不恢复其他场景的旧筛选	app::hierarchy_tests::materials::scene_tabs_locating_reference_keeps_picking_protection_without_restoring_old_filters	UI19 待接新入口	待验从场景页签定位引用并保留拾取保护
+Resources	通用	UI19	三档改绑材质后重开检查反查结果	材质字段、覆盖参数与资产文件	取消与撤销恢复原材质	app::hierarchy_tests::materials::xgame_picker_at_three_widths	UI19 待接新入口	待验三档改绑材质后重开检查反查结果
+Resources	通用	UI20	过滤、取消、改绑模型并重开	模型引用、外部依赖、姿态与工程资产	保留材质和模型文件	app::hierarchy_tests::models::bind_and_reopen_without_editing_material_or_model_files	UI20 待接新入口	待验过滤、取消、改绑模型并重开
+Resources	通用	UI20	仅允许解码通过的模型拖入	模型引用、外部依赖、姿态与工程资产	无效拖放保留重做	app::hierarchy_tests::models::drag_only_accepts_decodable_models_and_preserves_undo	UI20 待接新入口	resource_ops::tests::drag_rejects_wrong_kind_or_invalid_mesh_and_keeps_redo，待验新入口
+Resources	通用	UI20	从资源浏览器定位缺失模型	模型引用、外部依赖、姿态与工程资产	取消不写工程	app::hierarchy_tests::models::find_missing_model_from_browser_without_writing	UI20 待接新入口	待验从资源浏览器定位缺失模型
+Resources	通用	UI20	拒绝路径越界、依赖丢失及重复标识	模型引用、外部依赖、姿态与工程资产	错误时不改变引用	app::hierarchy_tests::models::gltf_rejects_unavailable_or_outside_dependencies_and_duplicate_identity	UI20 待接新入口	待验拒绝路径越界、依赖丢失及重复标识
+Resources	通用	UI20	模型缺少世界变换时给出修复操作	模型引用、外部依赖、姿态与工程资产	一次撤销恢复	app::hierarchy_tests::models::missing_world_transform_is_explained_and_repaired_in_one_undoable_step	UI20 待接新入口	待验模型缺少世界变换时给出修复操作
+Resources	通用	UI20	提交前重查外部缓冲、贴图与元数据	模型引用、外部依赖、姿态与工程资产	丢失依赖不生成历史	app::hierarchy_tests::models::preview_rechecks_gltf_buffer_texture_and_metadata	UI20 待接新入口	resource_ops::tests::model_rechecks_buffer_texture_and_metadata_on_commit，待验新入口
+Resources	通用	UI20	按搜索顺序合并短路径、标识和完整路径的反查	模型引用、外部依赖、姿态与工程资产	再次应用同一文件保留短路径	app::hierarchy_tests::models::short_paths_obey_search_order_and_share_references_with_guid_and_project_path	UI20 待接新入口	待验按搜索顺序合并短路径、标识和完整路径的反查
+Resources	通用	UI20	支持无元数据模型，预览后替换身份须重新确认	模型引用、外部依赖、姿态与工程资产	刷新前保持原值且不自动补文件	app::hierarchy_tests::models::use_unnumbered_model_and_reject_change_after_preview	UI20 待接新入口	resource_ops::tests::browser_reindex_cannot_replace_identity_until_explicit_refresh，待验新入口
+Resources	通用	UI20	三档绑定模型、聚焦、保存后反查	模型引用、外部依赖、姿态与工程资产	撤销并恢复机位	app::hierarchy_tests::models::xgame_model_picker_at_three_widths	UI20 待接新入口	待验三档绑定模型、聚焦、保存后反查
+Resources	通用	UI19	只编译不执行，追加前重查源码	脚本源、挂载列表与引用索引	语法错误或源码变化不能追加	app::hierarchy_tests::scripts::append_checks_syntax_without_executing_and_rechecks_source_before_apply	UI19 待接新入口	resource_ops::tests::script_replace_remove_and_append_only_use_the_reviewed_mount，待验新入口
+Resources	通用	UI19	仅替换中间的挂载项并重开	脚本源、挂载列表与引用索引	保留前后挂载，单步撤销	app::hierarchy_tests::scripts::change_only_middle_mount_and_reopen	UI19 待接新入口	resource_ops::tests::script_replace_remove_and_append_only_use_the_reviewed_mount，待验新入口
+Resources	通用	UI19	按保存顺序分发，删除后不残留空占位	脚本源、挂载列表与引用索引	撤销恢复列表顺序	app::hierarchy_tests::scripts::dispatch_uses_saved_order_and_removing_one_mount_has_no_empty_placeholder	UI19 待接新入口	resource_ops::tests::script_replace_remove_and_append_only_use_the_reviewed_mount，待验新入口
+Resources	通用	UI19	拖入追加或替换脚本前检查类型和语法	脚本源、挂载列表与引用索引	失败不修改挂载	app::hierarchy_tests::scripts::drag_rejects_wrong_type_and_bad_code_then_appends_and_replaces	UI19 待接新入口	待验拖入追加或替换脚本前检查类型和语法
+Resources	通用	UI19	切场景定位特定脚本序号	脚本源、挂载列表与引用索引	保留未提交草稿	app::hierarchy_tests::scripts::locating_a_mount_in_another_scene_respects_dirty_draft_and_scrolls_to_its_index	UI19 待接新入口	待验切场景定位特定脚本序号
+Resources	通用	UI19	按搜索顺序解析重名脚本并核对重复标识	脚本源、挂载列表与引用索引	拒绝歧义	app::hierarchy_tests::scripts::lua_search_path_same_name_and_duplicate_guid	UI19 待接新入口	待验按搜索顺序解析重名脚本并核对重复标识
+Resources	通用	UI19	按索引定位缺失脚本	脚本源、挂载列表与引用索引	取消保留原顺序	app::hierarchy_tests::scripts::missing_mount_is_located_by_index_and_cancel_does_not_edit	UI19 待接新入口	待验按索引定位缺失脚本
+Resources	通用	UI19	挂载项操作不遮挡视口	脚本源、挂载列表与引用索引	选取时视口稳定	app::hierarchy_tests::scripts::mount_rows_leave_space_for_controls_and_keep_the_viewport_stable	UI19 待接新入口	待验挂载项操作不遮挡视口
+Resources	通用	UI19	确认跨场景定位前重查目标	脚本源、挂载列表与引用索引	变化时不保存或丢弃原草稿	app::hierarchy_tests::scripts::reference_group_changed_target_never_saves_or_discards_a_draft	UI19 待接新入口	resource_ops::tests::script_rejects_changed_source_and_shifted_duplicate_mounts_after_refresh，待验新入口
+Resources	通用	UI19	重复挂载反查返回后恢复查询	脚本源、挂载列表与引用索引	返回后只读	app::hierarchy_tests::scripts::reference_group_script_duplicates_restore_query_in_read_only_mode	UI19 待接新入口	待验重复挂载反查返回后恢复查询
+Resources	通用	UI19	脚本列表移位后拒绝旧位置的应用和移除	脚本源、挂载列表与引用索引	刷新资源不重绑目标	app::hierarchy_tests::scripts::resource_window_shifted_script_index_cannot_write_a_different_mount	UI19 待接新入口	resource_ops::tests::script_rejects_changed_source_and_shifted_duplicate_mounts_after_refresh，待验新入口
+Resources	通用	UI20	长脚本预览定位末尾语法错误	脚本源、挂载列表与引用索引	只读不执行脚本	app::hierarchy_tests::scripts::source_preview_reveals_late_syntax_error_and_never_writes	UI20 待接新入口	待验长脚本预览定位末尾语法错误
+Resources	通用	UI19	三档定位、替换挂载并检查引用	脚本源、挂载列表与引用索引	撤销、保存与重开验证	app::hierarchy_tests::scripts::xgame_script_picker_at_three_widths	UI19 待接新入口	待验三档定位、替换挂载并检查引用

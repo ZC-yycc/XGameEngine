@@ -6,7 +6,7 @@ use xgc_world::{
 };
 
 use crate::{
-    resource_ops::{Binding, Library, Preview},
+    resource_ops::{selection::Candidate, Binding, Library},
     EditorState,
 };
 use std::sync::Arc;
@@ -20,7 +20,7 @@ mod tests;
 pub(super) struct SceneToken(Arc<()>);
 
 impl SceneToken {
-    fn check(&self, state: &EditorState) -> Result<(), &'static str> {
+    pub(crate) fn check(&self, state: &EditorState) -> Result<(), &'static str> {
         if !Arc::ptr_eq(&self.0, &state.scene_context.0) {
             return Err("Scene changed. Start again.");
         }
@@ -131,8 +131,15 @@ impl ObjectDraft {
         }
     }
 
+    pub(crate) fn check(&self, state: &EditorState) -> Result<(), String> {
+        if state.is_playing() {
+            return Err("Read-only during Play".into());
+        }
+        self.scene.check(state).map_err(str::to_owned)
+    }
+
     pub(crate) fn create_empty(&self, state: &mut EditorState) -> Result<EntityId, String> {
-        self.scene.check(state)?;
+        self.check(state)?;
         state.spawn_entity(self.name.trim())
     }
 
@@ -140,21 +147,15 @@ impl ObjectDraft {
         &self,
         state: &mut EditorState,
         library: &Library,
-        path: &str,
-        preview: &Preview,
+        candidate: &Candidate,
     ) -> Result<EntityId, String> {
-        self.scene.check(state)?;
+        self.check(state)?;
         let name = if self.name.trim().is_empty() {
-            model_name(path)
+            model_name(candidate.path())
         } else {
             self.name.trim()
         };
-        let reference = state.validated_reference(
-            Binding::Model,
-            path,
-            library.reference(path)?,
-            Some(preview),
-        )?;
+        let reference = candidate.verified(state, library, Binding::Model)?;
         state.spawn_object(name, Some(reference))
     }
 }

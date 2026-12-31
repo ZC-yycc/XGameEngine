@@ -72,14 +72,23 @@ def test_window(editor, folder, *args, caption="XGC Editor"):
 def add_component(hwnd, guard, click, query):
     """直接检验搜索与回车。仅向本次编辑器投递按键，不依赖注册顺序和滚动距离。"""
     click(1195, 133)
-    for key in [*map(ord, query.upper()), 0x0D]:
+    type_search(hwnd, guard, query, confirm=True)
+
+
+def type_search(hwnd, guard, query, *, confirm=False):
+    """搜索框已有焦点。只投递英文字母，按调用方需要确认。"""
+    require(query.isascii() and query.isalpha(), "搜索词必须为英文字母")
+    keys = list(map(ord, query.upper()))
+    if confirm:
+        keys.append(0x0D)
+    for key in keys:
         guard()
         scan = (U.MapVirtualKeyW(key, 0) << 16) | 1
         # 分开按下和松开，避免后台窗口在同次消息处理中丢失文本输入。
-        require(U.PostMessageW(hwnd, 0x100, key, scan), f"组件搜索按下失败 {key}")
+        require(U.PostMessageW(hwnd, 0x100, key, scan), f"搜索按下失败 {key}")
         time.sleep(0.07)
         guard()
-        require(U.PostMessageW(hwnd, 0x101, key, scan | 0xC0000000), f"组件搜索松开失败 {key}")
+        require(U.PostMessageW(hwnd, 0x101, key, scan | 0xC0000000), f"搜索松开失败 {key}")
         time.sleep(0.12)
     time.sleep(0.7)
 

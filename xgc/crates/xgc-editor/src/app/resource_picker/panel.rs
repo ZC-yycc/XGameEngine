@@ -1,85 +1,19 @@
 //! 工作区允许在选择文件时继续编辑。刷新只能更新文件信息，不能把旧的写入意图移到新槽位。
 use super::*;
-use xgc_world::Script;
-
-#[derive(PartialEq)]
-pub(super) struct BindingSnapshot {
-    revision: Option<u64>,
-    raw: Option<String>,
-    mounts: Option<Vec<String>>,
-}
-
-impl BindingSnapshot {
-    pub(super) fn read(state: &EditorState, slot: Binding, id: EntityId) -> Self {
-        let world = state.world();
-        let mounts = if matches!(slot, Binding::Script(_)) {
-            world
-                .key(id)
-                .and_then(|key| world.get::<Script>(key))
-                .map(|s| s.paths.clone())
-        } else {
-            None
-        };
-        Self {
-            revision: world.entity_revision(id),
-            raw: slot.current(state, id).map(str::to_owned),
-            mounts,
-        }
-    }
-
-    pub(super) fn current(&self, state: &EditorState, slot: Binding, id: EntityId) -> bool {
-        let world = state.world();
-        self.raw.is_some()
-            && self.revision == world.entity_revision(id)
-            && self.raw.as_deref() == slot.current(state, id)
-            && self.mounts.as_ref().is_none_or(|paths| {
-                world
-                    .key(id)
-                    .and_then(|key| world.get::<Script>(key))
-                    .is_some_and(|s| s.paths == *paths)
-            })
-    }
-}
 
 impl Picker {
     pub(in crate::app) fn named(&self) -> bool {
-        matches!(&self.target,Target::Create(draft) if !draft.name.is_empty())
-    }
-
-    fn blocked(&self, state: &EditorState) -> Option<String> {
-        if state.is_playing() && !matches!(self.target, Target::References) {
-            return Some("Read-only during Play".into());
-        }
-        let id = self.target.entity()?;
-        if !self
-            .binding
-            .as_ref()
-            .is_some_and(|b| b.current(state, self.slot, id))
-        {
-            return Some(format!(
-                "Target #{id} changed. Reopen the field in Inspector."
-            ));
-        }
-        if state.inspected() != Some(id)
-            || (state.inspector_pin().is_none() && !state.group().is_empty())
-        {
-            return Some(format!("Select #{id} in Inspector to apply this change."));
-        }
-        None
+        matches!(&self.selection.target, Target::Create(draft) if !draft.name.is_empty())
     }
 
     fn file_list(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) {
-        let slot = self.slot;
+        let slot = self.selection.slot();
         let filter = search(
             ui,
-            &mut self.query,
+            &mut self.selection.query,
             &format!("Search {} paths", slot.label()),
         );
-        let query = self.query.trim().to_lowercase();
-        let paths: Vec<_> = library
-            .paths(slot)
-            .filter(|p| query.is_empty() || p.to_lowercase().contains(&query))
-            .collect();
+        let paths = self.selection.paths(library);
         if paths.is_empty() {
             ui.colored_label(MUTED, format!("No matching {} files", slot.label()));
         }
@@ -97,7 +31,7 @@ impl Picker {
                 } else {
                     path.to_owned()
                 };
-                let chosen = self.path.as_deref() == Some(path);
+                let chosen = self.selection.path() == Some(path);
                 if ui
                     .add_sized(
                         vec2(ui.available_width(), 22.),
@@ -106,17 +40,18 @@ impl Picker {
                     .on_hover_text(path)
                     .clicked()
                 {
-                    self.choose(state, path.to_owned());
+                    self.reset_preview();
+                    self.selection.choose(state, library, path.to_owned());
                 }
             }
         });
     }
 
     fn caption(&self, ui: &mut Ui, state: &EditorState, action: &mut Option<Action>) {
-        let slot = self.slot;
+        let slot = self.selection.slot();
         icon(ui, icon_for(slot), BLUE);
-        match self.target {
-            Target::References => {
+        match &self.selection.target {
+            Target::References(_) => {
                 ui.strong(format!("{} References", slot.label()));
                 ui.colored_label(BLUE, "Read-only");
                 egui::ComboBox::from_id_salt("reference-kind")
@@ -140,7 +75,8 @@ impl Picker {
             Target::Create(_) => {
                 ui.strong("Add Model");
             }
-            Target::Bind(id) => {
+            Target::Bind(field) => {
+                let id = field.entity;
                 ui.strong(format!("Select {}", slot.label()));
                 let name = state
                     .world()
@@ -161,9 +97,11 @@ impl Picker {
         library: &Library,
     ) -> Option<Action> {
         // 阅读占用原停靠区，留住候选和原槽位，避免在源码中寻找文字时触发替换或移除。
-        if let (Some(reader), Some(path), Some(Ok(Preview::Script(script)))) =
-            (&mut self.reader, &self.path, &self.preview)
-        {
+        if let (Some(reader), Some(path), Some(Ok(Preview::Script(script)))) = (
+            &mut self.reader,
+            self.selection.path(),
+            self.selection.preview(),
+        ) {
             let (back, refresh) = reader.draw(ui, path, script);
             if back {
                 self.reader = None;
@@ -171,25 +109,16 @@ impl Picker {
             return refresh.then_some(Action::Refresh);
         }
         let mut action = None;
-        let creating = matches!(self.target, Target::Create(_));
-        let binding = self.target.entity().is_some();
-        let slot = self.slot;
-        let target = self.binding.as_ref().and_then(|b| b.raw.as_deref());
+        let creating = matches!(self.selection.target, Target::Create(_));
+        let binding = self.selection.target.entity().is_some();
+        let slot = self.selection.slot();
+        let target = self.selection.original();
         let clearable = target.is_some_and(|s| !s.is_empty());
         let missing = target
             .filter(|s| !s.is_empty() && library.resolve(slot, s).is_none())
             .map(|s| format!("File missing or not indexed    {s}"));
-        let blocked = self.blocked(state);
-        let ready = blocked.is_none()
-            && self
-                .preview
-                .as_ref()
-                .is_some_and(|p| p.as_ref().is_ok_and(|p| p.error().is_none()))
-            && self
-                .path
-                .as_deref()
-                .is_some_and(|p| library.reference(p).is_ok())
-            && self.error.is_none();
+        let blocked = self.selection.blocked(state);
+        let ready = blocked.is_none() && self.selection.ready() && self.error.is_none();
         let wide = ui.available_width() >= 1000.;
         if !wide {
             ui.horizontal(|ui| self.caption(ui, state, &mut action));
@@ -199,16 +128,11 @@ impl Picker {
                 action = Some(Action::Refresh);
             }
             if !creating
-                && self.path.is_some()
+                && self.selection.path().is_some()
                 && tool(ui, Icon::Search, "Find Broken", GOLD, false).clicked()
             {
-                self.audition = Default::default();
-                self.groups = Default::default();
-                self.path = None;
-                self.preview = None;
-                self.lit = None;
-                self.geometry = Default::default();
-                self.error = None;
+                self.reset_preview();
+                self.selection.find_broken();
             }
             if clearable {
                 let label = if matches!(slot, Binding::Script(_)) {
@@ -242,7 +166,7 @@ impl Picker {
         if !wide && (binding || creating) {
             ui.horizontal(|ui| self.submit(ui, ready, &mut action));
         }
-        let stale = !creating && !state.is_playing() && self.revision != state.world().revision();
+        let stale = self.selection.stale(state);
         if let Some(e) = blocked
             .as_ref()
             .or(self.error.as_ref())
@@ -283,19 +207,11 @@ impl Picker {
             .id_salt("viewer")
             .auto_shrink([false, false])
             .show(&mut details, |ui| {
-                if let Target::Create(draft) = &mut self.target {
+                if let Some((name, hint)) = self.selection.model_input() {
                     ui.label("Object name");
-                    enter = super::super::scene_prompt::line_input(
-                        ui,
-                        &mut draft.name,
-                        self.path
-                            .as_deref()
-                            .map(crate::authoring::model_name)
-                            .unwrap_or_default(),
-                        false,
-                    );
+                    enter = super::super::scene_prompt::line_input(ui, name, hint, false);
                 }
-                self.details(ui, state, library);
+                self.details(ui, state);
                 if !creating && refs.is_none() {
                     action = self.references(ui, state, stale).or(action.take());
                 }
@@ -306,7 +222,7 @@ impl Picker {
                 .or(action.take());
         }
         if ready && enter {
-            return Some(Action::Create);
+            return Some(Action::Apply);
         }
         action
     }
@@ -322,24 +238,20 @@ impl Picker {
 
     fn submit(&self, ui: &mut Ui, ready: bool, action: &mut Option<Action>) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let creating = matches!(self.target, Target::Create(_));
+            let creating = matches!(self.selection.target, Target::Create(_));
             let label = if creating {
                 "Create Object".to_owned()
             } else {
-                format!("Apply {}", self.slot.label())
+                format!("Apply {}", self.selection.slot().label())
             };
             if ui
                 .add_enabled_ui(ready, |ui| {
-                    tool(ui, icon_for(self.slot), &label, BLUE, true)
+                    tool(ui, icon_for(self.selection.slot()), &label, BLUE, true)
                 })
                 .inner
                 .clicked()
             {
-                *action = Some(if creating {
-                    Action::Create
-                } else {
-                    Action::Apply
-                });
+                *action = Some(Action::Apply);
             }
             if tool(ui, Icon::Close, "Cancel", MUTED, false).clicked() {
                 *action = Some(Action::Close);

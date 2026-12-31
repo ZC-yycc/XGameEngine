@@ -13,6 +13,9 @@ use xgc_reflect::{Component, ComponentId, Value};
 use xgc_render::{MaterialAsset, Mesh};
 use xgc_world::{AudioSource, ComponentData, Material, MeshRenderer, Name, Script, WorldData};
 mod origins;
+pub(crate) mod selection;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Binding {
@@ -670,7 +673,7 @@ impl EditorState {
         }
     }
 
-    pub(crate) fn validated_reference(
+    fn validated_reference(
         &self,
         slot: Binding,
         path: &str,
@@ -697,11 +700,11 @@ impl EditorState {
         Ok(reference)
     }
 
-    pub(crate) fn bind_resource(
+    fn bind_resource(
         &mut self,
         slot: Binding,
         entity: EntityId,
-        choice: Option<(&str, &str, Option<&Preview>)>,
+        choice: Option<(&str, String)>,
     ) -> Result<(), String> {
         if self.is_playing() {
             return Err("Stop Play before editing assets".into());
@@ -711,8 +714,8 @@ impl EditorState {
             .ok_or_else(|| format!("Target entity has no {}", slot.qualified()))?;
         let project = self.project.as_ref().ok_or("No project open")?;
         let root = project.root();
-        let reference = if let Some((path, expected, preview)) = choice {
-            let reference = self.validated_reference(slot, path, expected, preview)?;
+        let clearing = choice.is_none();
+        let reference = if let Some((path, reference)) = choice {
             // 再次应用同一资源要保留作者写下的相对引用，尤其不能把搜索目录短路径改成 GUID。
             if slot.schema().uses_search_paths()
                 && !path.starts_with("builtin://")
@@ -732,7 +735,7 @@ impl EditorState {
         };
         // 替换提交精确路径。只有改变列表长度时才提交整个列表，不能把空串当作删除。
         if let Binding::Script(index) = slot {
-            if index.is_none() || choice.is_none() {
+            if index.is_none() || clearing {
                 let key = self.world().key(entity).ok_or("Script entity missing")?;
                 let scripts = self
                     .world()

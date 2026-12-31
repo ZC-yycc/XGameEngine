@@ -2,51 +2,20 @@
 use super::{
     egui, materials::drag, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi,
 };
-use crate::{fixtures::static_project, scratch::Scratch};
-use std::{fs, path::Path};
+use crate::{
+    fixtures::resources::{script_project, END, JUMP, SPIN, START},
+    scratch::Scratch,
+};
+use std::fs;
 use xgc_reflect::{Component, Value};
 use xgc_world::Script;
 
 mod reader;
 
 const ID: EntityId = EntityId::from_raw(16);
-const SPIN: &str = "guid://3f3d4e9022e87bbfb39cb545d47fafa5";
-const JUMP: &str = "guid://036592f00d77acad5ddd43913b3c90d8";
-const START: &str = "Scripts/start.lua";
-const END: &str = "Scripts/end.lua";
-
 fn mounts(state: &EditorState, id: EntityId) -> &[String] {
     let w = state.world();
     &w.get::<Script>(w.key(id).unwrap()).unwrap().paths
-}
-
-fn fixture(paths: &[&str]) -> Scratch {
-    let tmp = static_project();
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
-    let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
-    data.entities.retain(|e| e.id == ID);
-    let scripts = data.entities[0]
-        .components
-        .iter_mut()
-        .find(|c| c.component == Script::ID)
-        .unwrap();
-    scripts.fields[0].1 = Value::List(paths.iter().map(|s| Value::String(s.to_string())).collect());
-    xgc_store::save_world(&tmp.0.join("showcase.json"), &data).unwrap();
-    let dir = tmp.0.join("Scripts");
-    fs::create_dir_all(&dir).unwrap();
-    for f in [
-        "Spinner.lua",
-        "Spinner.lua.meta",
-        "Jumper.lua",
-        "Jumper.lua.meta",
-    ] {
-        fs::copy(src.join("Scripts").join(f), dir.join(f)).unwrap();
-    }
-    fs::write(tmp.0.join(START), "error('preview must not execute')").unwrap();
-    fs::write(tmp.0.join(END), "function start(ctx) end").unwrap();
-    fs::write(dir.join("bad.lua"), "-- invalid\nlocal =").unwrap();
-    fs::write(dir.join("wrong.mat"), "()").unwrap();
-    tmp
 }
 
 fn workspace(tmp: &Scratch) -> HierarchyUi<'static> {
@@ -59,7 +28,7 @@ fn workspace(tmp: &Scratch) -> HierarchyUi<'static> {
 
 #[test]
 fn change_only_middle_mount_and_reopen() {
-    let tmp = fixture(&[START, SPIN, END]);
+    let tmp = script_project(&[START, SPIN, END]);
     let mut ui = workspace(&tmp);
     let scene = tmp.0.join("showcase.json");
     let before = fs::read(&scene).unwrap();
@@ -89,7 +58,7 @@ fn change_only_middle_mount_and_reopen() {
 
 #[test]
 fn append_checks_syntax_without_executing_and_rechecks_source_before_apply() {
-    let tmp = fixture(&[]);
+    let tmp = script_project(&[]);
     let mut ui = workspace(&tmp);
     click(&mut ui, "Add Script");
     click(&mut ui, "Scripts/bad.lua");
@@ -111,7 +80,7 @@ fn append_checks_syntax_without_executing_and_rechecks_source_before_apply() {
 
 #[test]
 fn drag_rejects_wrong_type_and_bad_code_then_appends_and_replaces() {
-    let tmp = fixture(&[SPIN, END]);
+    let tmp = script_project(&[SPIN, END]);
     let mut ui = workspace(&tmp);
     drag(&mut ui, "wrong.mat", "Spinner.lua");
     assert!(ui.app.status.as_deref().unwrap().contains("paths[0]"));
@@ -127,7 +96,7 @@ fn drag_rejects_wrong_type_and_bad_code_then_appends_and_replaces() {
 
 #[test]
 fn missing_mount_is_located_by_index_and_cancel_does_not_edit() {
-    let tmp = fixture(&[SPIN, "gone.lua", SPIN]);
+    let tmp = script_project(&[SPIN, "gone.lua", SPIN]);
     let mut ui = workspace(&tmp);
     ui.app.state.select(None);
     click(&mut ui, "Content Browser");
@@ -150,7 +119,7 @@ fn missing_mount_is_located_by_index_and_cancel_does_not_edit() {
 
 #[test]
 fn dispatch_uses_saved_order_and_removing_one_mount_has_no_empty_placeholder() {
-    let tmp = fixture(&[START, END]);
+    let tmp = script_project(&[START, END]);
     for (file, x) in [(START, 10), (END, 20)] {
         fs::write(
             tmp.0.join(file),
@@ -161,9 +130,13 @@ fn dispatch_uses_saved_order_and_removing_one_mount_has_no_empty_placeholder() {
     let verify = |state: &mut EditorState, x: f32| {
         let before = state.world().world_data();
         state.play(Default::default()).unwrap();
-        assert!(state
-            .bind_resource(crate::resource_ops::Binding::Script(Some(0)), ID, None)
-            .is_err());
+        assert!(crate::resource_ops::selection::FieldTarget::capture(
+            state,
+            crate::resource_ops::Binding::Script(Some(0)),
+            ID
+        )
+        .clear(state)
+        .is_err());
         state.pause();
         state.step().unwrap().unwrap();
         assert_eq!(state.entity_position(ID).unwrap()[0], x);
@@ -187,7 +160,7 @@ fn dispatch_uses_saved_order_and_removing_one_mount_has_no_empty_placeholder() {
 
 #[test]
 fn locating_a_mount_in_another_scene_respects_dirty_draft_and_scrolls_to_its_index() {
-    let tmp = fixture(&[SPIN]);
+    let tmp = script_project(&[SPIN]);
     let mut ui = workspace(&tmp);
     let mut data = ui.app.state.world().world_data();
     let other = EntityId::from_raw(20);
@@ -240,7 +213,7 @@ fn locating_a_mount_in_another_scene_respects_dirty_draft_and_scrolls_to_its_ind
 
 #[test]
 fn lua_search_path_same_name_and_duplicate_guid() {
-    let tmp = fixture(&["Spinner.lua"]);
+    let tmp = script_project(&["Spinner.lua"]);
     let path = tmp.0.join("project.xgc");
     let mut manifest = xgc_store::load_project(&path).unwrap();
     manifest.search_paths = vec!["Library".into(), "Scripts".into()];
@@ -273,7 +246,7 @@ fn lua_search_path_same_name_and_duplicate_guid() {
 
 #[test]
 fn source_preview_reveals_late_syntax_error_and_never_writes() {
-    let tmp = fixture(&[SPIN]);
+    let tmp = script_project(&[SPIN]);
     let mut ui = workspace(&tmp);
     fs::write(
         tmp.0.join("Scripts/bad.lua"),
@@ -427,7 +400,7 @@ fn xgame_script_picker_at_three_widths() {
 
 #[test]
 fn mount_rows_leave_space_for_controls_and_keep_the_viewport_stable() {
-    let tmp = fixture(&[SPIN, JUMP, END]);
+    let tmp = script_project(&[SPIN, JUMP, END]);
     for width in [1280, 1440, 1920] {
         let mut ui = workspace(&tmp);
         ui.width = width;
@@ -446,7 +419,7 @@ fn mount_rows_leave_space_for_controls_and_keep_the_viewport_stable() {
 
 #[test]
 fn resource_window_shifted_script_index_cannot_write_a_different_mount() {
-    let tmp = fixture(&[START, SPIN, END]);
+    let tmp = script_project(&[START, SPIN, END]);
     let mut ui = workspace(&tmp);
     click(&mut ui, "Spinner.lua");
     click(&mut ui, "Scripts/Jumper.lua");
@@ -478,7 +451,7 @@ fn resource_window_shifted_script_index_cannot_write_a_different_mount() {
 #[test]
 fn reference_group_changed_target_never_saves_or_discards_a_draft() {
     for choice in ["Save and Open", "Discard and Open"] {
-        let tmp = fixture(&[SPIN]);
+        let tmp = script_project(&[SPIN]);
         let mut ui = workspace(&tmp);
         let path = tmp.0.join("empty.json");
         let current = tmp.0.join("showcase.json");
@@ -533,7 +506,7 @@ fn reference_group_changed_target_never_saves_or_discards_a_draft() {
 
 #[test]
 fn reference_group_script_duplicates_restore_query_in_read_only_mode() {
-    let tmp = fixture(&[SPIN, JUMP, "Scripts/Spinner.lua"]);
+    let tmp = script_project(&[SPIN, JUMP, "Scripts/Spinner.lua"]);
     let mut ui = workspace(&tmp);
     click(&mut ui, "Spinner.lua");
     click(&mut ui, "Search Script paths");
@@ -568,4 +541,16 @@ fn reference_group_script_duplicates_restore_query_in_read_only_mode() {
         assert!(visible_text(&out, absent).is_none());
     }
     assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+}
+
+#[test]
+fn resource_session_cannot_remove_a_mount_from_an_identical_scene() {
+    let tmp = script_project(&[START, SPIN, END]);
+    let mut ui = workspace(&tmp);
+    click(&mut ui, "Spinner.lua");
+    ui.app.state = EditorState::open(&tmp.0).unwrap();
+    ui.app.state.select(Some(ID));
+    click(&mut ui, "Remove Script");
+    assert_eq!(mounts(&ui.app.state, ID), [START, SPIN, END]);
+    assert!(!ui.app.state.can_undo());
 }
