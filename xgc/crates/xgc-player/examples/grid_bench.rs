@@ -230,10 +230,14 @@ fn main() {
         let mut workers = Vec::with_capacity(samples);
         // 混合档在计时结束后按四种阴影配置各回读连续四帧。首张沿用计时配置。
         let end = warm + samples;
+        // 诊断单独运行。含首帧和预热，采样期内不格式化也不写盘。
+        let trace = std::env::var_os("XGC_GRID_TRACE").is_some();
+        let mut points = Vec::with_capacity(if trace { end * 16 } else { 0 });
         let shots = [1024, 0, 512, 4096];
         for frame in 0..end + if mixed { shots.len() * 4 } else { 1 } {
             let now = Instant::now();
             let capture = frame >= end;
+            let measure = trace && !capture;
             let offset = frame.saturating_sub(end);
             let size = shots[offset / 4];
             let f = if capture { offset % 4 } else { frame };
@@ -269,13 +273,29 @@ fn main() {
             if frame >= warm && !capture {
                 updates.push(now.elapsed().as_micros());
             }
+            if measure {
+                points.push((frame, "update", now.elapsed().as_nanos()));
+            }
             if moving != 2 || frame == 0 {
                 hierarchy.run(&mut world, FIXED_DT);
             }
+            if measure {
+                points.push((frame, "hierarchy", now.elapsed().as_nanos()));
+            }
             let target = surface.get_current_texture().unwrap();
+            if measure {
+                points.push((frame, "acquire", now.elapsed().as_nanos()));
+                renderer.begin_cpu_markers();
+            }
             let stats = renderer
                 .render_game(&gpu, &target.texture, &world, &text)
                 .unwrap();
+            if measure {
+                for &(name, at) in renderer.end_cpu_markers() {
+                    points.push((frame, name, at.duration_since(now).as_nanos()));
+                }
+                points.push((frame, "finish", now.elapsed().as_nanos()));
+            }
             assert_eq!(
                 (stats.draws, stats.culled_instances),
                 (n + usize::from(mixed), 0)
@@ -320,7 +340,20 @@ fn main() {
             }
             window.pre_present_notify();
             target.present();
+            if measure {
+                points.push((frame, "present", now.elapsed().as_nanos()));
+            }
             events.pump_app_events(Some(Duration::ZERO), &mut screen);
+            if measure {
+                points.push((frame, "events", now.elapsed().as_nanos()));
+            }
+        }
+        if trace {
+            fs::write(
+                path.with_extension("trace"),
+                serde_json::to_vec(&points).unwrap(),
+            )
+            .unwrap();
         }
     }
 }

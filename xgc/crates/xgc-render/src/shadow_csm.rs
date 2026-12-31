@@ -154,7 +154,7 @@ fn frustum_corners(inv_view_proj: Mat4) -> Option<FrustumQuads> {
 /// 沿视线将相机视锥切成 4 段，逐段拟合紧致正交光视锥。
 ///
 /// `overlap`（0.0~1.0）是**级间混合**的重叠量：非零时每一级（第 0 级除外）的
-/// 近端往前多铺 `overlap × 本级跨度`，于是切分前那条混合带里的片元在两级里都
+/// 近端按上一层的远端距离乘 `overlap` 延伸，于是切分前那条混合带里的片元在两级里都
 /// 采得到（不铺的话下一级的图在切分处根本没覆盖，混进去等于混一团"全亮"）。
 /// `0.0` 时只拟合本级的视锥切片。
 #[allow(clippy::too_many_arguments)]
@@ -218,14 +218,15 @@ pub fn cascade_shadow_matrices(
     for c in 0..count {
         let d0 = if c == 0 { near_d } else { splits[c - 1] };
         let d1 = splits[c];
-        // 级间混合的重叠：本级（非第 0 级）的近端往前多铺一点，让切分前的
-        // 混合带在两级里都采得到（`overlap = 0` 时也是 0，逐位一致）。
-        let overlap_d = if c > 0 && overlap.is_finite() && overlap > 0.0 {
-            (d1 - d0) * overlap
+        // 上一级只在自身可见区间内混向本级。按片元的 split - split * blend
+        // 拟合，不能用本级跨度代替切分距离，否则侧光下混合带角点会出图。
+        let fit_near = if c > 0 && overlap.is_finite() && overlap > 0.0 {
+            let previous_near = if c == 1 { near_d } else { splits[c - 2] };
+            (d0 - d0 * overlap).max(previous_near)
         } else {
-            0.0
+            d0
         };
-        let (t0, t1) = (at(d0 - overlap_d), at(d1));
+        let (t0, t1) = (at(fit_near), at(d1));
         let mut corners = [[0.0f32; 3]; 8];
         for k in 0..4 {
             corners[k] = lerp(near_q[k], far_q[k], t0);
@@ -318,6 +319,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rotating_camera_keeps_the_entire_shader_blend_band_in_both_maps() {
+        use crate::camera::{invert, perspective_rh_zo, transform_point};
+        let scene = Bounds {
+            min: [-8., -5., -8.],
+            max: [8., 5., 8.],
+        };
+        let projection = perspective_rh_zo(60.0f32.to_radians(), 16. / 9., 1., 6.);
+        let tangent = 30.0f32.to_radians().tan();
+        for frame in -12..=12 {
+            let (s, c) = (frame as f32 * 0.013).sin_cos();
+            let view = look_at_rh([0.; 3], [s, 0., -c], [0., 1., 0.]);
+            let inverse = invert(mul(projection, view)).unwrap();
+            for blend in [0.05, 0.25, 1.0] {
+                let fit = cascade_shadow_matrices(
+                    inverse,
+                    [0.; 3],
+                    [1., -0.2, 0.],
+                    &scene,
+                    1024,
+                    SHADOW_CASCADES,
+                    blend,
+                )
+                .unwrap();
+                for i in 0..SHADOW_CASCADES - 1 {
+                    // 和片元着色器一样，以当前级远端距离计算带宽，止于当前级的近界。
+                    let split = fit.splits[i];
+                    let near = if i == 0 { 1. } else { fit.splits[i - 1] };
+                    for d in [(split - split * blend).max(near), split] {
+                        for x in [-1., 1.] {
+                            for y in [-1., 1.] {
+                                let u = x * d * tangent * (16. / 9.);
+                                let p = [s * d + c * u, y * d * tangent, -c * d + s * u, 1.];
+                                for layer in [i, i + 1] {
+                                    let [a, b, z, w] = transform_point(fit.view_proj[layer], p);
+                                    assert!(a.abs() <= w && b.abs() <= w && (0.0..=w).contains(&z),
+                                        "帧 {frame} 级 {layer} 混合 {blend} 深度 {d} 投影 {a} {b} {z}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn lateral_camera_motion_keeps_world_texel_phase() {
         use super::super::camera::{invert, perspective_rh_zo, transform_point};
         let scene = Bounds {
@@ -392,7 +439,7 @@ mod tests {
     }
 
     /// **级间混合的重叠拟合**：`overlap > 0` 时每个非第 0 级的拟合框必须往
-    /// 相机方向多铺 `overlap × 本级跨度`，让切分前的混合带在下一级的图里也采得到。
+    /// 相机方向覆盖上一级的混合带，让切分前的片元在下一级的图里也采得到。
     /// `overlap = 0`（老路径）时近端不动 —— 这条严格不等式在恒 0 的实现下是红的。
     #[test]
     fn cascade_overlap_extends_the_fit_toward_the_camera() {
@@ -429,7 +476,7 @@ mod tests {
         for c in 1..SHADOW_CASCADES {
             // 拟合框的近端往相机方向铺了：沿视线的最小覆盖深度**严格变小**。
             // 只比"严格变小"而不比具体幅度的原因：拟合框还被纹素吸附与半径余量
-            // 撑开，框角点往相机背后的投影会让近端变化远小于 `overlap × 跨度`。
+            // 撑开，框角点往相机背后的投影会让近端变化远小于混合带宽度。
             assert!(
                 blended.view_range[c].0 < plain.view_range[c].0,
                 "第 {c} 级的近端必须更靠近相机：{:?} vs {:?}",

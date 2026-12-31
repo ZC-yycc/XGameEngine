@@ -217,13 +217,13 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
         return vec2<f32>(sum / f32(SOFT_PCF_TAPS), 1.0);
     }
 
-    // 线性比较采样器按纹素中心插值。将每轴 1:2:1 的核平移小数 f 后，
-    // 连续四点权重为 (1-f, 2-f, 1+f, f)，两两合并成两个双线性采样位置。
+    // 线性比较采样器本身有半纹素过渡。每轴使用中心更集中的 1:6:1 核，
+    // 平移小数 f 后四点权重是 (1-f, 6-5f, 1+5f, f)，两两合并后仍为四次比较采样。
     let grid = uv * f32(textureDimensions(shadow_tex).x) - 0.5;
     let f = fract(grid);
     let center = floor(grid) + 0.5;
-    let a = vec2<f32>(3.0) - 2.0 * f;
-    let b = vec2<f32>(1.0) + 2.0 * f;
+    let a = vec2<f32>(7.0) - 6.0 * f;
+    let b = vec2<f32>(1.0) + 6.0 * f;
     let lo = (center - (vec2<f32>(1.0) - f) / a) * texel;
     let hi = (center + 1.0 + f / b) * texel;
     let z = depth - bias;
@@ -232,7 +232,7 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
             + b.x * textureSampleCompareLevel(shadow_tex, shadow_smp, vec2<f32>(hi.x, lo.y), layer, z);
     let bottom = a.x * textureSampleCompareLevel(shadow_tex, shadow_smp, vec2<f32>(lo.x, hi.y), layer, z)
                + b.x * textureSampleCompareLevel(shadow_tex, shadow_smp, hi, layer, z);
-    return vec2<f32>((a.y * top + b.y * bottom) / 16.0, 1.0);
+    return vec2<f32>((a.y * top + b.y * bottom) / 64.0, 1.0);
 }
 
 // 点光阴影按主轴深度与立方体深度图比较。
@@ -294,7 +294,7 @@ fn shadow_factor(world_pos: vec3<f32>, ndotl: f32) -> f32 {
     // --- 级间混合 ---
     //
     // 切分处两级的纹素密度差一截，硬接就是一条看得见的缝。在切分前一条薄带里
-    // 把两级混起来（`shadow_soft.y` = 带宽占本级跨度的比例），缝就抹平了。
+    // 把两级混起来（`shadow_soft.y` = 带宽占本级远端切分距离的比例），缝就抹平了。
     //
     // 下一级必须**重叠**着拟合：不重叠的话带里的片元落在下一级的图外，
     // `cascade_shadow_at` 返回"全亮"，混进去等于把缝抹成一圈淡影子。重叠量由

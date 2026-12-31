@@ -28,6 +28,8 @@ use xgc_base::render_settings::{
 };
 mod first_view;
 mod hdr;
+mod markers;
+pub(crate) use markers::CpuMarkers;
 mod picking;
 pub use picking::{view_segment, PickHit};
 mod residency;
@@ -85,6 +87,7 @@ pub struct ViewTargets {
 }
 
 pub struct Renderer {
+    markers: CpuMarkers,
     surface_revision: u64,
     pub(crate) workers: crate::workers::RenderWorkers,
     targets: ViewTargets,
@@ -180,6 +183,7 @@ impl Renderer {
     pub fn new(meshes: MeshCache) -> Self {
         Self {
             surface_revision: 0,
+            markers: CpuMarkers::default(),
             workers: Default::default(),
             targets: ViewTargets::default(),
             cache: RenderCache::new(),
@@ -301,7 +305,12 @@ impl Renderer {
             {
                 return Ok(Arc::clone(&cache.list));
             }
-            if cache.refresh_transforms(world, &self.workers, &mut self.visibility) {
+            if cache.refresh_transforms(
+                world,
+                &self.workers,
+                &mut self.visibility,
+                &mut self.markers,
+            ) {
                 // 物体即使仍在同一批次，也可能跨过视锥或改变阴影范围。
                 self.static_generation = self.static_generation.wrapping_add(1);
                 return Ok(Arc::clone(&cache.list));
@@ -438,6 +447,7 @@ impl Renderer {
         // 阴影从完整列表独立筛选，不用相机可见集排除画面外投射体。
         // 拟合用**未抖动**矩阵（TAA 的抖动只叠在相机上，见 `taa_pass.rs`）。
         self.visibility.prepare(context, list.len(), view_proj);
+        self.markers.mark("visibility");
         let prepared = self.prepare_shadow(
             context,
             world,
@@ -446,6 +456,7 @@ impl Renderer {
             lighting.eye,
             self.shadow_settings.cascade_blend,
         )?;
+        self.markers.mark("shadows");
         let static_instance_key = self.static_instance_key();
         let textures = self.textures.as_ref().unwrap();
         let shadow_matrix = prepared.cascades;
@@ -517,6 +528,7 @@ impl Renderer {
         };
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
         let mut request = InstancedRequest {
+            markers: &mut self.markers,
             workers: &self.workers,
             view: scene_view,
             sample_count,
@@ -544,6 +556,7 @@ impl Renderer {
             indices: self.visibility.main(),
         };
         let mut draw_calls = self.cache.draw_list_instanced(context, &mut request)?;
+        self.markers.mark("main");
         let mut skin_uniform_buffers = 0usize;
         if !gpu_indices.is_empty() {
             if self

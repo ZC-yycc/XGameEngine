@@ -294,6 +294,7 @@ struct Prepared<'a> {
 }
 
 pub(crate) struct InstancedRequest<'a> {
+    pub(crate) markers: &'a mut crate::renderer::CpuMarkers,
     pub(crate) workers: &'a RenderWorkers,
     /// 场景 pass 的颜色附件；多采样时是 MSAA 视图，收尾由渲染器统一 resolve。
     pub(crate) view: &'a wgpu::TextureView,
@@ -358,6 +359,7 @@ impl RenderCache {
             pipeline.static_prepared.clear();
         }
 
+        request.markers.mark("prepare");
         let buckets = if static_hit {
             Vec::new()
         } else if let Some(bytes) = request.packed {
@@ -567,6 +569,7 @@ impl RenderCache {
             }
         }
 
+        request.markers.mark("upload");
         // 可见数不写入常驻分组，相机转回时仍须能取回全部实例。
         for draw in &mut prepared {
             draw.count = draw.count.min(request.indices.count);

@@ -38,7 +38,7 @@ pub(crate) struct FrameLighting {
     pub(crate) shadow_cascades: Option<ShadowCascades>,
     /// 软阴影（PCSS）的灯光尺寸，0 表示硬阴影。
     pub(crate) shadow_softness: f32,
-    /// 级间混合带宽占该级跨度的比例；0 = 两级硬接。
+    /// 级间混合带宽占该级远端切分距离的比例。0 表示两级硬接。
     pub(crate) shadow_cascade_blend: f32,
     /// 本帧参与着色的光源按 `LightsUniform` 布局打包，空位留 0。
     pub(crate) lights: [GpuLight; MAX_LIGHTS],

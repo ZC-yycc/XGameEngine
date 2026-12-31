@@ -38,6 +38,7 @@ impl StaticDrawCache {
         world: &World,
         workers: &RenderWorkers,
         visibility: &mut Visibility,
+        markers: &mut super::CpuMarkers,
     ) -> bool {
         // 只有已建空间分组的大批次、无形变模型才能直接生成整条实例流。
         let Some(local) = visibility.local_bounds() else {
@@ -120,6 +121,7 @@ impl StaticDrawCache {
                 *bounds = shape.translated(tr.position);
             }
         };
+        markers.mark("mapping");
         if let Some(pool) = workers.pool_for(list.len()) {
             pool.install(|| {
                 (
@@ -144,7 +146,9 @@ impl StaticDrawCache {
                 &mut self.instances,
             );
         }
+        markers.mark("rigid");
         visibility.regroup(self.boxes.iter().copied());
+        markers.mark("clusters");
         self.bounds = None;
         self.versions.clear();
         self.versions
