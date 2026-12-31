@@ -1,0 +1,55 @@
+{
+  "changed_pixels": {
+    "identity": [
+      0,
+      0,
+      324885
+    ],
+    "unshadowed": [
+      53031,
+      50923,
+      44570
+    ]
+  },
+  "verified": "81c8b2c867a53e7bb47f31e4d4a57ec428b5efd3a668af32d144fd8067884b39",
+  "files": {
+    "xgc.exe": "38f920c192c8d4de09a314bb900c024f0db40be9b7aef54dac2b7c337503ed2e",
+    "xgc-player.exe": "12c0212626869c1aed4fe68741927d740765d226fb1e4fc531c2d076f01e2a82",
+    "RidgeFirst.exe": "4865de919098c7daed276b6dc5a329dfab71f320f3d92f78ff08fef38e919093",
+    "RidgeFirst.xgpak": "42a5e5956bf75b89187530e89190a902760be36382313eed6cc4861e4c4e9381"
+  },
+  "travel": {
+    "trace": "372829e5bf2642b4fc79dbe7c4cb48faf1ecbf72b99cd3eacb4667eae1290f90",
+    "save": "6f61b4325d13d3ee5f05351e271cf876a11feda754ec2110cd55eda9290aeb52",
+    "frames": [
+      "68dea896b45fb69fcde027c7350a6cd3f07cad349f17d03e27369053b177837b",
+      "a2cfe59564eca3e42c1423f2481e7726b1ddaa30979647de8afda35a5e762331",
+      "b2d570d693f39ddc182a63467707b3d31eaa29fa031eb30abda40ab74cdb7046",
+      "a2cfe59564eca3e42c1423f2481e7726b1ddaa30979647de8afda35a5e762331",
+      "a4bb6da7638adbdda44a6fe3be80ad712bc20da87fe9c7fb722a10b02f225dea",
+      "fe8e9dc378fb381e38dd0933be25fd30d0116e2bef5daae84ed4e3be78bbd480",
+      "a4bb6da7638adbdda44a6fe3be80ad712bc20da87fe9c7fb722a10b02f225dea",
+      "68dea896b45fb69fcde027c7350a6cd3f07cad349f17d03e27369053b177837b"
+    ],
+    "gpu": [
+      "NVIDIA GeForce RTX 2060",
+      "Vulkan",
+      "NVIDIA",
+      "610.88"
+    ]
+  },
+  "reload": {
+    "trace": "8826a548741a7298eb3b85a94039e60b0d440ad6a413f2b73b2bb9535aa82a8e",
+    "save": "6f61b4325d13d3ee5f05351e271cf876a11feda754ec2110cd55eda9290aeb52",
+    "frames": [
+      "a4bb6da7638adbdda44a6fe3be80ad712bc20da87fe9c7fb722a10b02f225dea",
+      "68dea896b45fb69fcde027c7350a6cd3f07cad349f17d03e27369053b177837b"
+    ],
+    "gpu": [
+      "NVIDIA GeForce RTX 2060",
+      "Vulkan",
+      "NVIDIA",
+      "610.88"
+    ]
+  }
+}

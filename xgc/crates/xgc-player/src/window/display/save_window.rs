@@ -1,4 +1,4 @@
-//! 实窗记录真实玩家循环的重绘结束时刻。每个进程建一个原生工程，窗口、交换链和调度与正式程序相同。
+//! 实窗记录玩家循环的重绘结束时刻。存档夹具与跨区包共享窗口、交换链和正式调度。
 use super::*;
 use std::path::Path;
 use winit::platform::windows::EventLoopBuilderExtWindows;
@@ -70,6 +70,7 @@ fn scene(root: &Path, interval: u64) -> UserData {
 
 struct Trace<'a> {
     app: Application<'a>,
+    limit: u64,
     start: Instant,
     // 开始、结束、前后固定步、进入和离开时的在途状态、已确认提示。
     frames: Vec<(u64, u64, u64, u64, bool, bool, bool)>,
@@ -120,7 +121,7 @@ impl ApplicationHandler for Trace<'_> {
                 pending(p),
                 p.saved_at.is_some(),
             ));
-            if p.frames >= 360 {
+            if p.frames >= self.limit {
                 events.exit();
             }
         }
@@ -144,35 +145,11 @@ fn presented_checkpoints() {
     let root = home.join("Project");
     std::fs::create_dir(&root).unwrap();
     let profile = scene(&root, interval);
-    let mut player = PlayerApp::new(
-        Launch::new(&root, None, None).unwrap(),
-        Default::default(),
-        None,
-    );
-    assert!(player.error.is_none(), "{:?}", player.error);
-    let events = EventLoop::builder().with_any_thread(true).build().unwrap();
-    let mut trace = Trace {
-        app: Application {
-            player: &mut player,
-            title: "XGC Checkpoint Test",
-            icon: None,
-            screen: None,
-            cursor: None,
-            occluded: false,
-            next_frame: Instant::now(),
-        },
-        start: Instant::now(),
-        frames: Vec::with_capacity(600),
-        gpu: None,
-        interrupted: false,
-    };
-    events.run_app(&mut trace).unwrap();
-    assert!(!trace.interrupted && trace.app.player.frames >= 360);
-    assert!(trace.app.player.can_close());
+    let mut player = open_trial(&root);
+    let trace = run(&mut player, 360);
     assert!(trace.app.player.saved_at.is_some());
     assert!(!trace.app.player.runner.as_ref().unwrap().save_pending());
     let timings = &trace.app.screen.as_ref().unwrap().timings;
-    assert_eq!(trace.frames.len(), timings.len());
     assert_eq!(trace.app.player.save_samples.len() as u64, 300 / interval);
     let dir = profile.root().unwrap();
     let save = xgc_store::read_save(&dir, "drive").unwrap();
@@ -188,6 +165,68 @@ fn presented_checkpoints() {
             "gpu":trace.gpu.unwrap(), "interval":interval,"frames":trace.frames,
             "stages":timings, "writes":trace.app.player.save_samples,
             "bytes":data.len(),"digest":xgc_asset::content_digest(&data),"entities":save.entities.len()
+        })
+    );
+}
+
+fn open_trial(root: &Path) -> PlayerApp {
+    let player = PlayerApp::new(
+        Launch::new(root, None, None).unwrap(),
+        Default::default(),
+        None,
+    );
+    assert!(player.error.is_none(), "{:?}", player.error);
+    player
+}
+
+fn run(player: &mut PlayerApp, limit: u64) -> Trace<'_> {
+    let events = EventLoop::builder().with_any_thread(true).build().unwrap();
+    let mut trace = Trace {
+        limit,
+        app: Application {
+            player,
+            title: "XGC Checkpoint Test",
+            icon: None,
+            screen: None,
+            cursor: None,
+            occluded: false,
+            next_frame: Instant::now(),
+        },
+        start: Instant::now(),
+        frames: Vec::with_capacity(limit as usize * 2),
+        gpu: None,
+        interrupted: false,
+    };
+    events.run_app(&mut trace).unwrap();
+    assert!(!trace.interrupted && trace.app.player.frames >= limit);
+    assert!(trace.app.player.can_close());
+    assert!(trace.app.player.error.is_none());
+    let timings = &trace.app.screen.as_ref().unwrap().timings;
+    assert_eq!(trace.frames.len(), timings.len());
+    trace
+}
+
+#[test]
+#[ignore = "独占实窗测量，使用隔离目录与独立导出包"]
+fn presented_town() {
+    let root = std::path::PathBuf::from(std::env::var_os("XGC_TOWN").unwrap());
+    let home = std::env::var_os("XGC_TOWN_HOME").unwrap();
+    assert_eq!(std::env::var_os("LOCALAPPDATA"), Some(home));
+    let mut player = open_trial(&root);
+    let trace = run(&mut player, 1249);
+    let runner = trace.app.player.runner.as_mut().unwrap();
+    assert_eq!(runner.world().len(), 1153);
+    let hash = runner.world().state_hash();
+    let stats = runner.cell_stream().unwrap().stats();
+    assert_eq!(stats.activated, 243);
+    let renderer = trace.app.player.renderer.as_ref().unwrap();
+    println!(
+        "town={}",
+        serde_json::json!({
+            "gpu":trace.gpu.unwrap(), "frames":trace.frames, "cells":stats, "state":hash,
+            "stages":trace.app.screen.as_ref().unwrap().timings,
+            "builds":renderer.surface_installations(),"texture_bytes":renderer.project_texture_bytes(),
+            "models":renderer.gpu_mesh_count()
         })
     );
 }

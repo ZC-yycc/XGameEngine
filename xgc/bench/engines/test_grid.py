@@ -12,6 +12,7 @@ import cell_journey
 import cell_motion
 import cell_packages
 import cell_route
+import cell_town
 import frame_phases
 import origin_route
 import run
@@ -20,6 +21,7 @@ import save_window
 import shadow_sweep
 import stability
 import surface_report
+import town_window
 import surface_updates
 import window_shadows
 from analyze import summarize
@@ -130,6 +132,46 @@ class GridTests(unittest.TestCase):
         self.assertEqual(changes["identity"][:2], [0, 0])
         self.assertGreater(changes["identity"][2], 0)
         self.assertGreater(min(changes["unshadowed"]), 0)
+
+    def test_town_programs(self):
+        data = json.loads((EVIDENCE / "cell-town.json").read_text(encoding="utf8"))
+        groups = cell_town.verify(data)
+        self.assertEqual(len(groups), 4)
+        self.assertTrue(all(len(rows) == 5 for rows in groups.values()))
+        trial = groups["archive", "after"][0]
+        for row, key, value in [(trial["surfaces"][1][2], "pipeline_us", 33),
+                                (trial["surfaces"][0][2], "decoded_layers", 6),
+                                (trial["travel"][2], 4, "0" * 64), (trial["travel"][3], 10, 0)]:
+            previous, row[key] = row[key], value
+            with self.assertRaises(ValueError):
+                cell_town.verify(data)
+            row[key] = previous
+        screenshots = json.loads((EVIDENCE / "cell-town-frames.json").read_text(encoding="utf8"))
+        self.assertEqual(screenshots["native"], screenshots["archive"])
+        self.assertEqual(screenshots["files"]["Portico.xgpak"], data["sha256"]["archive"])
+        short = json.loads((EVIDENCE / "cell-town-restore.json").read_text(encoding="utf8"))
+        prior = json.loads((EVIDENCE / "cell-static-frames.json").read_text(encoding="utf8"))
+        self.assertEqual(short["files"]["xgc-player.exe"], screenshots["files"]["xgc-player.exe"])
+        for key in ("changed_pixels", "travel", "reload"):
+            self.assertEqual(short[key], prior[key])
+        self.assertEqual(screenshots["steps"], [1, *range(25, 42), 80, 209, 273, 481, 561, 769, 897, 1105, 1249])
+        self.assertEqual(screenshots["native"]["gpu"], trial["adapter"][:1] + ["Vulkan", "NVIDIA", trial["adapter"][1]])
+        trip = screenshots["native"]["png"]
+        self.assertEqual(len(trip), len(screenshots["steps"]))
+        self.assertEqual(trip[0], trip[-1])
+        for mode in ("identity", "normal"):
+            self.assertEqual(screenshots[mode][:2], [0, 0])
+            self.assertGreater(min(screenshots[mode][2:]), 0)
+        self.assertGreater(min(screenshots["shadow"]), 0)
+
+    def test_presented_town(self):
+        data = json.loads((EVIDENCE / "cell-town.json").read_text(encoding="utf8"))
+        screen = json.loads((EVIDENCE / "cell-town-window.json").read_text(encoding="utf8"))
+        self.assertEqual(screen["sha256"][1], data["sha256"]["archive"])
+        self.assertEqual(len(town_window.verify(screen)), 5)
+        for row in screen["runs"]:
+            self.assertEqual(row["cells"]["bytes_read"], data["trials"][0]["cells"]["bytes_read"])
+            self.assertEqual(row["state"], data["trials"][0]["travel"][-1][3])
 
     def test_save_worker_trials(self):
         base, paired = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))
