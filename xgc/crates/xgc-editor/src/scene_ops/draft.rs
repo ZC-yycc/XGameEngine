@@ -116,6 +116,7 @@ const STALE: &str = "Draft changed. Cancel and review the current scene again.";
 pub struct Review {
     pub(crate) destination: Destination,
     pub summary: Summary,
+    finished: bool,
     draft: Draft,
 }
 
@@ -124,16 +125,18 @@ impl Review {
         Self {
             destination,
             summary: Summary::collect(state),
+            finished: false,
             draft: Draft::capture(state),
         }
     }
 
     pub fn current(&self, state: &EditorState) -> bool {
-        self.draft.current(state)
+        !self.finished && self.draft.current(state)
     }
 
     pub fn decide(&mut self, state: &mut EditorState, choice: Choice) -> Result<Outcome, String> {
         if choice == Choice::Cancel {
+            self.finished = true;
             return Ok(Outcome::Cancel);
         }
         if !self.current(state) {
@@ -141,6 +144,7 @@ impl Review {
         }
         if choice == Choice::Copy {
             return if state.path().is_some() && state.is_dirty() && !state.is_playing() {
+                self.finished = true;
                 Ok(Outcome::Copy)
             } else {
                 Err("No draft is available for recovery.".into())
@@ -159,6 +163,7 @@ impl Review {
             self.draft = Draft::capture(state);
         }
         if save && state.path().is_none() {
+            self.finished = true;
             return Ok(Outcome::FirstSave);
         }
         match &self.destination {
@@ -177,6 +182,7 @@ impl Review {
             Destination::Close | Destination::Stay if save => state.save()?,
             _ => {}
         }
+        self.finished = true;
         Ok(Outcome::Done)
     }
 }

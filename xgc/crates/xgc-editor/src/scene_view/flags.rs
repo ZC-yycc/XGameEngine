@@ -43,6 +43,12 @@ pub struct SceneFlags {
 }
 
 impl SceneFlags {
+    pub(crate) fn park(&mut self) {
+        for mask in &mut self.masks {
+            mask.affected = HashSet::new();
+        }
+    }
+
     /// 第一次进入 Play 继承编辑开关。试玩换场时隔离同号对象，退出恢复原开关。
     pub fn switch_scene(&mut self, playing: bool) {
         if !playing {

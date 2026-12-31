@@ -162,7 +162,7 @@ Resources	通用	UI20	查看真实颜色仍保留所选对象	材质字段、覆
 Resources	通用	UI19	从草稿反查预制体和另一场景	材质字段、覆盖参数与资产文件	切换前先确认未保存草稿	app::hierarchy_tests::materials::references_follow_drafts_prefabs_and_confirm_before_switching_scenes	UI19 待接新入口	待验从草稿反查预制体和另一场景
 Resources	通用	UI19	停靠、隐藏、恢复后仅向当前检查目标绑定	材质字段、覆盖参数与资产文件	暂离后可重选，不能写入其他目标	app::hierarchy_tests::materials::resource_window_dock_hide_recover_and_bind_only_the_inspected_target	UI19 待接新入口	resource_ops::tests::material_search_cancel_pin_and_history_preserve_overrides，待验新入口
 Resources	通用	UI19	三档检查停靠、搜索、失效、草稿与恢复	材质字段、覆盖参数与资产文件	隐藏保留候选，关闭取消操作	app::hierarchy_tests::materials::resource_window_workflow_at_three_widths	UI19 待接新入口	待验三档检查停靠、搜索、失效、草稿与恢复
-Resources	通用	UI19	从场景页签定位引用并保留拾取保护	材质字段、覆盖参数与资产文件	不恢复其他场景的旧筛选	app::hierarchy_tests::materials::scene_tabs_locating_reference_keeps_picking_protection_without_restoring_old_filters	UI19 待接新入口	待验从场景页签定位引用并保留拾取保护
+Resources	通用	UI19	从场景页签定位引用并保留拾取保护	材质字段、覆盖参数与资产文件	不恢复其他场景的旧筛选	app::hierarchy_tests::materials::scene_tabs_locating_reference_keeps_picking_protection_without_restoring_old_filters	无窗口切场，UI19 待接界面	scene_ops::tests::views::reference_focus_reveals_the_target_and_keeps_picking_protected，待验资源列表点击和属性定位
 Resources	通用	UI19	三档改绑材质后重开检查反查结果	材质字段、覆盖参数与资产文件	取消与撤销恢复原材质	app::hierarchy_tests::materials::xgame_picker_at_three_widths	UI19 待接新入口	待验三档改绑材质后重开检查反查结果
 Resources	通用	UI20	过滤、取消、改绑模型并重开	模型引用、外部依赖、姿态与工程资产	保留材质和模型文件	app::hierarchy_tests::models::bind_and_reopen_without_editing_material_or_model_files	UI20 待接新入口	待验过滤、取消、改绑模型并重开
 Resources	通用	UI20	仅允许解码通过的模型拖入	模型引用、外部依赖、姿态与工程资产	无效拖放保留重做	app::hierarchy_tests::models::drag_only_accepts_decodable_models_and_preserves_undo	UI20 待接新入口	resource_ops::tests::drag_rejects_wrong_kind_or_invalid_mesh_and_keeps_redo，待验新入口
@@ -639,11 +639,11 @@ Material Editor	分支新增	UI17	场景取景拒绝过期资产，重新读取�
 Material Editor	分支新增	UI17	切换当前、候选与摄影棚取景	绑定、预览相机与照明	不新增撤销记录	app::hierarchy_tests::materials::lighting::lit_scene_current_candidate_and_studio_do_not_create_history	UI17 待接新入口	待验新入口
 Material Editor	分支新增	UI17	三档对照取景与真实场景的绑定及照明	场景机位、目标材质与灯光	过期时停止展示旧结果	app::hierarchy_tests::materials::lighting::lit_scene_pair_matches_real_binding_and_lighting_at_three_sizes	UI17 待接新入口	待验新入口
 Scene	原有	UI17	三档切换正交机位、网格、聚焦与恢复	观察相机与视图偏好	游戏相机和历史不变	app::hierarchy_tests::navigation::scene_navigation_ortho_grid_focus_and_restore_at_three_widths	UI17 待接新入口	待验新入口
-Scenes	分支新增	UI17	取消或放弃切场后清理待切目标	页签、离开确认和当前场景	重试不跳到旧目标	app::hierarchy_tests::navigation::scene_tabs_cancel_and_discard_do_not_keep_a_stale_target	UI17 待接新入口	待验新入口
-Scenes	分支新增	UI17	切场再返回恢复机位、过滤、锁定与检索前选择	每场景视图、锁定和检索	清空检索还原原选择	app::hierarchy_tests::navigation::scene_tabs_return_keeps_camera_filters_lock_and_original_search_selection	UI17 待接新入口	待验新入口
-Scenes	分支新增	UI17	检索前未选对象，返回后清空检索仍为空选	场景选择与查询	不误选首行	app::hierarchy_tests::navigation::scene_tabs_search_without_an_initial_selection_returns_to_none	UI17 待接新入口	待验新入口
-Scenes	分支新增	UI17	保存后记住选择，磁盘场景更新时不复用旧目标	文件版本和对象编号	外部变更后放弃旧定位	app::hierarchy_tests::navigation::scene_tabs_successful_save_remembers_selection_but_new_disk_version_cannot_retarget_it	UI17 待接新入口	待验新入口
-Scenes	分支新增	UI17	三档用真实工程切场再返回，核对机位和检索	场景视图、查询与磁盘内容	只读切换不改工程	app::hierarchy_tests::navigation::scene_tabs_three_sizes_real_project_keeps_pose_and_search_after_return	UI17 待接新入口	待验新入口
+Scenes	分支新增	UI17	取消或放弃切场后清理待切目标	页签、离开确认和当前场景	重试不跳到旧目标	app::hierarchy_tests::navigation::scene_tabs_cancel_and_discard_do_not_keep_a_stale_target	无窗口切场，UI17 待接界面	scene_ops::tests::views::cancelled_switch_cannot_consume_a_late_discard_or_save，待验取消与放弃后再点页签
+Scenes	分支新增	UI17	切场再返回恢复机位、过滤、锁定与检索前选择	每场景视图、锁定和检索	清空检索还原原选择	app::hierarchy_tests::navigation::scene_tabs_return_keeps_camera_filters_lock_and_original_search_selection	无窗口切场，UI17 待接界面	scene_ops::tests::views::camera_search_pin_and_inherited_flags_are_local_to_each_scene，待验切换页签与搜索退回
+Scenes	分支新增	UI17	检索前未选对象，返回后清空检索仍为空选	场景选择与查询	不误选首行	app::hierarchy_tests::navigation::scene_tabs_search_without_an_initial_selection_returns_to_none	无窗口切场，UI17 待接界面	scene_ops::tests::views::clearing_search_after_return_restores_empty_or_group_origin，待验清空搜索
+Scenes	分支新增	UI17	保存后记住选择，磁盘场景更新时不复用旧目标	文件版本和对象编号	外部变更后放弃旧定位	app::hierarchy_tests::navigation::scene_tabs_successful_save_remembers_selection_but_new_disk_version_cannot_retarget_it	无窗口切场，UI17 待接界面	scene_ops::tests::views::save_remembers_the_written_version_and_external_edits_reset_the_whole_view，待验保存退出和外部修改提示
+Scenes	分支新增	UI17	三档用真实工程切场再返回，核对机位和检索	场景视图、查询与磁盘内容	只读切换不改工程	app::hierarchy_tests::navigation::scene_tabs_three_sizes_real_project_keeps_pose_and_search_after_return	无窗口切场，UI17 待接界面	scene_ops::tests::views::dawnline_roundtrip_preserves_camera_and_search_at_three_aspects，待验Dawnline 三档实窗与截图
 Gizmos	原有	UI17	三档核对场景标记和选中网格，游戏画面不叠加	编辑叠加层、游戏图像	关闭恢复干净画面	app::hierarchy_tests::projects::gizmos::gizmos_scene_only_overlays_and_selection_mesh_at_three_widths	UI17 待接新入口	待验新入口
 Occlusion	原有	UI17	三档大批量遮挡检查须精确定位实体	剔除批次、实体编号和快照	切换后拒绝过期定位	app::hierarchy_tests::projects::occlusion::occlusion_window_large_batch_exact_ids_at_three_widths	UI17 待接新入口	待验新入口
 Occlusion	原有	UI17	场景旁开启检查并移动停靠位置	检查窗口与场景视图	保留工作状态	app::hierarchy_tests::projects::occlusion::occlusion_window_opens_alongside_scene_and_survives_docking	UI17 待接新入口	待验新入口

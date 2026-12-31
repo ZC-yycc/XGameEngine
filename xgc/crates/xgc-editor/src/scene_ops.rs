@@ -13,6 +13,7 @@ pub mod recent;
 pub mod settings;
 #[cfg(test)]
 mod tests;
+pub mod views;
 use std::path::Path;
 
 pub fn display_path(path: &Path) -> String {
@@ -75,12 +76,19 @@ impl EditorState {
             xgc_base::path::normalize_project_relative(scene).map_err(|_| "Invalid scene path.")?;
         let scene = world_name.as_str();
         self.check_scene_binding(Some(scene))?;
+        if focus.is_some_and(|row| row.prefab || row.source != scene) {
+            return Err("Reference belongs to a different scene.".into());
+        }
         // 再次打开当前登记场景时，预读磁盘得到的是保存前的旧值。验证定位后保留本次编辑世界和历史。
         if choice == LeaveScene::Save && self.current_scene() == Some(scene) {
             if let Some(row) = focus {
                 row.validate(&self.world)?;
             }
-            return self.save();
+            self.save()?;
+            if let Some(row) = focus {
+                self.focus_usage(row);
+            }
+            return Ok(());
         }
         let (path, data, bytes) = session
             .load_scene_for_authoring(scene)
@@ -97,6 +105,7 @@ impl EditorState {
         if choice == LeaveScene::Save {
             self.save()?;
         }
+        self.leave_view(choice == LeaveScene::Discard || self.current_scene() == Some(scene));
         self.invalidate_previews();
         self.scene_context = Default::default();
         self.world = world;
@@ -107,6 +116,7 @@ impl EditorState {
         self.undo.clear();
         self.redo.clear();
         self.mark_saved();
+        self.enter_view(focus);
         Ok(())
     }
 }

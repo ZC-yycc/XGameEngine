@@ -151,6 +151,7 @@ impl EditorState {
         let result = plan.commit(self.project.as_ref(), &self.world, &mut snapshots)?;
         self.file.as_mut().expect("Scene is already saved").bytes = result.scene_bytes;
         if let Some(world) = result.world {
+            self.views.invalidate_hierarchy();
             let before = std::mem::replace(&mut self.world, world);
             if result.added.is_some() {
                 self.record_undo(before.world_data());

@@ -294,6 +294,7 @@ fn draft_guard_copy_cannot_implicitly_accept_a_conflicting_draft() {
 
 mod copy;
 mod projects;
+mod views;
 
 #[test]
 fn external_guard_save_checks_the_game_before_touching_identical_bytes() {

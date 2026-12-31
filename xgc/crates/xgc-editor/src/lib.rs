@@ -119,6 +119,7 @@ pub struct EditorState {
     scene_context: authoring::SceneToken,
     /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
     project_context: Arc<()>,
+    views: scene_ops::views::Session,
     /// 单世界没有项目声明，只有独立组件目录。
     registry: Registry,
     file: Option<SceneFile>,
@@ -150,6 +151,7 @@ impl EditorState {
             edit_context: Arc::new(()),
             scene_context: authoring::SceneToken::default(),
             project_context: Arc::new(()),
+            views: Default::default(),
             registry: world.registry(),
             world,
             file: None,
@@ -313,6 +315,7 @@ impl EditorState {
             if let Some(before) = self.prepare_untracked_edit() {
                 self.record_undo(before);
             }
+            self.views.invalidate_hierarchy();
             Some(&mut self.world)
         }
     }

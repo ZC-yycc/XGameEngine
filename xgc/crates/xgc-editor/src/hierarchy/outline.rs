@@ -67,6 +67,18 @@ pub struct Outline {
 }
 
 impl Outline {
+    /// 切走只留折叠与搜索前的选择。行号、命中与名称版本都属于旧世界。
+    pub(crate) fn park(&mut self) {
+        self.rows = Vec::new();
+        self.visible = Vec::new();
+        if let Some(search) = &mut self.search {
+            *search = Search {
+                origin: std::mem::take(&mut search.origin),
+                ..Default::default()
+            };
+        }
+    }
+
     pub fn rebuild(&mut self, world: &World) {
         if let Some(search) = &mut self.search {
             search.revision = None;
@@ -111,6 +123,10 @@ impl Outline {
                 self.collapsed.remove(&id);
             }
         }
+        self.refresh_visible();
+    }
+
+    pub(crate) fn refresh_visible(&mut self) {
         self.visible.clear();
         let mut hidden_below = usize::MAX;
         for (i, &(id, depth, branch)) in self.rows.iter().enumerate() {
