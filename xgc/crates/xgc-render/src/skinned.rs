@@ -23,7 +23,9 @@ pub(crate) const MAX_JOINTS_BYTES: usize = MAX_JOINTS * 64;
 /// layout 的 `min_binding_size`、竞技场槽距、打包容量三处共用这一份，避免加字段时
 /// 只改 layout 而竞技场仍按旧字节数收、在 `upload` 的断言处才炸。
 const MODEL_UNIFORM_BYTES: u64 = 96;
-const SKINNED_WGSL: &str = concat!(
+pub(crate) const SKINNED_WGSL: &str = concat!(
+    include_str!("surface_default.wgsl"),
+    include_str!("surface_types.wgsl"),
     include_str!("sky_common.wgsl"),
     include_str!("scene_shading.wgsl"),
     include_str!("skin_vertex.wgsl"),
@@ -284,12 +286,13 @@ impl GpuContext {
         depth: bool,
         texture_layout: &wgpu::BindGroupLayout,
         sample_count: u32,
+        source: &str,
     ) -> SkinnedPipeline {
         let shader = self
             .device()
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("xgc-skinned"),
-                source: wgpu::ShaderSource::Wgsl(SKINNED_WGSL.into()),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
             });
         let uniform = |size: u64, visibility: wgpu::ShaderStages| wgpu::BindGroupLayoutEntry {
             binding: 0,

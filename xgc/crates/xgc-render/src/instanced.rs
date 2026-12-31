@@ -46,7 +46,9 @@ pub struct InstancedPipeline {
     static_prepared: Vec<StaticPrepared>,
 }
 
-const INSTANCED_WGSL: &str = concat!(
+pub(crate) const INSTANCED_WGSL: &str = concat!(
+    include_str!("surface_default.wgsl"),
+    include_str!("surface_types.wgsl"),
     include_str!("sky_common.wgsl"),
     include_str!("scene_shading.wgsl"),
     include_str!("instanced.wgsl")
@@ -68,22 +70,30 @@ impl GpuContext {
         texture_layout: &wgpu::BindGroupLayout,
         sample_count: u32,
     ) -> InstancedPipeline {
-        InstancedPipeline::new(self.device(), format, depth, texture_layout, sample_count)
+        InstancedPipeline::new(
+            self.device(),
+            format,
+            depth,
+            texture_layout,
+            sample_count,
+            INSTANCED_WGSL,
+        )
     }
 }
 
 impl InstancedPipeline {
-    fn new(
+    pub(crate) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         depth: bool,
         texture_layout: &wgpu::BindGroupLayout,
         sample_count: u32,
+        source: &str,
     ) -> Self {
         let start = crate::prefetch::trace_enabled().then(std::time::Instant::now);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("xgc-instanced"),
-            source: wgpu::ShaderSource::Wgsl(INSTANCED_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let camera_layout = create_frame_layout(device, "xgc-instanced-camera");
         let instance_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

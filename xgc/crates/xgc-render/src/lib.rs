@@ -52,6 +52,7 @@ mod skinning;
 mod sky;
 mod sky_draw;
 mod ssao;
+mod surface;
 mod taa;
 mod text;
 mod texture_bind;

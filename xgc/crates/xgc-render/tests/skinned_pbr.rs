@@ -32,6 +32,108 @@ struct Frame {
 }
 
 #[test]
+fn custom_surface_is_atomic_and_shared_by_rigid_and_skinned_meshes() {
+    let _gpu = gpu_lock();
+    let Ok(context) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let root = write_textured_skin_gltf();
+    let target = context
+        .create_resource(&ResourceDesc::texture2d(
+            "surface",
+            "rgba8unorm-srgb",
+            SIZE,
+            SIZE,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap();
+    let texture = target.as_texture().unwrap();
+    let mut rigid = world_with_skinned_quad(None);
+    let mut skinned = world_with_skinned_quad(Some(vec![identity()]));
+    for world in [&mut rigid, &mut skinned] {
+        world.spawn((
+            GlobalTransform {
+                position: [0.0, 0.0, 3.0],
+                ..Default::default()
+            },
+            Camera::default(),
+        ));
+    }
+    let mut renderer = Renderer::new(MeshCache::new(&root));
+    let draw = |renderer: &mut Renderer, world: &World| {
+        renderer.render(&context, texture, world).unwrap();
+        context.read_texture_rgba8(texture, SIZE, SIZE).unwrap()
+    };
+    renderer.set_sample_count(1);
+    let original = draw(&mut renderer, &rigid);
+    let pass = include_str!("../src/surface_default.wgsl");
+    assert!(renderer
+        .set_surface_shader(&context, "same.wgsl", pass)
+        .unwrap());
+    assert_eq!(original, draw(&mut renderer, &skinned));
+    let red = "fn xgc_surface(s: XgcSurface) -> XgcMaterial {
+        return XgcMaterial(vec3<f32>(1.,0.,0.), 0.3, 0.8);
+    }";
+    assert!(renderer
+        .set_surface_shader(&context, "red.wgsl", red)
+        .unwrap());
+    let changed = draw(&mut renderer, &rigid);
+    assert_ne!(original, changed);
+    assert!(changed
+        .chunks_exact(4)
+        .any(|p| p[0] > 100 && p[0] - 100 > p[1]));
+    eprintln!(
+        "表面函数 {:?}，改变 {} 个像素",
+        context.adapter_info().name,
+        changed
+            .chunks_exact(4)
+            .zip(original.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count()
+    );
+    assert_eq!(changed, draw(&mut renderer, &skinned));
+    assert_eq!(renderer.gpu_skin_mesh_count(), 1);
+    let error = renderer
+        .set_surface_shader(&context, "red.wgsl", "fn xgc_surface(")
+        .unwrap_err();
+    assert!(error.contains("red.wgsl"));
+    assert!(!renderer
+        .set_surface_shader(&context, "same-source.wgsl", red)
+        .unwrap());
+    assert_eq!(changed, draw(&mut renderer, &rigid));
+    renderer.set_sample_count(context.scene_sample_count());
+    let sampled = draw(&mut renderer, &skinned);
+    assert_eq!(sampled, draw(&mut renderer, &rigid));
+    renderer.set_sample_count(1);
+    assert_eq!(changed, draw(&mut renderer, &skinned));
+    assert!(renderer.clear_surface_shader());
+    assert!(!renderer.clear_surface_shader());
+    assert_eq!(original, draw(&mut renderer, &rigid));
+    assert_eq!(original, draw(&mut renderer, &skinned));
+    renderer.set_taa(xgc_render::TaaSettings {
+        enabled: true,
+        ..Default::default()
+    });
+    draw(&mut renderer, &rigid);
+    assert!(!renderer.taa_reprojection_is_reset());
+    let rain = include_str!("../examples/rain.wgsl");
+    assert!(renderer
+        .set_surface_shader(&context, "rain.wgsl", rain)
+        .unwrap());
+    assert!(renderer.taa_reprojection_is_reset());
+    draw(&mut renderer, &skinned);
+    assert!(!renderer.taa_reprojection_is_reset());
+    assert!(renderer
+        .set_surface_shader(&context, "bad.wgsl", "")
+        .is_err());
+    assert!(!renderer.taa_reprojection_is_reset());
+    assert!(renderer.clear_surface_shader());
+    assert!(renderer.taa_reprojection_is_reset());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn identity_gpu_skin_matches_static_pbr_texture_pixel_for_pixel() {
     let _gpu = gpu_lock();
     let Ok(context) = GpuContext::headless() else {

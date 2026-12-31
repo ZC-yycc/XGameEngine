@@ -37,6 +37,7 @@ mod settings;
 mod shadow_prep;
 mod sky_pass;
 mod ssao_pass;
+mod surface;
 mod taa_pass;
 use taa_pass::CameraMatrices;
 mod ui;
@@ -74,6 +75,7 @@ pub use view::{SceneShading, SceneView};
 /// 只分开依赖画幅的附件与时序历史，两台相机共用模型、贴图、预取和设备。
 #[derive(Default)]
 pub struct ViewTargets {
+    surface_revision: u64,
     hdr: Option<hdr::HdrStage>,
     bloom_stage: Option<BloomStage>,
     fxaa_stage: Option<FxaaStage>,
@@ -83,6 +85,7 @@ pub struct ViewTargets {
 }
 
 pub struct Renderer {
+    surface_revision: u64,
     pub(crate) workers: crate::workers::RenderWorkers,
     targets: ViewTargets,
     cache: RenderCache,
@@ -176,6 +179,7 @@ fn scissor_rect(clip: [f32; 4], viewport: [f32; 2]) -> Option<[u32; 4]> {
 impl Renderer {
     pub fn new(meshes: MeshCache) -> Self {
         Self {
+            surface_revision: 0,
             workers: Default::default(),
             targets: ViewTargets::default(),
             cache: RenderCache::new(),
@@ -550,7 +554,13 @@ impl Renderer {
                 self.skinned = Some((
                     format,
                     sample_count,
-                    context.create_skinned_pipeline(format, true, textures.layout(), sample_count),
+                    context.create_skinned_pipeline(
+                        format,
+                        true,
+                        textures.layout(),
+                        sample_count,
+                        self.cache.instanced.skinned_source(),
+                    ),
                 ));
             }
             let pipeline = &mut self.skinned.as_mut().unwrap().2;

@@ -362,9 +362,12 @@ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
         }
     }
     // 反照率 = 基色因子 × 实体颜色 × 贴图（没贴图时采样 1×1 白纹理）。
-    let albedo = input.color.rgb * textureSample(albedo_texture, albedo_sampler, input.uv).rgb;
-    let metallic = clamp(input.material.x, 0.0, 1.0);
-    let roughness = clamp(input.material.y, MIN_ROUGHNESS, 1.0);
+    let base = input.color.rgb * textureSample(albedo_texture, albedo_sampler, input.uv).rgb;
+    let surface = xgc_surface(XgcSurface(input.world, normal, input.uv, to_camera,
+        XgcMaterial(base, input.material.x, input.material.y)));
+    let albedo = surface.albedo;
+    let metallic = clamp(surface.metallic, 0.0, 1.0);
+    let roughness = clamp(surface.roughness, MIN_ROUGHNESS, 1.0);
     // 共用蒙皮、实例、材质覆盖与纹理采样，显示实际送入光照计算的值。
     switch u32(frame.light_count.y) {
         case 1u: { return vec4<f32>(albedo, 1.0); }

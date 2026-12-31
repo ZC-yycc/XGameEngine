@@ -40,6 +40,11 @@ impl super::Renderer {
             return view_proj;
         }
         let sample_count = self.scene_sample_count(context);
+        // 独立相机的历史由各自的 ViewTargets 持有，首次再用时同样要丢弃旧着色结果。
+        if self.targets.surface_revision != self.surface_revision {
+            self.reset_taa_history();
+            self.targets.surface_revision = self.surface_revision;
+        }
         let stage = self
             .targets
             .taa_stage

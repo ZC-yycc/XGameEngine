@@ -112,6 +112,11 @@ fn main() {
     .unwrap();
     let gpu = GpuContext::from_arc(Arc::new(device), Arc::new(queue), info, 1);
     let text = GameText::default();
+    // 只由基准作者显式传入可信源码。文件读取、编译与稳态帧时分开记录。
+    let surface_shader = std::env::args_os().nth(1).map(|file| {
+        let source = fs::read_to_string(&file).expect("读取表面着色器");
+        (file, source)
+    });
 
     for line in fs::read_to_string(dir.join("plan.txt")).unwrap().lines() {
         let mut renderer = Renderer::new(MeshCache::new("."));
@@ -134,6 +139,20 @@ fn main() {
         let mixed = moving == 3;
         assert!(moving <= 3);
         let path = dir.join(format!("{n}-{moving}"));
+        if let Some((file, source)) = &surface_shader {
+            let begin = Instant::now();
+            assert!(renderer
+                .set_surface_shader(&gpu, &file.to_string_lossy(), source)
+                .unwrap());
+            fs::write(
+                path.with_extension("compile"),
+                begin.elapsed().as_micros().to_string(),
+            )
+            .unwrap();
+            assert!(!renderer
+                .set_surface_shader(&gpu, &file.to_string_lossy(), source)
+                .unwrap());
+        }
         let start = Instant::now();
         let mut world = World::new();
         let mut hierarchy = HierarchySystem::default();
