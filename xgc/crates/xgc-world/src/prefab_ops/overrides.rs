@@ -8,7 +8,8 @@ use xgc_reflect::{ComponentId, FieldPath, FieldSchema, Registry, Value};
 
 use super::{apply::asset_parents, rebuild_globals};
 use crate::{
-    Animator, Component, GlobalTransform, Parent, PrefabInstance, Script, World, WorldData,
+    AnimationLayers, AnimationState, Animator, Component, GlobalTransform, Parent, PrefabInstance,
+    Script, World, WorldData,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,22 +43,34 @@ pub fn apply_prefab_overrides(
         .iter()
         .map(|entry| {
             let path = FieldPath::parse(&entry.field_path)?;
-            let (target, address) =
-                if entry.component == Animator::ID && path.root() == "events" && !path.is_root() {
-                    let address =
-                        super::events::resolve(&world, entry.source_id, &path).map_err(|e| {
-                            format!(
-                                "变体 #{} 的 {} 无效：{e}",
-                                entry.source_id, entry.field_path
-                            )
-                        })?;
-                    (
-                        FieldPath::parse(&address)?,
-                        std::borrow::Cow::Owned(address),
+            let mapped = match (entry.component, path.root()) {
+                (Animator::ID, "events") if !path.is_root() => {
+                    Some(super::events::resolve(&world, entry.source_id, &path))
+                }
+                (AnimationState::ID, "machine") | (AnimationLayers::ID, "layers")
+                    if !path.is_root() =>
+                {
+                    Some(
+                        super::graph::bindings::resolve(&world, entry.source_id, &path)
+                            .map_err(|e| format!("动画图定位失败：{e}")),
                     )
-                } else {
-                    (path, std::borrow::Cow::Borrowed(entry.field_path.as_str()))
-                };
+                }
+                _ => None,
+            };
+            let (target, address) = if let Some(result) = mapped {
+                let address = result.map_err(|e| {
+                    format!(
+                        "变体 #{} 的 {} 无效：{e}",
+                        entry.source_id, entry.field_path
+                    )
+                })?;
+                (
+                    FieldPath::parse(&address)?,
+                    std::borrow::Cow::Owned(address),
+                )
+            } else {
+                (path, std::borrow::Cow::Borrowed(entry.field_path.as_str()))
+            };
             Ok(((entry.source_id, entry.component, target), (entry, address)))
         })
         .collect::<Result<Vec<_>, String>>()?;

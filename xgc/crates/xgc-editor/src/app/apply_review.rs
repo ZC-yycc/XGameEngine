@@ -5,7 +5,11 @@ use eframe::egui::{self, RichText, Ui};
 use std::path::{Path, PathBuf};
 use xgc_base::EntityId;
 use xgc_host::prefab::{PrefabApply, PrefabChange};
-use xgc_world::{Animator, Component, Parent, Transform, WorldData};
+use xgc_reflect::FieldPath;
+use xgc_world::{
+    AnimationLayers, AnimationState, Animator, Component, Parent, Transform, TransitionKey,
+    TransitionTest, WorldData,
+};
 
 pub(super) struct Review {
     plan: PrefabApply,
@@ -22,7 +26,9 @@ fn message(error: String) -> String {
     if error.is_ascii() {
         return error;
     }
-    if error.contains("动画事件") {
+    if error.contains("动画图") {
+        graph_issue(&error).into()
+    } else if error.contains("动画事件") {
         "Check variant event names and times. Each binding needs one match.".into()
     } else if error.contains("尚未恢复") {
         "Pending prefab transaction. Reopen the project to recover it.".into()
@@ -36,6 +42,38 @@ fn message(error: String) -> String {
     } else {
         "Cannot apply this instance. Check its source, member links and file permissions.".into()
     }
+}
+
+fn graph_issue(reason: &str) -> &'static str {
+    if reason.contains("多个对应项") {
+        "Multiple graph items match. Resolve duplicates and preview again."
+    } else if reason.contains("缺失的参数") {
+        "Restore the transition parameter and preview again."
+    } else if reason.contains("驱动模式") {
+        "The layer driver changed. Check the clip or state machine and preview again."
+    } else {
+        "Check the layer, state and transition bindings, then preview again."
+    }
+}
+
+fn graph_label(path: &str) -> String {
+    FieldPath::parse(path)
+        .and_then(|field| {
+            field.map_keys(|list, key| {
+                if list != "transitions" {
+                    return Ok(FieldPath::key_segment(key));
+                }
+                let edge: TransitionKey = serde_json::from_str(key).map_err(|e| e.to_string())?;
+                let from = edge.from.as_deref().unwrap_or("Any state");
+                let test = match edge.test {
+                    Some(TransitionTest::AtLeast(p)) => format!("{p} at least"),
+                    Some(TransitionTest::Below(p)) => format!("{p} below"),
+                    None => "Always".into(),
+                };
+                Ok(format!("[{from} → {} · {test}]", edge.to))
+            })
+        })
+        .unwrap_or_else(|_| path.to_owned())
 }
 
 impl EditorApp<'_> {
@@ -104,7 +142,9 @@ impl EditorApp<'_> {
                         .selectable(true)
                         .wrap(),
                 );
-                ui.label(if reason.contains("多个动画事件") {
+                ui.label(if reason.contains("动画图") {
+                    graph_issue(reason)
+                } else if reason.contains("多个动画事件") {
                     "Multiple events match. Resolve duplicate names or times and preview again."
                 } else if reason.contains("动画事件") {
                     "Check event names and times, then preview again."
@@ -259,6 +299,25 @@ impl Review {
                     } else {
                         ui.add(egui::Label::new(&entry.field_path).selectable(true).wrap());
                     }
+                });
+            }
+        }
+        let mut bindings = plan
+            .variant_overrides()
+            .iter()
+            .filter(|entry| matches!(entry.component, AnimationState::ID | AnimationLayers::ID))
+            .peekable();
+        if bindings.peek().is_some() {
+            ui.strong("Graph bindings");
+            for entry in bindings {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(MUTED, format!("#{}", entry.source_id));
+                    let path = &entry.field_path;
+                    if matches!(entry.value, xgc_world::Value::List(_)) {
+                        ui.colored_label(GOLD, "Replace entire list");
+                    }
+                    ui.add(egui::Label::new(graph_label(path)).selectable(true).wrap())
+                        .on_hover_text(path);
                 });
             }
         }

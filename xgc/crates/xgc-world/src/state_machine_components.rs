@@ -120,14 +120,20 @@ pub enum TransitionCondition {
 }
 
 /// 同起止状态可以有多条边。阈值和时长是待编辑的数据，不参与转场身份。
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
 pub struct TransitionKey {
     pub from: Option<String>,
     pub to: String,
     pub test: Option<TransitionTest>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
 pub enum TransitionTest {
     AtLeast(String),
     Below(String),
@@ -314,7 +320,7 @@ impl TransitionDef {
         )
     }
 
-    fn from_value(value: &Value) -> Result<Self, String> {
+    pub(crate) fn from_value(value: &Value) -> Result<Self, String> {
         let [from, to, when, duration] = structure(value, ["from", "to", "when", "duration"])?;
         let from = match enum_parts(from, "from")? {
             ("Any", payload) => {

@@ -173,6 +173,7 @@
 - [x] [资源反查、预制体来源链、脚本槽位核对与返回](xgc/acceptance/m3-mouse/README.md#资源引用分组与返回)
 - [x] [预制体写回窗口、共享实例和依赖变体核对](xgc/acceptance/m3-apply/README.md#写回预览与确认)
 - [x] [变体动画事件定位、依赖冲突预检与改序复验](xgc/acceptance/m3-apply/README.md#变体动画事件)
+- [x] [变体动画层、状态与转场定位及整包播放复验](xgc/acceptance/m3-apply/README.md#变体动画图)
 - [x] [预制体根坐标、悬浮预览与精确放置](xgc/acceptance/m3-mouse/README.md#从资源放置预制体)
 - [x] [39–45 工程新建、场景顺序、另存、构建、离开与冲突恢复](Docs/差距分析.md#工程与交付)
 - [x] [47–56 布局、运行预览、玩家界面隔离与诊断恢复](Docs/差距分析.md#运行与诊断)

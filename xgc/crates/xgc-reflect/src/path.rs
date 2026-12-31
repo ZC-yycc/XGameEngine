@@ -49,6 +49,25 @@ impl FieldPath {
         &self,
         mut locate: impl FnMut(&str, usize) -> Result<usize, String>,
     ) -> Result<String, String> {
+        self.rewrite(
+            |name, i| Ok(format!("[{}]", locate(name, i)?)),
+            |_, key| Ok(Self::key_segment(key)),
+        )
+    }
+
+    /// 持久化定位键逐段映射为已校验的列表下标或映射键。禁止混入旧的数字下标。
+    pub fn map_keys(
+        &self,
+        locate: impl FnMut(&str, &str) -> Result<String, String>,
+    ) -> Result<String, String> {
+        self.rewrite(|_, _| Err("持久化定位不能使用数字下标".into()), locate)
+    }
+
+    fn rewrite(
+        &self,
+        mut index_segment: impl FnMut(&str, usize) -> Result<String, String>,
+        mut key_segment: impl FnMut(&str, &str) -> Result<String, String>,
+    ) -> Result<String, String> {
         let mut path = self.root.clone();
         let mut container = self.root.as_str();
         for step in &self.steps {
@@ -58,12 +77,8 @@ impl FieldPath {
                     path.push_str(field);
                     container = field;
                 }
-                Step::Key(key) => path.push_str(&Self::key_segment(key)),
-                Step::Index(index) => {
-                    path.push('[');
-                    path.push_str(&locate(container, *index)?.to_string());
-                    path.push(']');
-                }
+                Step::Key(key) => path.push_str(&key_segment(container, key)?),
+                Step::Index(index) => path.push_str(&index_segment(container, *index)?),
             }
         }
         Ok(path)

@@ -1,4 +1,5 @@
 //! 沿层、状态和转场逐层对位。对位失败必须中止整批，不能回退到相同下标。
+pub(super) mod bindings;
 use super::read_component;
 use crate::{
     AnimLayer, AnimationLayers, AnimationState, Component, ComponentId, EntityData, FieldPath,

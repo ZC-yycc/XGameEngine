@@ -16,7 +16,7 @@ def table(rows):
         for name, t in rows]}
 
 
-def runtime(out, mode, source):
+def runtime(out, mode, source, duration=1.0):
     # 另取副本，给基底提供有效时长和脚本。只观察运行时新生成的实例。
     project = out / (mode + "-play")
     shutil.copytree(source, project)
@@ -38,7 +38,7 @@ end
     parts = asset["payload"]["world"]["entities"][0]["components"]
     assert all(c["component"] != 769 for c in parts)
     animator = next(c for c in parts if c["component"] == 1281)
-    dict(animator["fields"])["duration"]["value"] = 1.0
+    dict(animator["fields"])["duration"]["value"] = duration
     scripts = {"kind": "list", "value": [{"kind": "string", "value": "Scripts/bob.lua"}]}
     parts.append({"component": 769, "fields": [["paths", scripts]]})
     base.write_text(json.dumps(asset, ensure_ascii=False), encoding="utf-8")

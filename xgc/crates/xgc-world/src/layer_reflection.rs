@@ -141,7 +141,7 @@ impl AnimLayer {
         )
     }
 
-    fn from_value(value: &Value) -> Result<Self, String> {
+    pub(crate) fn from_value(value: &Value) -> Result<Self, String> {
         let [name, mode, clip, weight, speed, looping, fade_time, mask, machine, state, time, parameters, fade_from, fade_from_time, fade_from_speed, fade_from_looping, fade_elapsed, fade_duration] =
             structure(
                 value,

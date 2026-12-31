@@ -240,6 +240,8 @@ fn invalid_variant_does_not_change_the_project_cursor_draft_or_history() {
 mod apply;
 #[path = "prefab_variants/events.rs"]
 mod events;
+#[path = "prefab_variants/graph.rs"]
+mod graph;
 
 #[test]
 fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths() {

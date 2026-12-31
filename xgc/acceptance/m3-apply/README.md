@@ -38,6 +38,20 @@ python -B -X utf8 xgc/acceptance/m3-apply/events.py outputs/VariantEventsCheck
 - 在基底增加同名事件，核对 `variant-blocked` 指向依赖文件，点击禁用按钮后原件与草稿不变。撤销后另改名称，在 `variant-stale` 检查旧预览失效。刷新得到 `variant-retry`，确认后重新实例化，检查改名与时间覆盖同时生效。
 - 港口工程分别通过 JSON-RPC 和 MCP 写回，检查冲突计划、交换基底事件顺序、重开还原和工程体检。两端的场景、基底、变体和清单必须逐字节一致。另在两个独立副本设置一秒动画时长，运行整包 60 步。脚本动态生成变体，核对同一实例依次在第 16、46 步收到 Jump 和 Land。
 
+## 变体动画图
+
+沿用上节的环境变量和编译命令。运行[两层变体](../../crates/xgc-editor/tests/prefab_variants/graph.rs)、[窗口回归](../../crates/xgc-editor/src/app/hierarchy_tests/apply/graph.rs)和[实际播放检查](graph.py)。最后一行使用新的输出目录。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --test prefab_variants -- graph::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hierarchy_tests::apply::graph:: prefab_graph_ graph_field_
+python -B -X utf8 xgc/acceptance/m3-apply/graph.py outputs/VariantGraphCheck
+```
+
+- 三档核对 `graph-binding` 中的 Idle 和 3.25，确认只改变体。主动换序时 `graph-order` 标明整张状态表，取消不写。将基底 Walk 改为 Idle 时 `graph-blocked` 禁止写入并指出依赖文件。撤销后改为交换顺序，`graph-stale` 要求刷新。确认 `graph-retry` 后重开检查 Run、Walk 均为 1，Idle 为 3.25。
+- 两层变体另验插入新状态、同起止点的两种条件、层与层内状态同时换序、带引号和方括号的参数、遮罩、驱动变化及撤销重做。缺目标、重名和缺参数时比较文件与草稿。
+- JSON-RPC 与 MCP 从独立港口工程副本写回并交换顺序。核对文件逐字节相同及只读体检。整包运行 60 步，新实例以 Idle 起播，剪辑时刻 0.8125 和 2.4375 秒的事件应在第 16 和 46 步交给脚本。
+
 ## 2026-12-26 变体结构和嵌套实例
 
 格式与写回步骤见[预制体格式与挂载](../../docs/reference.md#预制体格式与挂载)。交付范围是变体的结构编辑和嵌套资产生命周期。实窗合成和 present 另行验收。

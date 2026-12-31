@@ -13,35 +13,15 @@ fn sample() -> (Scratch, HierarchyUi<'static>) {
 }
 
 fn populate(project: &Path, state: &mut EditorState) {
-    let file = project.join(ASSET);
-    let mut data = xgc_store::load_prefab(&file).unwrap().into_flat().unwrap();
-    data.entities[0]
-        .components
-        .push(ComponentData::from_component(&Animator {
+    let id = add_variant(
+        project,
+        state,
+        VARIANT,
+        ComponentData::from_component(&Animator {
             events: vec![AnimEvent::new("Land", 0.125), AnimEvent::new("Jump", 0.25)],
             ..Default::default()
-        }));
-    xgc_store::save_prefab(&file, &xgc_store::PrefabDefinition::Flat { world: data }).unwrap();
-    let path = project.join(VARIANT);
-    xgc_store::save_prefab(
-        &path,
-        &xgc_store::PrefabDefinition::Variant {
-            base: "guid://3444c856a89c3140a1b95ceed99f4989".into(),
-            overrides: vec![],
-            structure: vec![],
-        },
-    )
-    .unwrap();
-    fs::write(
-        path.with_extension("json.meta"),
-        r#"(guid: "00000000000000000000000000000063", kind: Prefab)"#,
-    )
-    .unwrap();
-    state.revert_selected_prefab().unwrap();
-    let id = state
-        .instantiate_prefab_file(Path::new(VARIANT), None)
-        .unwrap();
-    state.save().unwrap();
+        }),
+    );
     state
         .edit_field(id, Animator::ID.0, "events[0].time", Value::F64(0.75))
         .unwrap();

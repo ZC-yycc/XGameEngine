@@ -6,6 +6,7 @@ use xgc_reflect::{Component, Value};
 use xgc_world::{Name, Parent, PrefabInstance};
 
 mod events;
+mod graph;
 
 const ASSET: &str = "Prefabs/Pillar.prefab.json";
 const META: &str = "Prefabs/Pillar.prefab.json.meta";
@@ -460,4 +461,37 @@ fn preview_tracks_indirect_variant_instances_and_rejects_a_changed_layer() {
         .contains("外部修改"));
     assert!(fs::read(root.join(ASSET)).unwrap() == asset && fs::read(path).unwrap() == bytes);
     assert!(ui.app.state.is_dirty());
+}
+
+fn add_variant(
+    project: &Path,
+    state: &mut EditorState,
+    variant: &str,
+    component: xgc_world::ComponentData,
+) -> EntityId {
+    let file = project.join(ASSET);
+    let mut data = xgc_store::load_prefab(&file).unwrap().into_flat().unwrap();
+    data.entities[0].components.push(component);
+    xgc_store::save_prefab(&file, &xgc_store::PrefabDefinition::Flat { world: data }).unwrap();
+    let path = project.join(variant);
+    xgc_store::save_prefab(
+        &path,
+        &xgc_store::PrefabDefinition::Variant {
+            base: "guid://3444c856a89c3140a1b95ceed99f4989".into(),
+            overrides: vec![],
+            structure: vec![],
+        },
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("json.meta"),
+        r#"(guid: "00000000000000000000000000000063", kind: Prefab)"#,
+    )
+    .unwrap();
+    state.revert_selected_prefab().unwrap();
+    let id = state
+        .instantiate_prefab_file(Path::new(variant), None)
+        .unwrap();
+    state.save().unwrap();
+    id
 }

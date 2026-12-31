@@ -8,7 +8,10 @@ use xgc_store::{
     decode_prefab, encode_prefab, PrefabDefinition, PrefabLayer, PrefabOp, ResolvedPrefab,
     StoreError,
 };
-use xgc_world::{Animator, GlobalTransform, Parent, PrefabFieldOverride, World, WorldData};
+use xgc_world::{
+    AnimationLayers, AnimationState, Animator, GlobalTransform, Parent, PrefabFieldOverride, World,
+    WorldData,
+};
 
 use super::ProjectPrefabs;
 
@@ -69,7 +72,9 @@ pub(super) fn definition(
             projected.extend(PrefabFieldOverride::event_changes(*entity, before, value)?);
             continue;
         }
-        diff(name, before, value, &mut |path, _, value| {
+        let graph = (*component == AnimationState::ID && name == "machine")
+            || (*component == AnimationLayers::ID && name == "layers");
+        visit(name, before, value, graph, &mut |path, _, value| {
             projected.push(PrefabFieldOverride {
                 source_id: *entity,
                 component: *component,
@@ -182,13 +187,34 @@ pub(super) fn diff(
     to: &Value,
     emit: &mut impl FnMut(String, &Value, &Value),
 ) {
+    visit(name, from, to, false, emit);
+}
+
+fn visit(
+    name: &str,
+    from: &Value,
+    to: &Value,
+    graph: bool,
+    emit: &mut impl FnMut(String, &Value, &Value),
+) {
     if from == to {
         return;
     }
     match (from, to) {
         (Value::List(a), Value::List(b)) if a.len() == b.len() => {
-            for (i, (old, new)) in a.iter().zip(b).enumerate() {
-                diff(&format!("{name}[{i}]"), old, new, emit);
+            if graph {
+                let Some(keys) = PrefabFieldOverride::graph_list_keys(name, a, b) else {
+                    emit(name.to_owned(), from, to);
+                    return;
+                };
+                for ((old, new), key) in a.iter().zip(b).zip(keys) {
+                    let segment = FieldPath::key_segment(&key);
+                    visit(&format!("{name}{segment}"), old, new, graph, emit);
+                }
+            } else {
+                for (i, (old, new)) in a.iter().zip(b).enumerate() {
+                    diff(&format!("{name}[{i}]"), old, new, emit);
+                }
             }
         }
         (Value::Map(a), Value::Map(b)) | (Value::Struct(a), Value::Struct(b))
@@ -200,7 +226,7 @@ pub(super) fn diff(
                 } else {
                     format!(".{key}")
                 };
-                diff(&format!("{name}{part}"), &a[key], value, emit);
+                visit(&format!("{name}{part}"), &a[key], value, graph, emit);
             }
         }
         (
@@ -213,7 +239,7 @@ pub(super) fn diff(
                 payload: new,
             },
         ) if a == b => {
-            diff(&format!("{name}.{a}"), old, new, emit);
+            visit(&format!("{name}.{a}"), old, new, graph, emit);
         }
         _ => emit(name.to_owned(), from, to),
     }
