@@ -37,6 +37,8 @@ struct PlayerApp {
     input_map: Option<InputMap>,
     settings: xgc_host::window::SettingsMenu,
     saved_at: Option<Instant>,
+    #[cfg(all(test, windows))]
+    save_samples: Vec<xgc_host::SaveTimes>,
     retry_failed: bool,
     quit_after_save: bool,
     project_quality: RenderQuality,
@@ -63,6 +65,8 @@ impl PlayerApp {
             input_map: None,
             settings: Default::default(),
             saved_at: None,
+            #[cfg(all(test, windows))]
+            save_samples: Vec::new(),
             retry_failed: false,
             quit_after_save: false,
             project_quality: Default::default(),
@@ -152,6 +156,10 @@ impl PlayerApp {
             return;
         };
         if let Some(saved) = runner.last_save_succeeded() {
+            #[cfg(all(test, windows))]
+            if let Some(times) = runner.last_save_times() {
+                self.save_samples.push(times);
+            }
             self.saved_at = saved.then(Instant::now);
             if !saved {
                 self.retry_failed = false;

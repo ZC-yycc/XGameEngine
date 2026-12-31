@@ -42,6 +42,8 @@ struct Screen {
     overlay: Option<menu::Overlay>,
     /// 只在设置暂停期间保留一张已合成的场景，绝不把菜单本身烘进背景。
     paused_scene: Option<wgpu::Texture>,
+    #[cfg(all(test, windows))]
+    timings: Vec<[u64; 5]>,
 }
 
 impl Screen {
@@ -119,6 +121,8 @@ impl Screen {
             gpu,
             overlay: None,
             paused_scene: None,
+            #[cfg(all(test, windows))]
+            timings: Vec::new(),
         };
         screen.resize(player, screen.window.inner_size());
         Ok(screen)
@@ -147,6 +151,8 @@ impl Screen {
     }
 
     fn draw(&mut self, player: &mut PlayerApp) -> Result<Duration, String> {
+        #[cfg(all(test, windows))]
+        let begin = Instant::now();
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -165,6 +171,8 @@ impl Screen {
             });
         let before = player.frames;
         let wait = player.tick(elapsed).unwrap_or(Duration::from_millis(50));
+        #[cfg(all(test, windows))]
+        let stepped = Instant::now();
         let runner = player.runner.as_ref().ok_or("窗口没有运行世界")?;
         let renderer = player.renderer.as_mut().ok_or("窗口没有渲染器")?;
         if std::mem::take(&mut player.quality_changed) {
@@ -206,6 +214,8 @@ impl Screen {
             self.paused_scene = None;
             crate::view::render_to(renderer, &self.gpu, &frame.texture, runner)?;
         }
+        #[cfg(all(test, windows))]
+        let rendered = Instant::now();
         if let Some(replay) = &mut player.replay {
             replay.renders += 1;
             if before != player.frames && replay.state.captures(player.frames) {
@@ -229,8 +239,21 @@ impl Screen {
                 .render_ui(&self.gpu, &frame.texture, &ui.world, runner.game_text())
                 .map_err(|e| e.to_string())?;
         }
+        #[cfg(all(test, windows))]
+        let composed = Instant::now();
         self.window.pre_present_notify();
         frame.present();
+        #[cfg(all(test, windows))]
+        self.timings.push(
+            [
+                now - begin,
+                stepped - now,
+                rendered - stepped,
+                composed - rendered,
+                composed.elapsed(),
+            ]
+            .map(|v| v.as_nanos() as u64),
+        );
         Ok(wait)
     }
 }

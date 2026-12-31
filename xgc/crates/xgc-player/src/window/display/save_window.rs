@@ -169,6 +169,9 @@ fn presented_checkpoints() {
     events.run_app(&mut trace).unwrap();
     assert!(!trace.interrupted && trace.app.player.frames >= 360);
     assert!(trace.app.player.can_close());
+    let timings = &trace.app.screen.as_ref().unwrap().timings;
+    assert_eq!(trace.frames.len(), timings.len());
+    assert_eq!(trace.app.player.save_samples.len() as u64, 300 / interval);
     let dir = profile.root().unwrap();
     let save = xgc_store::read_save(&dir, "drive").unwrap();
     assert_eq!(save.entities.len(), 258);
@@ -181,6 +184,7 @@ fn presented_checkpoints() {
         "presented={}",
         serde_json::json!({
             "gpu":trace.gpu.unwrap(), "interval":interval,"frames":trace.frames,
+            "stages":timings, "writes":trace.app.player.save_samples,
             "bytes":data.len(),"digest":xgc_asset::content_digest(&data),"entities":save.entities.len()
         })
     );
