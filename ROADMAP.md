@@ -54,10 +54,10 @@
 
 当前任务为 UI01，待启动。先[核对编辑器分支](xgc/acceptance/m3-mouse/编辑器框架重构.md#接入已有成果)，按[四个同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)对接 Core。原有提交和面板的历史勾选不计入。
 
-#### 基线与反射
+#### 基线、拆除与反射
 
 - [ ] [UI01 冻结行为和性能基线](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui01-冻结行为和性能基线)
-- [ ] [UI02 锁定迁移清单与回归用例](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定迁移清单与回归用例)
+- [ ] [UI02 锁定回归并拆除旧框架](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定回归并拆除旧框架)
 - [ ] [UI03 复用反射类型与方法](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui03-复用反射类型与方法)
 - [ ] [UI04 控件树与实例反射](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui04-控件树与实例反射)
 
@@ -79,7 +79,7 @@
 
 - [ ] [UI13 统一工作区与停靠树](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui13-统一工作区与停靠树)
 - [ ] [UI14 原生浮窗与个人布局](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui14-原生浮窗与个人布局)
-- [ ] [UI15 切换唯一编辑器入口](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui15-切换唯一编辑器入口)
+- [ ] [UI15 接通唯一编辑器入口](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui15-接通唯一编辑器入口)
 - [ ] [UI16 双视口与试玩时钟](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui16-双视口与试玩时钟)
 
 #### 编辑器功能迁移
@@ -92,10 +92,10 @@
 - [ ] [UI22 偏好与构建工作流](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui22-偏好与构建工作流)
 - [ ] [UI23 日志与诊断工具](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui23-日志与诊断工具)
 
-#### 探针替换与依赖清零
+#### 探针与依赖复核
 
-- [ ] [UI24 替换测试及实窗探针](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui24-替换测试及实窗探针)
-- [ ] [UI25 彻底移除旧依赖](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui25-彻底移除旧依赖)
+- [ ] [UI24 恢复测试及实窗探针](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui24-恢复测试及实窗探针)
+- [ ] [UI25 复核依赖与数据格式](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui25-复核依赖与数据格式)
 - [ ] [UI26 固化依赖门禁](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui26-固化依赖门禁)
 
 #### 整体验收与交付

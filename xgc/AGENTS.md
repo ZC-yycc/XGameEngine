@@ -25,8 +25,8 @@
 |---|---|---|
 | `xgc-editor`、规划中的 `xgc-ui`、编辑器面板、M3 鼠标脚本、S6 和 `acceptance/editor.py` | Editor | 控件、停靠、绑定、视口合成、实窗与截图。共享的 `window.py`、`test_window.py`、M3 写回涉及玩家、宿主或协议时由 Core 核对 |
 | `xgc-reflect`、`xgc-reflect-derive` | Core | Editor 用普通结构和已有宏。需通用化时由 Core 独立提交或交接给 Editor，双方复验 schema、路径、方法权限和状态哈希 |
-| `xgc-host` 与通用窗口、输入、音频、存档 | Core | UI08、UI15、UI24–26 交接特性、输入、字形和 Windows 测试中必须与 UI 同批替换的部分。Editor 接回专用逻辑。保留主线仍需的接口直到完整替换 |
-| 其他引擎 crate、播放器、CLI、Agent、示例插件、发布脚本及 S1–S5 | Core | 保护命令、共享纹理、场景与包、模拟和外部契约。UI24 交接 S5 旧 UI 合成探针给 Editor，保留负例和画面判据 |
+| `xgc-host` 与通用窗口、输入、音频、存档 | Core | UI02 拆除前交接编辑器特性、输入、字形和 Windows 测试。仅在 Editor 分支拆除，保留中立接口。UI08、UI15、UI24 复验 |
+| 其他引擎 crate、播放器、CLI、Agent、示例插件、发布脚本及 S1–S5 | Core | 保护命令、共享纹理、场景与包、模拟和外部契约。UI02 交接并拆除 S5 的旧 UI 绑定，UI24 复验原工作量、负例和画面判据 |
 | 工作区清单、工作区与插件锁文件、`xgc-xtask`、CI 和共用验收 | Core 维护主线 | 错开同一功能块。Editor 仅在迁移分支登记 UI、调整门禁和拆旧依赖。同批复验两份依赖图和锁文件 |
 
 ## 编辑器与运行时的实现和验收

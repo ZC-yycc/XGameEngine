@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import tomllib
 import unittest
 
@@ -19,10 +20,88 @@ def repository_files():
     return [name for name in paths if name and (ROOT / name).is_file()]
 
 
+def editor_ui_conflicts(root, files):
+    """从新框架首次出现就禁止混用，独立于能否启动图形窗口。"""
+    current = re.compile(r"(?<![\w-])xgc[-_]ui(?![\w-])")
+    old = r"(?:eframe|egui(?:[-_]\w+)*|epaint(?:[-_]\w+)*|emath|ecolor|editor-window)"
+    dependency = re.compile(rf"\b{old}\b")
+    # 游戏 HUD 的 GPU 标签和 xtask 拒绝名单只是字符串，不能当成导入。
+    rust = re.compile(rf'\b{old}\s*::|\b(?:use|extern\s+crate)\s+{old}\b'
+                      r'|\bfeature\s*=\s*"editor-window"')
+    introduced = any(name.startswith("xgc/crates/xgc-ui/") for name in files)
+    hits = []
+    for name in files:
+        path = root / name
+        if name.startswith("xgc/vendor/eframe/"):
+            hits.append((name, "vendor/eframe"))
+        elif path.name in {"Cargo.toml", "Cargo.lock"}:
+            # 解析后再查，覆盖别名、未启用特性、平台依赖、补丁及两个锁文件。
+            doc = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+            if isinstance(doc.get("package"), dict):
+                doc["package"] = {"name": doc["package"].get("name")}
+            cargo = json.dumps(doc, default=str)
+            introduced = introduced or bool(current.search(cargo))
+            if match := dependency.search(cargo):
+                hits.append((name, match[0]))
+    if not introduced:
+        return []
+    for name in files:
+        path = root / name
+        if name == "tools/test-cutover.py" or name.startswith("xgc/vendor/"):
+            continue
+        if path.suffix not in {".rs", ".py", ".ps1", ".cmd", ".yml", ".yaml", ".sh"}:
+            continue
+        pattern = rust if path.suffix == ".rs" else dependency
+        source = path.read_text(encoding="utf-8-sig")
+        comment = r"(?m)^\s*//.*" if path.suffix == ".rs" else r"(?m)^\s*#.*"
+        if match := pattern.search(re.sub(comment, "", source)):
+            hits.append((name, match[0]))
+    return hits
+
+
 class ProductTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.files = repository_files()
+
+    def test_single_editor_framework(self):
+        hits = editor_ui_conflicts(ROOT, self.files)
+        if hits:
+            self.fail(f"xgc-ui 接入前必须拆净旧框架，仍有 {len(hits)} 处命中：{hits[:8]}")
+
+    def test_editor_framework_conflicts(self):
+        clean = {
+            "xgc/Cargo.toml": '[workspace]\nmembers = ["crates/xgc-ui"]',
+            "xgc/crates/xgc-ui/Cargo.toml": '[package]\nname = "xgc-ui"\ndescription = "替换 egui"',
+            "xgc/crates/xgc-ui/src/lib.rs": "",
+            "render.rs": 'const LABEL: &str = "xgc-ui";',
+            "check.rs": 'const FORBIDDEN: &str = "egui";',
+        }
+        cases = {
+            "xgc/editor/Cargo.toml": '[dependencies]\negui = { version = "0.30", optional = true }',
+            "xgc/host/Cargo.toml": """[target.'cfg(windows)'.dev-dependencies]
+                renderer = { package = "egui-wgpu", version = "0.30" }""",
+            "xgc/patch/Cargo.toml": '[patch.crates-io]\neframe = { path = "local" }',
+            "xgc/Cargo.lock": '[[package]]\nname = "epaint"',
+            "xgc/examples/behaviors-plugin/Cargo.lock": '[[package]]\nname = "emath"',
+            "xgc/vendor/eframe/src/lib.rs": "",
+            "xgc/editor/main.rs": "fn main() { eframe::run_native(); }",
+            "xgc/host/window.rs": '#[cfg(feature = "editor-window")]\nmod editor;',
+            "xgc/acceptance/s6/native/prepare.py": 'source = "vendor/eframe"',
+        }
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            for name, text in (clean | cases).items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf8")
+            self.assertEqual(editor_ui_conflicts(root, list(clean)), [])
+            # 即使新包只登记在清单里，或只提交了目录，也要拦住旧依赖。
+            for marker in ("xgc/Cargo.toml", "xgc/crates/xgc-ui/src/lib.rs"):
+                self.assertTrue(editor_ui_conflicts(root, [marker, "xgc/Cargo.lock"]))
+            for name in cases:
+                with self.subTest(name=name):
+                    hits = editor_ui_conflicts(root, [*clean, name])
+                    self.assertEqual([path for path, _ in hits], [name])
 
     def test_repository_contains_no_retired_inputs_or_tools(self):
         forbidden = re.compile(
