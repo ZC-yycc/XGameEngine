@@ -322,7 +322,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib property_
 
 ## 复跑
 
-在空闲的 Windows 图形桌面执行，需要 Python 3.12 和 Pillow。脚本只操作本次启动的编辑器，给每个手势创建新项目副本，输入前检查前台窗口、指针位置和遮挡。默认客户区从屏幕 x=0 开始，双屏可用 `--left 1920` 指定右屏。输出目录必须尚不存在。
+在空闲的 Windows 图形桌面执行，需要 Python 3.12 和 Pillow。脚本只操作本次启动的编辑器，给每个手势创建新项目副本及独立的个人配置目录，输入前检查前台窗口、指针位置和遮挡。默认客户区从屏幕 x=0 开始，双屏可用 `--left 1920` 指定右屏。输出目录必须尚不存在。
 
 ```powershell
 cargo build --manifest-path xgc/Cargo.toml --locked --offline -p xgc-cli -p xgc-editor
@@ -331,7 +331,7 @@ cargo test --manifest-path xgc/Cargo.toml -p xgc-editor --lib gizmo_tests --lock
 ```
 
 可用 `--width 1440 --mode rotate` 单独复测一项。
-使用已构建的 Windows 发行包时，加 `--bin dist/XGC`。输出目录中的 `results.json` 记录构建、输入、无编辑保存和各手势的结果。截图及保存副本只写入本次输出目录。
+使用已构建的 Windows 发行包时，加 `--bin dist/XGC`。输出目录中的 `results.json` 记录构建、输入、无编辑保存和各手势的结果。复核三档时比较同一操作的场景摘要，窗口尺寸不应改变写入结果。截图及保存副本只写入本次输出目录。
 
 ## 相机画中画与视锥
 

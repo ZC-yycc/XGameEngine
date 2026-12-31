@@ -21,7 +21,9 @@
     "XGC_S5_PROFILE=smoke, XGC_S5_WINDOW=1, XGC_S5_GPU_TIMESTAMPS=1, XGC_S5_ROOT=<空目录>",
     "cargo test --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-host --test streaming -- --ignored --exact streaming --nocapture --test-threads=1",
     "XGC_S6_OUTPUT_ROOT=<空目录>",
-    "cargo test --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-editor --lib -- --ignored --exact app::editor_city_tests::editor_city_50k --nocapture --test-threads=1"
+    "cargo test --manifest-path xgc/Cargo.toml --locked --release --offline -p xgc-editor --lib -- --ignored --exact app::editor_city_tests::editor_city_50k --nocapture --test-threads=1",
+    "xgc_editor.exe --exact app::hierarchy_tests::hierarchy_scrolls_and_selects_in_edit_and_play --test-threads=1",
+    "xgc_editor.exe --ignored --exact app::hierarchy_tests::game::game_view_cost --nocapture --test-threads=1"
   ],
   "锁文件 SHA-256": {
     "xgc/Cargo.lock": "a146e12eb17d09f6ab3207b427e6fe58ac6b317afdd993e9905ffd9c1cb97a8d",
@@ -61,25 +63,20 @@
     "功能": "51 项通过，含层级滚动与选择、长名后缀、焦点丢失、独立页签、双视口与播放器。布局实窗重开与复位 9 组符合预期。损坏文件不覆盖，给临时 layout.json 设置只读后保存提示失败，解除只读再保存成功，场景不变。",
     "双视口": "原脚本在两列菜单误点 Content Browser。仅本次将 Game 点击从 (913,110) 改为 (1172,86)，暂停后单步两个视口均变化，停止还原，场景和脚本不变。UI16 需在新入口重验。",
     "依赖": "cargo tree --locked --workspace --all-features --target all --edges normal,build,dev。两树均有 ecolor、eframe、本地 eframe 补丁、egui、egui-wgpu、egui-winit、emath、epaint、epaint_default_fonts。独立行为插件均无命中。两项 editor_framework 测试通过。",
-    "M3 已核对保存、撤销、重做与体检": {
-      "1280-move": [
-        -3.0,
-        0.550000011920929,
-        3.299999952316284
-      ],
-      "1280-scale": [
-        0.27000001072883606,
-        1.100000023841858,
-        0.18000000715255737
-      ],
-      "1440-move": [
-        -3.0,
-        0.550000011920929,
-        3.299999952316284
-      ]
-    },
-    "M3 未过项": "1280、1440 原脚本按固定椭圆拖动得到 105°。改成按实测红环取样后，1280 属性面板显示 90°，保存前鼠标被移动。1440 缩放失焦，余项未完成。离线负例拒绝 105° 和没有旋转环的画面。桌面空闲时按上述 verify.py 命令复验全部 9 项。",
-    "静态检查": "Editor 树 cargo fmt --all --check 及 cargo clippy -p xgc-editor --all-targets -- -D warnings 通过，均指定 xgc/Cargo.toml。 tools/test-cutover.py 10 项通过。"
+    "静态检查": "Editor 树 cargo fmt --all --check 及 cargo clippy -p xgc-editor --all-targets -- -D warnings 通过，均指定 xgc/Cargo.toml。 tools/test-cutover.py 10 项通过。",
+    "M3 前台实窗": {
+      "输入": "desktop-mouse，100% 缩放，客户区 1280×720、1440×720、1920×720。各用空白个人目录和独立 LanternHarbor 副本。只计同一批前台结果。",
+      "复验": "9/9。实体 5 DockPostB，沿 X 轴移动至 -3 m、正转 90°、X 向拉伸至 1.5 倍。各项局部和世界变换一致，首次保存与 CLI 一致。一次撤销恢复初始字节，一次重做恢复编辑字节，关闭后不变，CLI 体检全部零问题。",
+      "原失败": "原轨迹在 1280 和 1440 得到 105°。改按当前画面红环的左侧取四分之一周。保留 90° 与 1e-5 容差，拒绝错误角度和缺失手柄。",
+      "三档相同的场景 SHA-256": {
+        "输入": "1511444f4cf083d0d96a9666fca666c2203c657ccfe83e6604fc18303f343d53",
+        "首次保存及撤销": "c0719a0b7a15ec658883cd40f1212126866d6ae714177403a1cd1ce3ea002b69",
+        "move": "ab7dc95b08f36c2f63c0a42245c545737e715022c6c0c02db9f65b1fe22a3800",
+        "rotate": "9c3172fdb7ac8049c4b31216764deb47a2940c04ccaa6d26327e4ee4f9f16116",
+        "scale": "768e1173d8ce21173c4a37cb512ea5cc99dafb401f9f90b4989484a6145406c8"
+      },
+      "本机收据 SHA-256": "75a54ca6bbd48848555db0c15e642654ab485981ac6e7792f4317c210f9ce34b"
+    }
   },
   "诊断": {
     "范围": "单次功能诊断。2026-12-21 最近一次 Windows 内存诊断失败，未见后续通过。禁止用于性能结论。",
@@ -87,9 +84,36 @@
     "S6 原检查": "50000 实体，49949 条父子关系，2000 个绘制项，初始 ac57d14b6fbfaecc。加载后进程峰值工作集 110641152 B。首次改名仍为 building-000-001，缺少 X，断言失败。",
     "S6 中间复验": "只将同名文本限定到 value 同行，再断言输入焦点，首次改名及世界变化通过。首次撤销未观测到 Undone。",
     "S6 修复后构建": "同一对照树只应用本批 editor_city_tests.rs 的改动。测试源码按 LF 取 SHA-256 为 2c075d434e0cccd3ca01ca11cbe4a009433d8c1fc8a6913287e0d97878d509b2。原测试程序 xgc_editor.exe，修改定位后为 xgc_editor_field.exe，重新定位并悬停后为 xgc_editor_actions.exe。",
-    "S6 修复后结果": "夹具与前两次逐字节相同。32 帧静置，10 轮选择、属性改名、撤销及重做，最后撤销后世界哈希 ac57d14b6fbfaecc 与初始相同。800×450 离屏视口 2000 项，视口结束进程峰值工作集 224894976 B。未采集原生上屏或 GPU 合成耗时。"
+    "S6 修复后结果": "夹具与前两次逐字节相同。32 帧静置，10 轮选择、属性改名、撤销及重做，最后撤销后世界哈希 ac57d14b6fbfaecc 与初始相同。800×450 离屏视口 2000 项，视口结束进程峰值工作集 224894976 B。未采集原生上屏或 GPU 合成耗时。",
+    "静置": "S6 单次 32 帧 CPU，p50 1.234 ms，p95 1.933 ms。",
+    "单次进程": {
+      "口径": "创建进程前至退出的墙钟时间（ns），GetProcessMemoryInfo 读取峰值工作集及进程提交量（B）。包含启动、工作和退出，不能当作输入或显示延迟。",
+      "shot": {
+        "wall_ns": 889079600,
+        "peak_working_set": 181641216,
+        "peak_commit": 295923712,
+        "same_as_frozen": true
+      },
+      "scroll": {
+        "wall_ns": 102734600,
+        "peak_working_set": 82763776,
+        "peak_commit": 72208384
+      }
+    },
+    "双视口": {
+      "口径": "XGame 副本，1440×900。先 Scene，再 Scene 与 Game。各 25 帧去掉前 4 帧，计整帧及设备等待，单位为 ms，每组依次为中位数与 p95。未测呈现。",
+      "Scene": [
+        2.0825,
+        2.3375
+      ],
+      "Both": [
+        3.7789,
+        4.6604
+      ]
+    },
+    "跨窗": "对照版在同一原生窗口内停靠，没有可拖往其他屏幕的原生工具窗。UI14、UI28 按独立条件验收。"
   },
-  "未测": "冷启动到实际显示、批量 CPU/GPU 与内存、滚动和双视口延迟、独立浮窗跨屏。按 S5 恢复采集条件在健康环境重建同批对照。",
+  "未测": "冷启动到实际显示、滚动及双视口的呈现延迟、批量 CPU/GPU 与内存。UI28 按 S5 恢复采集条件在健康环境重建同批对照。缺测项不判通过，不声称无回退。",
   "交接": {
     "UI02": "基于 main 与 editor 两端，待 Core 确认后仅在 Editor 分支拆除。未接手前不修改共享源码。",
     "宿主": "xgc/crates/xgc-host/Cargo.toml 的 editor-window、src/window.rs 和 src/window/editor.rs 的 WindowInput::{replay_key,set_display,release,sample}、install_fonts、fit_viewport 及分支的 keyboard_codes。保留手柄、触摸、回放和玩家输入。复验 cargo test -p xgc-host --test input 及字形测试。",

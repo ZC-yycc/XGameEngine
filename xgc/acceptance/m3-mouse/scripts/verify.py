@@ -4,6 +4,7 @@ import ctypes as C
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import time
@@ -251,10 +252,12 @@ def trial(bin_dir, case, width, mode, left, baseline):
     project = case / "project"
     shutil.copytree(SOURCE, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
     cursor = W.POINT()
-    U.GetCursorPos(C.byref(cursor))
+    require(U.GetCursorPos(C.byref(cursor)), "无法记录当前鼠标位置")
+    # 每个手势都从空的个人目录启动，防止上轮的布局和吸附选项改变命中目标。
+    env = dict(os.environ, APPDATA=str(case), LOCALAPPDATA=str(case))
     with (case / "editor.log").open("wb") as log:
         proc = subprocess.Popen([bin_dir / "xgc-editor.exe", project], stdout=log, stderr=log,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
+                                env=env, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             window = Window(proc, left, width, case)
             window.click(52, object_row(5))
@@ -324,7 +327,7 @@ def main():
     require(not out.is_relative_to(SOURCE.resolve()), "输出目录不得位于源项目内")
     out.mkdir(parents=True)
     bindir = args.bin.resolve()
-    report = dict(editor=sha(bindir / "xgc-editor.exe"), cli=sha(bindir / "xgc.exe"),
+    report = dict(input="desktop-mouse", editor=sha(bindir / "xgc-editor.exe"), cli=sha(bindir / "xgc.exe"),
                   source=sha(SOURCE / SCENE), runs=[])
     report["baseline"] = save_baseline(bindir, out / "reference")
     for width in [args.width] if args.width else WIDTHS:
