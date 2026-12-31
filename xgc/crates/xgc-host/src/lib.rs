@@ -17,6 +17,7 @@ pub use xgc_base::Language;
 pub mod native;
 pub mod prefab;
 mod save;
+pub use save::SaveTimes;
 mod scene;
 #[cfg(feature = "window-input")]
 pub mod window;
@@ -98,7 +99,7 @@ pub struct ScriptedRunner {
     game_text: xgc_asset::localization::GameText,
     preferences_error: Option<String>,
     save_errors: Vec<String>,
-    last_save: Option<Result<(), Box<save::FailedWrite>>>,
+    last_save: Option<Result<SaveTimes, Box<save::FailedWrite>>>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
     cells: Option<cells::CellStream>,

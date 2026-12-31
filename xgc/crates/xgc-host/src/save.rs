@@ -12,6 +12,17 @@ use xgc_world::{
 };
 
 use crate::ScriptedRunner;
+use std::time::Instant;
+
+/// 从快照开始到文件替换完成的实测。重试沿用快照，快照耗时为零。
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct SaveTimes {
+    pub snapshot_ns: u64,
+    pub queue_ns: u64,
+    pub root_ns: u64,
+    pub write: xgc_store::SaveWriteTimes,
+    pub total_ns: u64,
+}
 
 /// 保存与切场可以在同一步发生。重试时必须写入切场前的快照。
 pub(super) struct FailedWrite {
@@ -59,6 +70,10 @@ impl ScriptedRunner {
         self.last_save.as_ref().map(Result::is_ok)
     }
 
+    pub fn last_save_times(&self) -> Option<SaveTimes> {
+        self.last_save.as_ref()?.as_ref().ok().copied()
+    }
+
     /// 仅在下一个固定步之前可用。重新检查目录与槽位，不重跑脚本或仿真。
     pub fn retry_failed_save(&mut self) -> bool {
         let Some(Err(failed)) = &self.last_save else {
@@ -67,11 +82,14 @@ impl ScriptedRunner {
         let Some(snapshot) = &failed.snapshot else {
             return false;
         };
-        if let Err(err) = self.write_slot(&failed.slot, snapshot) {
-            eprintln!("重试存档失败 '{}': {err}", failed.slot);
-            return false;
-        }
-        self.last_save = Some(Ok(()));
+        let times = match self.write_slot(&failed.slot, snapshot, Instant::now(), 0) {
+            Ok(times) => times,
+            Err(err) => {
+                eprintln!("重试存档失败 '{}': {err}", failed.slot);
+                return false;
+            }
+        };
+        self.last_save = Some(Ok(times));
         true
     }
 
@@ -97,13 +115,15 @@ impl ScriptedRunner {
             );
         }
         if let Some(slot) = save_slot {
+            let start = Instant::now();
             let snapshot = self.capture_save();
+            let capture = start.elapsed().as_nanos() as u64;
             let outcome = match &snapshot {
-                Ok(save) => self.write_slot(&slot, save),
+                Ok(save) => self.write_slot(&slot, save, start, capture),
                 Err(e) => Err(e.clone()),
             };
             self.last_save = Some(match outcome {
-                Ok(()) => Ok(()),
+                Ok(times) => Ok(times),
                 Err(err) => {
                     self.save_failure(format!("存档失败 '{slot}': {err}"));
                     Err(Box::new(FailedWrite {
@@ -129,12 +149,26 @@ impl ScriptedRunner {
         }
     }
 
-    fn write_slot(&self, slot: &str, save: &SaveGame) -> Result<(), String> {
+    fn write_slot(
+        &self,
+        slot: &str,
+        save: &SaveGame,
+        start: Instant,
+        snapshot_ns: u64,
+    ) -> Result<SaveTimes, String> {
+        let before = Instant::now();
         let root = self.user_data_root()?;
-        let path = xgc_store::write_save(&root, slot, save)
+        let root_ns = before.elapsed().as_nanos() as u64;
+        let receipt = xgc_store::write_save(&root, slot, save)
             .map_err(|err| format!("{}：{err}", root.display()))?;
-        eprintln!("已存档: {path}");
-        Ok(())
+        eprintln!("已存档: {}", receipt.relative);
+        Ok(SaveTimes {
+            snapshot_ns,
+            queue_ns: 0,
+            root_ns,
+            write: receipt.times,
+            total_ns: start.elapsed().as_nanos() as u64,
+        })
     }
 
     fn capture_save(&self) -> Result<SaveGame, String> {

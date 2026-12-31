@@ -86,14 +86,39 @@ pub fn save_slot_path(root: &Path, slot: &str) -> Result<PathBuf, SaveError> {
     checked(root, &save_slot_relative(slot)?)
 }
 
-/// 写一份存档：先体检与排序，再原子替换，返回项目相对路径。
-pub fn write_save(root: &Path, slot: &str, save: &SaveGame) -> Result<String, SaveError> {
+/// 成功存档的墙钟分项。仅用于当前进程的诊断，不进入文件。
+#[derive(Debug, Default, Clone, Copy, serde::Serialize)]
+pub struct SaveWriteTimes {
+    pub bytes: usize,
+    pub validate_ns: u64,
+    pub encode_ns: u64,
+    pub path_ns: u64,
+    pub prepare_ns: u64,
+    pub create_ns: u64,
+    pub write_ns: u64,
+    pub sync_ns: u64,
+    pub close_ns: u64,
+    pub replace_ns: u64,
+    pub replaced: bool,
+}
+
+#[derive(Debug)]
+pub struct SaveReceipt {
+    pub relative: String,
+    pub times: SaveWriteTimes,
+}
+
+/// 先体检与排序，再原子替换。内容一致的写入不会重新同步文件。
+pub fn write_save(root: &Path, slot: &str, save: &SaveGame) -> Result<SaveReceipt, SaveError> {
+    use std::time::Instant;
+    let begin = Instant::now();
     let relative = save_slot_relative(slot)?;
     let mut save = save.clone();
     save.validated().map_err(|defects| SaveError::Invalid {
         path: relative.clone(),
         defects,
     })?;
+    let validated = Instant::now();
     let text =
         ron::ser::to_string_pretty(&save, ron::ser::PrettyConfig::default()).map_err(|e| {
             SaveError::Io {
@@ -101,12 +126,30 @@ pub fn write_save(root: &Path, slot: &str, save: &SaveGame) -> Result<String, Sa
                 message: e.to_string(),
             }
         })?;
+    let encoded = Instant::now();
     let path = checked(root, &relative)?;
-    crate::write_atomic(&path, text.as_bytes()).map_err(|e| SaveError::Io {
-        path: relative.clone(),
-        message: e.to_string(),
+    let checked = Instant::now();
+    let mut times = SaveWriteTimes {
+        bytes: text.len(),
+        validate_ns: (validated - begin).as_nanos() as u64,
+        encode_ns: (encoded - validated).as_nanos() as u64,
+        path_ns: (checked - encoded).as_nanos() as u64,
+        ..Default::default()
+    };
+    crate::replace_atomic(&path, text.as_bytes(), None, Some(&mut times)).map_err(|e| {
+        SaveError::Io {
+            path: relative.clone(),
+            message: e.to_string(),
+        }
     })?;
-    Ok(relative)
+    // 包含原文比较、父目录准备以及计时分项之外的文件操作。
+    times.prepare_ns = checked.elapsed().as_nanos() as u64
+        - times.create_ns
+        - times.write_ns
+        - times.sync_ns
+        - times.close_ns
+        - times.replace_ns;
+    Ok(SaveReceipt { relative, times })
 }
 
 /// 读一份存档（只读；解析 + 体检失败都拒绝加载）。

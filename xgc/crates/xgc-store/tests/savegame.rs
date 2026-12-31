@@ -114,12 +114,16 @@ fn save_roundtrip_is_deterministic_and_lossless() {
     save.entities.swap(0, 1);
 
     let relative = write_save(root.path(), "slot1", &save).unwrap();
-    assert_eq!(relative, "Saves/slot1.sav");
+    assert_eq!(relative.relative, "Saves/slot1.sav");
+    assert!(relative.times.replaced);
     let path = root.path().join(SAVE_DIR).join("slot1.sav");
     let first = fs::read(&path).unwrap();
 
     // 同状态第二次写盘逐字节不变；零速度字段不落盘（文本更干净）。
-    write_save(root.path(), " slot1.sav ", &save).unwrap();
+    let duplicate = write_save(root.path(), " slot1.sav ", &save).unwrap();
+    assert!(!duplicate.times.replaced);
+    assert_eq!(duplicate.times.bytes, first.len());
+    assert_eq!(duplicate.times.sync_ns, 0);
     let second = fs::read(&path).unwrap();
     assert_eq!(first, second);
     let text = String::from_utf8(first).unwrap();

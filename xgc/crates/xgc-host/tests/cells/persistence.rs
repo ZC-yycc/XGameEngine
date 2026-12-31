@@ -428,6 +428,16 @@ fn transfers_are_counted_against_the_combined_residency_limit() {
 #[test]
 #[ignore = "独占计时，保留每次存读档和换区耗时"]
 fn profile_modified_journey() {
+    journey(false);
+}
+
+#[test]
+#[ignore = "独占计时，60 Hz 逐步记录保存、回访和读档"]
+fn profile_paced_journey() {
+    journey(true);
+}
+
+fn journey(paced: bool) {
     use std::time::Instant;
     let map = Map::new("timed");
     seed(&map);
@@ -460,13 +470,33 @@ fn profile_modified_journey() {
     let root = profile(&map.0).root().unwrap();
     let path = xgc_store::save_slot_path(&root, "journey").unwrap();
     let mut trials = Vec::new();
-    for _ in 0..100 {
+    let mut stages = Vec::new();
+    let mut slots = Vec::new();
+    let mut starts = Vec::new();
+    let epoch = Instant::now();
+    let mut pace = |step: u32| {
+        if paced {
+            let at = epoch + std::time::Duration::from_secs_f64(f64::from(step) / 60.);
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            starts.push(epoch.elapsed().as_nanos() as u64);
+        }
+    };
+    for i in 0..100 {
+        pace(i * 2);
         let begin = Instant::now();
         r.step().unwrap();
         let save_ns = begin.elapsed().as_nanos();
+        let done_ns = begin.elapsed().as_nanos();
+        let timing = r.last_save_times().expect("本次写入必须成功");
+        stages.push((save_ns, done_ns, timing));
         assert_eq!(r.last_save_succeeded(), Some(true));
         assert_eq!(r.drain_save_errors().count(), 0);
         let bytes = fs::metadata(&path).unwrap().len();
+        let raw = fs::read(&path).unwrap();
+        assert!(timing.write.replaced);
+        assert_eq!(timing.write.bytes, raw.len());
+        slots.push(xgc_asset::content_digest(&raw));
+        pace(2 * i + 1);
         let begin = Instant::now();
         travel(&mut r, B, &[B]);
         let revisit_ns = begin.elapsed().as_nanos();
@@ -487,9 +517,13 @@ fn profile_modified_journey() {
             progress.changed[0].entity.vars["fuel"],
             SaveValue::Number(37.)
         );
-        trials.push((save_ns, revisit_ns, load_ns, bytes));
+        trials.push((done_ns, revisit_ns, load_ns, bytes));
     }
     println!("journey_ns={}", serde_json::to_string(&trials).unwrap());
+    println!(
+        "save_phases={}",
+        serde_json::json!({"stages":stages, "slots":slots,"starts":starts})
+    );
 }
 
 #[test]

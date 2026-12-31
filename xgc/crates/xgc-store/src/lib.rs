@@ -27,7 +27,7 @@ pub use binary::{
 };
 pub use savegame::{
     delete_save, list_saves, read_save, save_exists, save_slot_path, save_slot_relative,
-    write_save, SaveError, SAVE_DIR, SAVE_EXTENSION,
+    write_save, SaveError, SaveReceipt, SaveWriteTimes, SAVE_DIR, SAVE_EXTENSION,
 };
 pub use user_data::{DataScope, UserData};
 
@@ -283,13 +283,25 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn write_atomic_checked(path: &Path, bytes: &[u8], expected: Option<(&[u8], &str)>) -> Result<()> {
-    write_with_replace(path, bytes, expected, |from, to| fs::rename(from, to))
+    replace_atomic(path, bytes, expected, None)
+}
+
+fn replace_atomic(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<(&[u8], &str)>,
+    times: Option<&mut SaveWriteTimes>,
+) -> Result<()> {
+    write_with_replace(path, bytes, expected, times, |from, to| {
+        fs::rename(from, to)
+    })
 }
 
 fn write_with_replace(
     path: &Path,
     bytes: &[u8],
     expected: Option<(&[u8], &str)>,
+    times: Option<&mut SaveWriteTimes>,
     replace: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<()> {
     if let Some((expected, conflict)) = expected {
@@ -306,7 +318,7 @@ fn write_with_replace(
             fs::create_dir_all(parent)?;
         }
     }
-    stage_and_replace(path, bytes, |temp| {
+    stage_atomic(path, bytes, times, |temp| {
         if let Some((expected, conflict)) = expected {
             check_bytes(path, expected, conflict)?;
         }
@@ -321,16 +333,41 @@ fn stage_and_replace(
     bytes: &[u8],
     replace: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
+    stage_atomic(path, bytes, None, replace)
+}
+
+fn stage_atomic(
+    path: &Path,
+    bytes: &[u8],
+    times: Option<&mut SaveWriteTimes>,
+    replace: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let opened = times.as_ref().map(|_| std::time::Instant::now());
     let temp = temp_path(path);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temp)?;
-    let staged = file.write_all(bytes).and_then(|()| file.sync_all());
+    let created = opened.map(|_| std::time::Instant::now());
+    let staged = file.write_all(bytes);
+    let written = opened.map(|_| std::time::Instant::now());
+    let staged = staged.and_then(|()| file.sync_all());
+    let synced = opened.map(|_| std::time::Instant::now());
     drop(file);
+    let closed = opened.map(|_| std::time::Instant::now());
     let result = staged
         .map_err(StoreError::from)
         .and_then(|()| replace(&temp));
+    if let (Some(t), Some(a), Some(b), Some(c), Some(d), Some(e)) =
+        (times, opened, created, written, synced, closed)
+    {
+        t.create_ns = (b - a).as_nanos() as u64;
+        t.write_ns = (c - b).as_nanos() as u64;
+        t.sync_ns = (d - c).as_nanos() as u64;
+        t.close_ns = (e - d).as_nanos() as u64;
+        t.replace_ns = e.elapsed().as_nanos() as u64;
+        t.replaced = result.is_ok();
+    }
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
@@ -361,7 +398,7 @@ fn denied_replacement_keeps_the_previous_save() {
     fs::create_dir(&dir).unwrap();
     let slot = dir.join("ridge.sav");
     fs::write(&slot, b"checkpoint 1").unwrap();
-    let result = write_with_replace(&slot, b"checkpoint 2", None, |temp, target| {
+    let result = write_with_replace(&slot, b"checkpoint 2", None, None, |temp, target| {
         assert_eq!(target, slot);
         assert_eq!(fs::read(temp).unwrap(), b"checkpoint 2");
         Err(std::io::ErrorKind::PermissionDenied.into())
