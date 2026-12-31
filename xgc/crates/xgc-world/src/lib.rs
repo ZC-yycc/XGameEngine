@@ -9,6 +9,7 @@ mod animation_components;
 mod animation_events;
 mod attachment;
 mod body_state;
+mod cells;
 mod character_components;
 mod collision;
 mod columns;
@@ -52,6 +53,7 @@ pub use animation_components::Animator;
 pub use animation_events::{AnimEvent, FiredAnimEvent};
 pub use attachment::AttachmentStamp;
 pub use body_state::{BodyMotionHandle, BodyMotionProvider, BodyMotionState, BodyRestore};
+pub use cells::PreparedCell;
 pub use character_components::{
     CharacterController, HEIGHT_DEFAULT, HEIGHT_MAX, RADIUS_DEFAULT, RADIUS_MAX, RADIUS_MIN,
     SKIN_WIDTH_DEFAULT, SKIN_WIDTH_MAX, SKIN_WIDTH_MIN, SLOPE_LIMIT_DEFAULT, SLOPE_LIMIT_MAX,

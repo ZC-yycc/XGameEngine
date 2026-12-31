@@ -182,7 +182,7 @@ impl World {
         Ok(())
     }
 
-    fn validate_snapshot_f32(&self, entity: &EntitySnapshot) -> Result<(), String> {
+    pub(crate) fn validate_snapshot_f32(&self, entity: &EntitySnapshot) -> Result<(), String> {
         for (id, column) in &entity.components {
             self.validate_snapshot_schema(*id, column.f32_schema())?;
         }

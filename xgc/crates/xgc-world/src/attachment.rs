@@ -157,11 +157,20 @@ impl World {
         &self,
         snapshot: &EntitySnapshot,
     ) -> Result<AttachmentChanges, String> {
+        self.restored_batch_attachments(std::iter::once(snapshot))
+    }
+
+    pub(super) fn restored_batch_attachments<'a>(
+        &self,
+        snapshots: impl Iterator<Item = &'a EntitySnapshot>,
+    ) -> Result<AttachmentChanges, String> {
         let mut changes = AttachmentChanges::default();
         if self.attachments.is_some() {
-            changes
-                .0
-                .extend(snapshot_f32_ids(snapshot).map(|id| Change::Attach(snapshot.id(), id)));
+            for snapshot in snapshots {
+                changes
+                    .0
+                    .extend(snapshot_f32_ids(snapshot).map(|id| Change::Attach(snapshot.id(), id)));
+            }
         }
         self.check_attachment_changes(&changes)?;
         Ok(changes)

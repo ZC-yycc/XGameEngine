@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 use xgc_base::EntityId;
+use xgc_host::cells::{CellFile, CellLimits, CellStream};
 use xgc_render::{GpuContext, MeshCache, Renderer, ResourceDesc, ResourceUsage};
 use xgc_sim::Simulation;
 use xgc_world::{Camera, GlobalTransform, RaycastQuery, Transform, World, WorldCell};
@@ -74,9 +75,32 @@ fn main() {
         GlobalTransform::default(),
         Camera::default(),
     ));
-    world.reserve_entity_ids(COUNT * entries.len() as u64);
+    let files = entries.iter().map(|e| CellFile {
+        cell: e.cell,
+        first: EntityId::from_raw(e.first),
+        count: COUNT as usize,
+        path: root.join(&e.file),
+        bytes: e.bytes,
+        digest: e.digest.clone(),
+    });
+    let mut stream = CellStream::new(
+        &mut world,
+        files,
+        CellLimits {
+            workers: 3,
+            slots: 12,
+            source_bytes: 1_500_000,
+            entities: 12 * COUNT as usize,
+        },
+    )
+    .unwrap();
+    let mut targets = steps.iter().map(|p| cell(*p)).collect::<Vec<_>>();
+    targets.dedup();
+    let mut targets = targets.into_iter();
+    let first = targets.next().unwrap();
     let mut sim = Simulation::new(world);
     let mut live = BTreeSet::new();
+    let mut late = 0;
     let mut frames = Vec::new();
     let mut events = Vec::new();
     let mut hits = 0;
@@ -85,48 +109,35 @@ fn main() {
         let begin = Instant::now();
         let here = cell(p);
         let changed = frame == 0 || here != sim.world().origin();
+        if frame == 0 {
+            stream.request(first, near(first)).unwrap();
+        }
         if changed {
             let wanted = near(here);
-            let mut staging = Vec::new();
-            let mut bytes = 0;
-            for added in wanted.difference(&live) {
-                let entry = index[added];
-                let buf = std::fs::read(root.join(&entry.file)).unwrap();
-                assert_eq!(entry.bytes, buf.len() as u64);
-                assert_eq!(entry.digest, xgc_asset::content_digest(&buf));
-                bytes += entry.bytes;
-                let data = xgc_store::decode_world_json(&buf).unwrap();
-                assert_eq!(data.entities.len(), COUNT as usize);
-                for row in data.entities {
-                    let snapshot = sim.world().snapshot_from_data(&row).unwrap();
-                    staging.push((*added, snapshot));
+            let bytes: u64 = wanted
+                .difference(&live)
+                .map(|added| index[added].bytes)
+                .sum();
+            visited.extend(wanted.iter().copied());
+            if !stream.poll().unwrap() {
+                if frame > 0 {
+                    late += 1;
                 }
-                visited.insert(*added);
+                stream.wait_ready().unwrap();
             }
             let ready = ns(begin);
             let commit = Instant::now();
-            sim.rebase(here);
-            let world = sim.world_mut();
-            for old in live.difference(&wanted) {
-                let first = index[old].first;
-                for n in first..first + COUNT {
-                    let key = world.key(EntityId::from_raw(n)).unwrap();
-                    assert!(world.despawn(key));
-                }
-            }
-            for (added, snapshot) in staging {
-                let shift = added.relative_to(here);
-                let id = world.restore_entity(snapshot).unwrap();
-                let key = world.key(id).unwrap();
-                for axis in [0, 2] {
-                    world.get_mut::<Transform>(key).unwrap().position[axis] += shift[axis] as f32;
-                    world.get_mut::<GlobalTransform>(key).unwrap().position[axis] +=
-                        shift[axis] as f32;
-                }
-            }
-            live = wanted;
+            stream.try_commit(&mut sim).unwrap().expect("一整批就绪");
             let cost = ns(commit);
+            assert_eq!(stream.resident().collect::<BTreeSet<_>>(), wanted);
+            live = wanted;
             events.push((frame, here.x, here.z, bytes, ready, cost));
+            // 路线已知，完成本次切换后立即发出下一组。正常步从不睡眠或人为延长预取时间。
+            if let Some(next) = targets.next() {
+                stream.request(next, near(next)).unwrap();
+            }
+        } else {
+            stream.poll().unwrap();
         }
         let point = [(p[0] % 128) as f32 + 0.25, 52., (p[1] % 128) as f32 + 0.25];
         sim.world_mut()
@@ -180,6 +191,6 @@ fn main() {
     }
     println!(
         "{}",
-        json!({"source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),"frames":frames,"events":events,"images":images,"world":sim.world().state_hash()})
+        json!({"stream":stream.stats(),"late":late,"source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),"frames":frames,"events":events,"images":images,"world":sim.world().state_hash()})
     );
 }

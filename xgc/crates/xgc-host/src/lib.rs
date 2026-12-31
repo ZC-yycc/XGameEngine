@@ -6,6 +6,7 @@ mod audio;
 #[cfg(windows)]
 pub mod build;
 pub mod build_progress;
+pub mod cells;
 mod clock;
 mod cooked;
 mod plugin_directory;
@@ -100,6 +101,7 @@ pub struct ScriptedRunner {
     last_save: Option<Result<(), Box<save::FailedWrite>>>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
+    cells: Option<cells::CellStream>,
     native: Option<Box<native::NativeStage>>,
 }
 
@@ -146,6 +148,7 @@ impl ScriptedRunner {
                 last_save: None,
                 scenes: None,
                 scene_generation: 0,
+                cells: None,
                 native: None,
             },
             meshes,
@@ -211,11 +214,15 @@ impl ScriptedRunner {
     /// 固定步之间切换世界原点。调用方随后提交的局部坐标必须使用新参考系。
     pub fn rebase(&mut self, next: xgc_world::WorldCell) -> [f32; 3] {
         let shift = self.simulation.rebase(next);
+        self.translate_stages(shift);
+        shift
+    }
+
+    fn translate_stages(&mut self, shift: [f32; 3]) {
         if shift != [0.; 3] {
             self.particles.translate_origin(shift);
             self.audio.translate_origin(shift);
         }
-        shift
     }
 
     /// 在步间提交命令；挂载事件由下一次固定步处理，不在命令事务内运行插件。

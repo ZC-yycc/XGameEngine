@@ -391,6 +391,28 @@ pub struct RapierPhysicsSystem {
 }
 
 impl crate::Simulation {
+    /// 原子切换驻留集合。返回时新区域已能射线查询，不额外推进一次物理。
+    pub fn exchange_cells(
+        &mut self,
+        next: xgc_world::WorldCell,
+        remove: &[(EntityId, EntityKey)],
+        add: Vec<xgc_world::PreparedCell>,
+    ) -> Result<[f32; 3], String> {
+        let system = self
+            .schedule
+            .system::<RapierPhysicsSystem>()
+            .expect("默认调度必须包含物理系统");
+        let mut backend = system.world.lock().unwrap_or_else(|p| p.into_inner());
+        let shift = self.world.exchange_cells(next, remove, add)?;
+        if shift != [0.; 3] {
+            backend.translate_frame(shift);
+        }
+        backend.refresh_cell_queries(&self.world);
+        self.world.set_raycast_handle(system.provider.clone());
+        self.world.set_body_motion_handle(system.motion.clone());
+        Ok(shift)
+    }
+
     /// 在两次固定步之间切换水平坐标原点。地面高度、局部亲子关系、速度和碰撞身份不变。
     /// 返回旧坐标转新坐标的平移，供宿主同步其他空间数据。
     pub fn rebase(&mut self, next: xgc_world::WorldCell) -> [f32; 3] {
@@ -409,6 +431,16 @@ impl crate::Simulation {
 }
 
 impl RapierWorld {
+    fn refresh_cell_queries(&mut self, world: &World) {
+        self.ensure_built(world);
+        self.ensure_slopes(world);
+        self.ensure_characters(world);
+        self.sync_collision_groups(world);
+        self.bodies
+            .propagate_modified_body_positions_to_colliders(&mut self.colliders);
+        self.query.update(&self.colliders);
+    }
+
     fn translate_frame(&mut self, shift: [f32; 3]) {
         if self.bodies.is_empty() {
             return;
