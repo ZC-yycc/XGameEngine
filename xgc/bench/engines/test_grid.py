@@ -22,6 +22,7 @@ import shadow_sweep
 import stability
 import surface_report
 import town_window
+import town_reuse
 import surface_updates
 import window_shadows
 from analyze import summarize
@@ -222,6 +223,65 @@ class GridTests(unittest.TestCase):
         first["submit_ns"][4][0] = 10**10
         with self.assertRaisesRegex(ValueError, "提交时间"):
             town_window.verify(data)
+
+    def test_town_reuse_with_same_surface_and_models(self):
+        def read(name):
+            return json.loads((EVIDENCE / f"cell-town{name}.json").read_text(encoding="utf8"))
+        base, stages, real = read(""), read("-reuse"), read("-real")
+        groups = town_reuse.verify(stages)
+        for k in ("before", "after", "archive"):
+            self.assertEqual(stages["sha256"][k], real["sha256"][k])
+        for k in ("native", "archive"):
+            self.assertEqual(stages["sha256"][k], base["sha256"][k])
+        self.assertEqual(stages["trials"][0]["travel"], base["trials"][0]["travel"])
+        state = base["trials"][0]["travel"][-1][3]
+        nbytes = base["trials"][0]["cells"]["bytes_read"]
+        gpu = real["trials"][0]["run"]["gpu"]
+        self.assertEqual(real["trials"][0]["run"]["cells"]["bytes_read"], nbytes)
+        self.assertEqual(stages["trials"][0]["cells"]["bytes_read"], nbytes)
+        self.assertEqual(town_reuse.comparison([2, 10, 6], [1, 9, 9]), (-10., 2))
+        suffixes = ("-device", "-models", "-columns", "-sky")
+        for version, suffix in zip(town_reuse.VERSIONS, suffixes, strict=True):
+            d = read(suffix)
+            self.assertEqual(d["sha256"], [stages["sha256"][version], real["sha256"]["archive"]])
+            results = town_window.verify(d)
+            self.assertEqual(len(results), 5)
+            for run, stats in zip(d["runs"], results, strict=True):
+                self.assertIn("devices", stats)
+                self.assertEqual(run["gpu"], gpu)
+                self.assertEqual(run["state"], state)
+                self.assertEqual(run["cells"]["bytes_read"], nbytes)
+            for source in ("native", "archive"):
+                self.assertEqual(len(groups[source, version]), 6)
+        windows = town_reuse.verify_window(real)
+        self.assertEqual(len(windows["after"]), 5)
+        for trial in real["trials"]:
+            row = windows[trial["version"]][trial["iteration"]]
+            run = trial["run"]
+            repeated = [i for i, f in enumerate(run["frames"]) if i > 1 and f[2] == f[3]]
+            self.assertEqual(row["repeat_after_acquire_over_10ms"], sum(
+                run["stages"][i-1][0] > 10_000_000 for i in repeated))
+            self.assertLessEqual(row["repeat_after_acquire_over_10ms"], row["acquire_over_10ms"])
+        self.assertEqual(real["trials"][0]["run"]["state"], state)
+        stages["trials"][1]["surfaces"][1][2]["pipeline_us"] = 100
+        with self.assertRaisesRegex(ValueError, "编译和上传"):
+            town_reuse.verify(stages)
+        real["trials"][1]["version"] = "before"
+        with self.assertRaisesRegex(ValueError, "实窗顺序"):
+            town_reuse.verify_window(real)
+
+    def test_town_png_verification_rejects_other_package_and_modified_image(self):
+        frames = json.loads((EVIDENCE / "cell-town-frames.json").read_text(encoding="utf8"))
+        package = frames["files"]["Portico.xgpak"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(ValueError, "独立包不符"):
+                town_reuse.check_pictures(root, frames, "0"*64)
+            first = root / "native-0-before"
+            first.mkdir()
+            (first / "1.png").write_bytes(b"broken")
+            with self.assertRaisesRegex(ValueError, "画面变化"):
+                town_reuse.check_pictures(root, frames, package)
 
     def test_save_worker_trials(self):
         base, paired = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))

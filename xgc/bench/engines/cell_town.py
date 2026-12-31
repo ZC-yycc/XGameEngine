@@ -24,7 +24,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def capture(project, package, programs, home):
+def capture(project, package, programs, home, schedule=order):
     home.mkdir()
 
     def hashes():
@@ -35,7 +35,7 @@ def capture(project, package, programs, home):
 
     start = hashes()
     trials = []
-    for source, iteration, version in order():
+    for source, iteration, version in schedule():
         target = home / f"{source}-{iteration}-{version}"
         data = project if source == "native" else package
         env = dict(os.environ, XGC_TOWN=str(data), XGC_IMAGES=str(target),
@@ -60,13 +60,13 @@ def capture(project, package, programs, home):
     return dict(sha256=start, trials=trials)
 
 
-def verify(data):
+def verify(data, schedule=order, lazy="before"):
     stamps = data["sha256"]
     if stamps["before"] == stamps["after"] or not all(len(stamps[k]) == 64 for k in
                                                       ("before", "after", "native", "archive")):
         raise ValueError("程序或项目摘要异常")
     ref, series, groups = None, set(), {}
-    for expected, t in zip(order(), data["trials"], strict=True):
+    for expected, t in zip(schedule(), data["trials"], strict=True):
         key = t["source"], t["iteration"], t["version"]
         if key != expected:
             raise ValueError("配对顺序错误")
@@ -86,7 +86,7 @@ def verify(data):
         if len(t["surfaces"]) != 2:
             raise ValueError("材质更新次数异常")
         for index, (step, builds, stats, size) in enumerate(t["surfaces"]):
-            compiled = index == 0 or version == "before"
+            compiled = index == 0 or version == lazy
             if (step, builds, size) != ((1, 25)[index], 1 + int(index == 1 and compiled), 1048572 * (index + 1)):
                 raise ValueError("管线创建或纹理驻留错误")
             if bool(stats["pipeline_us"]) != compiled or stats["decoded_layers"] != 3 or (

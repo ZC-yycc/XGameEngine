@@ -82,6 +82,11 @@ def summary(run):
     # 先选相邻返回最慢的 1%，再看同一批重绘的组成，避免误把不同帧的 P99 相加。
     tail = sorted(range(1, len(gaps)+1), key=lambda i: -gaps[i-1])[:ceil(len(gaps)/100)]
     frames = run["frames"]
+    # 重复画面是否紧接在一次长取图之后。按重绘逐行关联，不从两个分位数推断。
+    slow = [i for i in range(1, len(frames)) if run["stages"][i][0] > 10_000_000]
+    result["acquire_over_10ms"] = len(slow)
+    result["repeat_after_acquire_over_10ms"] = sum(
+        i+1 < len(frames) and frames[i+1][2] == frames[i+1][3] for i in slow)
     result["tail_count"] = len(tail)
     result["tail_acquire_over_10ms"] = sum(segments[i-1][0] > 10_000_000 for i in tail)
     result["tail_median_ms"] = [round(median(column)/1e6, 4) for column in zip(*(

@@ -552,6 +552,31 @@ python -B -X utf8 bench/engines/test_grid.py
 
 用 `python -B -X utf8 bench/engines/town_window.py bench/evidence/cell-town-phases.json` 从原始数据复算。`scene_p99_ms` 报各段独立分位数，`crossing_scene_ms` 记录第 25 步对应的七段。按重绘返回间隔从大到小选前 1%（向上取整），`tail_median_ms` 依次为从前次返回到本次进入、相邻进入、重绘调用和场景绘制的中位数。`tail_acquire_over_10ms` 是这批重绘中取交换链图像超过 10 ms 的次数。`tail_scene_ns` 只累计这批重绘的各段纳秒，除以七段总和得到各段占比。
 
+### 设备时间与静态分组
+
+在上一项实窗记录命令中用 `--devices` 代替 `--profile`，以新输出名运行。此模式还会开启 GPU 查询。普通实窗、只加分段、再加设备计时三组独立成文，不用三组的差异估计探针开销。
+
+[设备记录](../crates/xgc-player/src/window/display/save_window/devices.rs)以重绘为行。每帧核对 8 个通道和 5 次提交，每个满查询集含 8,192 个槽，可记录 512 帧，一轮跨过两个查询集边界。时间戳跨查询集保留同一设备时钟，整轮返回后才回读。
+
+- `pass_ns` 按四级方向光阴影、主绘制、天空、色调映射和 FXAA 记录各自的开始、结束纳秒。跨度取最晚结束减最早开始，可能含等待。未单独标记贴图复制、mip 和预过滤。
+- `submit_ns` 为五次队列提交调用的纳秒，阴影四级共用一次。贴图逻辑字节变化时记录帧下标、变化后的驻留字节和材质分项，`textures` 第一列从零开始。
+- `thread` 是窗口线程每次重绘的周期增量、内核时间和用户时间。后两项单位 100 ns，本机观察到 15.625 ms 的离散步长，只比较整段累计值。周期数不换算时间。
+- [复算](engines/town_devices.py)的 `median`、`p99` 排除首次重绘，`crossing` 匹配模拟第 25 步，`tail` 使用最慢 1% 返回间隔对应的样本。各行依次为百万周期、提交合计、设备跨度、四级阴影跨度、主绘制、天空、色调映射、FXAA、CPU 场景绘制，时间单位 ms。`gpu_tail` 独立选设备跨度最慢的 1%，最后多一项色调映射结束至 FXAA 开始的间隔。
+
+`acquire_over_10ms` 从第二次重绘起统计获取交换链图像超过 10 ms 的次数。`repeat_after_acquire_over_10ms` 只在紧随其后的那次重绘没有推进固定步时计入，可与 `repeat`、`catchup` 和 `tail_acquire_over_10ms` 交叉检查。
+
+从 `xgc/` 运行。用同一份工程和单文件包。按各版提交以 `cargo test --release --locked -p xgc-player --lib --no-run` 生成对应测试程序，每份复制到独立文件。依次将 `05aa879`、`8403131`、`8afc978` 和 `7035cd4` 的测试程序命名为 `devices.exe`、`models.exe`、`columns.exe` 和 `sun.exe`。构建与测量分别按 Cpu、Measure 互斥执行。
+
+```powershell
+$pair = @("--package", "$work/PorticoGame/Portico.xgpak", "--before", "$work/devices.exe", "--after", "$work/sun.exe")
+python -B -X utf8 bench/engines/town_reuse.py "$work/reuse.json" @pair --project "$work/Portico" --models "$work/models.exe" --columns "$work/columns.exe"
+python -B -X utf8 bench/engines/town_reuse.py "$work/real.json" @pair --window
+```
+
+[离屏复测与实窗配对](engines/town_reuse.py)共用前述验收程序。离屏每种来源 6 轮，每轮 4 个程序，各相邻两轮倒序，下一对轮换首个程序。输出首帧、第 25、26 步、渲染调用中位数和 P99、整步 P99、行进累计，均取六轮中位数。另报所有行进步中的最慢一步、超期总数和进程工作集峰值。另取首尾两版实窗各五轮交替执行，关掉设备和内部分段采集。变化百分比先算每轮耗时比再取中位数，以负数表示下降，同时报下降的轮数。复算时只传相应 JSON，实窗配对另加 `--window`。[自动复验](engines/test_grid.py)还要对上原生工程、独立包和四版程序的 SHA-256，逐项比较[上批](evidence/cell-town.json)的 12 处回访、世界状态、投影和像素摘要。
+
+保留本机的 `reuse.work`，用 `python -B -X utf8 bench/engines/town_reuse.py "$work/reuse.json" --pictures bench/evidence/cell-town-frames.json` 复核第二次回读的 576 张 PNG。逐张比对先前移走源目录后的回放摘要，同时核对独立包身份。只在同一组资源、设备和驱动上要求逐字节一致。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
