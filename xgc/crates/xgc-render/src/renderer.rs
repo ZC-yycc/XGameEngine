@@ -29,6 +29,8 @@ use xgc_base::render_settings::{
 mod first_view;
 mod hdr;
 mod markers;
+mod material_stage;
+mod material_worker;
 pub(crate) use markers::CpuMarkers;
 mod picking;
 pub use picking::{view_segment, PickHit};
@@ -92,6 +94,7 @@ pub struct Renderer {
     surface_maps: Option<crate::surface_maps::GpuMaps>,
     surface_installations: u64,
     material_stats: MaterialUpdateStats,
+    material_worker: material_worker::Worker,
     host_surface: bool,
     markers: CpuMarkers,
     surface_revision: u64,
@@ -194,6 +197,7 @@ impl Renderer {
             surface_maps: None,
             surface_installations: 0,
             material_stats: MaterialUpdateStats::default(),
+            material_worker: material_worker::Worker::default(),
             host_surface: false,
             markers: CpuMarkers::default(),
             workers: Default::default(),

@@ -102,7 +102,9 @@ fn main() {
     if args[1] == "prepare" {
         return prepare(root, size);
     }
-    assert_eq!(args[1], "sync");
+    let background = args[1] == "async" || args[1] == "stress";
+    let stress = matches!(args[1].as_str(), "stress" | "reference");
+    assert!(background || stress || args[1] == "sync");
     let work = Path::new(&args[4]);
     fs::create_dir(work).unwrap();
     fs::create_dir(work.join("Shaders")).unwrap();
@@ -119,12 +121,46 @@ fn main() {
     let mut base = Vec::new();
     let mut run = |op: &str, step: usize| {
         let start = Instant::now();
-        let result = if op == "preload" {
-            renderer.preload_project_materials(&gpu, &MAT)
+        let mut waiting_frames = 0;
+        let mut waiting_max_us = 0;
+        let (result, host) = if background {
+            if stress && op == "shader" {
+                renderer.request_material_reload(&gpu).unwrap();
+            }
+            let id = if op == "preload" {
+                renderer.request_material_preload(&gpu, &MAT)
+            } else {
+                renderer.request_material_reload(&gpu)
+            }
+            .unwrap();
+            let mut cpu = start.elapsed().as_micros();
+            loop {
+                assert!(start.elapsed().as_secs() < 15, "材质发布超时");
+                let poll = Instant::now();
+                let status = renderer.poll_material_update(&gpu);
+                cpu += poll.elapsed().as_micros();
+                if let Some((done, result)) = status {
+                    assert_eq!(id, done);
+                    break (result, cpu);
+                }
+                if let Some(old) = previous.as_ref() {
+                    let frame = Instant::now();
+                    let current = draw(&gpu, &mut renderer, &world);
+                    waiting_max_us = waiting_max_us.max(frame.elapsed().as_micros());
+                    assert!(old == &current, "后台准备期间旧帧改变");
+                    waiting_frames += 1;
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
         } else {
-            renderer.reload_project_materials(&gpu)
+            let result = if op == "preload" {
+                renderer.preload_project_materials(&gpu, &MAT)
+            } else {
+                renderer.reload_project_materials(&gpu)
+            };
+            (result, start.elapsed().as_micros())
         };
-        let host = start.elapsed().as_micros();
         gpu.queue().submit([]);
         gpu.device().poll(wgpu::Maintain::Wait);
         let ready = start.elapsed().as_micros();
@@ -143,7 +179,7 @@ fn main() {
                 right |= a[512..] != b[512..];
             }
             assert_eq!(right, matches!(op, "map" | "uv" | "shader"), "{op}");
-            if step % 2 == 1 {
+            if !stress && step % 2 == 1 {
                 assert!(pixels == base);
             }
         } else {
@@ -151,13 +187,26 @@ fn main() {
         }
         println!(
             "{}",
-            serde_json::json!({"op":op,"step":step,"side":size,"host_us":host,"ready_us":ready,"visible_us":visible,"stats":stats,"hash":content_digest(&pixels),"installs":renderer.surface_installations(),"resident":renderer.project_texture_bytes(),"gpu":gpu.adapter_info().name,"backend":format!("{:?}",gpu.adapter_info().backend)})
+            serde_json::json!({"waiting_frames":waiting_frames,"waiting_max_us":waiting_max_us,"op":op,"step":step,"side":size,"host_us":host,"ready_us":ready,"visible_us":visible,"stats":stats,"hash":content_digest(&pixels),"installs":renderer.surface_installations(),"resident":renderer.project_texture_bytes(),"gpu":gpu.adapter_info().name,"backend":format!("{:?}",gpu.adapter_info().backend)})
         );
         previous = Some(pixels);
     };
     run("preload", 0);
     run("same", 0);
     let repeats: usize = args[5].parse().unwrap();
+    if stress {
+        let file = "Shaders/Rock.wgsl";
+        let source = fs::read_to_string(root.join(file)).unwrap();
+        for i in 0..repeats {
+            let factor = 0.1 + 0.008 * i as f32;
+            let text = source.replace("(tint,", &format!("({factor:.3} * tint,"));
+            fs::write(work.join(file), text).unwrap();
+            run("shader", i);
+            fs::write(work.join(file), "fn xgc_surface(").unwrap();
+            run("bad_shader", i);
+        }
+        return;
+    }
     assert!(repeats > 0 && repeats.is_multiple_of(2));
     for (op, file, from, to) in [
         ("uv", "Rock.mat", "uv_scale: 2.0", "uv_scale: 1.0"),

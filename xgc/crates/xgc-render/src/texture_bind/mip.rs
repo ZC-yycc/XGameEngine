@@ -8,6 +8,16 @@ impl TextureBinding {
         queue: &wgpu::Queue,
         texture: &wgpu::Texture,
     ) {
+        self.generate_layer_mips(device, queue, texture, 0..texture.depth_or_array_layers());
+    }
+
+    pub(crate) fn generate_layer_mips(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+        layers: impl IntoIterator<Item = u32>,
+    ) {
         let levels = texture.mip_level_count();
         if levels == 1 {
             return;
@@ -32,7 +42,7 @@ impl TextureBinding {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("xgc-albedo-mips"),
         });
-        for layer in 0..texture.depth_or_array_layers() {
+        for layer in layers {
             let mut source = view(layer, 0);
             for level in 1..levels {
                 let bind = create_group(device, self.layout(), &self.sampler, &source);

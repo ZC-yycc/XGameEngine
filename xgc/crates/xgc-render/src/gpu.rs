@@ -117,6 +117,26 @@ impl GpuContext {
         })
     }
 
+    // wgpu 的错误作用域属于设备。仅串行化项目资源创建的作用域，绘制和无变化帧不取锁。
+    pub(crate) fn checked_creation<T>(
+        &self,
+        label: &str,
+        create: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        static SCOPES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = SCOPES.lock().map_err(|_| "GPU 校验线程异常，请重建设备")?;
+        let device = self.device();
+        device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let result = create();
+        let validation = pollster::block_on(device.pop_error_scope());
+        let memory = pollster::block_on(device.pop_error_scope());
+        if let Some(error) = validation.or(memory) {
+            return Err(format!("{label}验证失败：{error}"));
+        }
+        result
+    }
+
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         &self.adapter_info
     }

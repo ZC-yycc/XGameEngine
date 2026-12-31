@@ -16,6 +16,10 @@ pub(crate) struct Materials {
 }
 
 impl Materials {
+    pub(crate) fn len(&self) -> usize {
+        self.order.len()
+    }
+
     fn load(&mut self, paths: &AssetPaths, reference: &str) -> Result<(), MeshError> {
         if self.assets.contains_key(reference) {
             return Ok(());

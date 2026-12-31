@@ -1,11 +1,18 @@
 //! 项目材质按用途组成纹理数组。每个实例只携带表行号，不改变网格批次。
 use crate::{gpu::GpuContext, texture_bind::TextureBinding, texture_data::TextureData};
-use std::fmt::Write;
+use std::{fmt::Write, sync::Arc};
 use xgc_asset::{MapCatalog, MapImage, MAP_SLOTS, MAP_TABLE_BINDING, MAP_TABLE_SIZE};
 
+struct MapArray {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+#[derive(Clone)]
 pub(crate) struct GpuMaps {
-    views: [wgpu::TextureView; 3],
-    table: wgpu::Buffer,
+    arrays: [Arc<MapArray>; 3],
+    inputs: MapCatalog,
+    table: Arc<wgpu::Buffer>,
     pub(crate) count: usize,
     pub(crate) texture_bytes: u64,
 }
@@ -111,12 +118,44 @@ pub(crate) fn validate(maps: &MapCatalog) -> Result<(), String> {
     Ok(())
 }
 
+// 同一用途有任意层变化就另建数组，旧帧和失败的事务始终能使用原视图。
+fn copy_layer(
+    encoder: &mut wgpu::CommandEncoder,
+    src: &wgpu::Texture,
+    from: u32,
+    dst: &wgpu::Texture,
+    to: u32,
+) {
+    for mip_level in 0..dst.mip_level_count() {
+        let layer = |z| wgpu::Origin3d { x: 0, y: 0, z };
+        encoder.copy_texture_to_texture(
+            wgpu::ImageCopyTexture {
+                texture: src,
+                mip_level,
+                origin: layer(from),
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyTexture {
+                texture: dst,
+                mip_level,
+                origin: layer(to),
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: (dst.width() >> mip_level).max(1),
+                height: (dst.height() >> mip_level).max(1),
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+}
+
 impl GpuMaps {
     pub(crate) fn bind<'a>(&'a self, entries: &mut Vec<wgpu::BindGroupEntry<'a>>) {
-        for (slot, view) in MAP_SLOTS.iter().zip(&self.views) {
+        for (slot, array) in MAP_SLOTS.iter().zip(&self.arrays) {
             entries.push(wgpu::BindGroupEntry {
                 binding: slot.binding,
-                resource: wgpu::BindingResource::TextureView(view),
+                resource: wgpu::BindingResource::TextureView(&array.view),
             });
         }
         entries.push(wgpu::BindGroupEntry {
@@ -129,15 +168,20 @@ impl GpuMaps {
         context: &GpuContext,
         textures: &TextureBinding,
         maps: &MapCatalog,
+        previous: Option<&Self>,
         stats: &mut crate::MaterialUpdateStats,
     ) -> Result<Self, String> {
         let start = std::time::Instant::now();
         let device = context.device();
         let limits = device.limits();
         let plan = Plan::new(maps, limits.max_texture_dimension_2d.min(8192))?;
-        let mut upload = |i: usize| -> Result<wgpu::TextureView, String> {
+        let mut upload = |i: usize| -> Result<Arc<MapArray>, String> {
             let slot = MAP_SLOTS[i];
             let images = &maps.layers()[i];
+            if let Some(old) = previous.filter(|old| old.inputs.layers()[i] == *images) {
+                stats.shared_arrays += 1;
+                return Ok(old.arrays[i].clone());
+            }
             let (width, height) = plan.sizes[i];
             let layers = images.len().max(1) as u32;
             if layers > limits.max_texture_array_layers {
@@ -160,10 +204,35 @@ impl GpuMaps {
                 },
                 usage: wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC
                     | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
+            let mut copies = None;
+            let mut changed = Vec::new();
             for (n, image) in images.iter().enumerate() {
+                if let Some((old, from)) = previous.and_then(|old| {
+                    old.inputs.layers()[i]
+                        .iter()
+                        .position(|prior| prior == image)
+                        .map(|from| (old, from))
+                }) {
+                    let encoder = copies.get_or_insert_with(|| {
+                        device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("xgc-map-copy"),
+                        })
+                    });
+                    copy_layer(
+                        encoder,
+                        &old.arrays[i].texture,
+                        from as u32,
+                        &texture,
+                        n as u32,
+                    );
+                    stats.copied_layers += 1;
+                    continue;
+                }
+                changed.push(n as u32);
                 let decoding = std::time::Instant::now();
                 let data = decode(image)?;
                 stats.decode_us += decoding.elapsed().as_micros() as u64;
@@ -193,43 +262,48 @@ impl GpuMaps {
                     },
                 );
             }
-            textures.generate_mips(device, context.queue(), &texture);
-            Ok(texture.create_view(&wgpu::TextureViewDescriptor {
+            if let Some(encoder) = copies {
+                context.queue().submit([encoder.finish()]);
+            }
+            if !changed.is_empty() {
+                textures.generate_layer_mips(device, context.queue(), &texture, changed);
+            }
+            let view = texture.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
-            }))
-        };
-        device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let result = (|| {
-            let views = [upload(0)?, upload(1)?, upload(2)?];
-            let mut data = vec![0u8; MAP_TABLE_SIZE * 16];
-            for (dst, value) in data[16..]
-                .chunks_exact_mut(4)
-                .zip(maps.rows().iter().flatten())
-            {
-                dst.copy_from_slice(&value.to_le_bytes());
-            }
-            let table = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("xgc-map-table"),
-                size: data.len() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
             });
-            context.queue().write_buffer(&table, 0, &data);
+            Ok(Arc::new(MapArray { texture, view }))
+        };
+        let result = context.checked_creation("项目材质贴图", || {
+            let arrays = [upload(0)?, upload(1)?, upload(2)?];
+            let table = if let Some(old) = previous.filter(|old| old.inputs.rows() == maps.rows()) {
+                old.table.clone()
+            } else {
+                let mut data = vec![0u8; MAP_TABLE_SIZE * 16];
+                for (dst, value) in data[16..]
+                    .chunks_exact_mut(4)
+                    .zip(maps.rows().iter().flatten())
+                {
+                    dst.copy_from_slice(&value.to_le_bytes());
+                }
+                let table = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("xgc-map-table"),
+                    size: data.len() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                context.queue().write_buffer(&table, 0, &data);
+                Arc::new(table)
+            };
             Ok(Self {
-                views,
+                arrays,
+                inputs: maps.clone(),
                 table,
                 count: maps.rows().len(),
                 texture_bytes: plan.bytes,
             })
-        })();
-        let validation = pollster::block_on(device.pop_error_scope());
-        let memory = pollster::block_on(device.pop_error_scope());
+        });
         stats.upload_us = start.elapsed().as_micros() as u64 - stats.decode_us;
-        if let Some(e) = validation.or(memory) {
-            return Err(format!("上传项目材质贴图失败：{e}"));
-        }
         result
     }
 }
