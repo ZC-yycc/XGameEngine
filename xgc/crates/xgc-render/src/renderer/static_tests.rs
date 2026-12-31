@@ -90,6 +90,40 @@ fn static_list_survives_camera_motion_but_not_selection() {
 }
 
 #[test]
+fn mixed_list_drops_on_secondary_model_edits_and_eviction() {
+    let (mut world, _) = fixture(0.25);
+    let second = world.spawn((
+        GlobalTransform::default(),
+        MeshRenderer {
+            model: "builtin://sphere".into(),
+        },
+        Material::default(),
+    ));
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    let first = renderer.prepared_list(&world, [0.; 3], None, None).unwrap();
+    let cached = renderer.prepared_list(&world, [1.; 3], None, None).unwrap();
+    assert!(Arc::ptr_eq(&first, &cached));
+    world.get_mut::<Material>(second).unwrap().base_color[0] = 0.25;
+    let changed = renderer.prepared_list(&world, [1.; 3], None, None).unwrap();
+    assert_ne!(first.items[1].color, changed.items[1].color);
+    world.get_mut::<GlobalTransform>(second).unwrap().position[0] = 2.;
+    let moved = renderer.prepared_list(&world, [1.; 3], None, None).unwrap();
+    assert_ne!(changed.items[1].transform, moved.items[1].transform);
+    let _ = renderer.meshes.get("builtin://cube").unwrap();
+    renderer
+        .meshes
+        .set_budget_bytes(renderer.meshes.bytes() - 1);
+    assert!(renderer.meshes.contains("builtin://cube"));
+    assert!(!renderer.meshes.contains("builtin://sphere"));
+    renderer.trim_models(&world, [1.; 3]);
+    assert!(renderer.static_draw_cache.is_none());
+    renderer.meshes.set_budget_bytes(usize::MAX);
+    let rebuilt = renderer.prepared_list(&world, [1.; 3], None, None).unwrap();
+    assert_eq!(moved.items[1].transform, rebuilt.items[1].transform);
+    assert!(renderer.meshes.contains("builtin://sphere"));
+}
+
+#[test]
 fn static_list_observes_typed_and_bulk_writes() {
     let mut renderer = Renderer::new(MeshCache::new("."));
     let (mut world, key) = fixture(0.25);

@@ -4,6 +4,7 @@
 //! 选择高亮放在最后**替换**颜色，不会再被资产里的零通道吞掉。
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use xgc_base::EntityId;
 
@@ -24,7 +25,7 @@ pub(crate) fn compose_colors(
     meshes: &mut MeshCache,
     list: &mut DrawList,
     selected: Option<EntityId>,
-) -> Result<(), MeshError> {
+) -> Result<Vec<Arc<str>>, MeshError> {
     let pending = if list.single_model() {
         Vec::new()
     } else {
@@ -74,7 +75,10 @@ fn apply_colors(
     meshes: &mut Batch<'_>,
     list: &mut DrawList,
     selected: Option<EntityId>,
-) -> Result<(), MeshError> {
+) -> Result<Vec<Arc<str>>, MeshError> {
+    // 借用材质因子的首次访问顺序收集依赖，避免对每个实例再做一次字符串查找。
+    let mut models = Vec::new();
+    let mut complete = true;
     let mut mesh_cache = FrameFactors::new();
     let mut material_cache = FrameFactors::new();
     for item in &mut list.items {
@@ -88,8 +92,14 @@ fn apply_colors(
         let (tint, model_metallic, model_roughness) = mesh_cache.resolve(&item.model, || {
             // tint 是逐分量乘法，乘白色取因子不改变原运算顺序。
             Ok(match meshes.get(&item.model)? {
-                Some(mesh) => (mesh.tint([1.; 4]), mesh.metallic, mesh.roughness),
-                None => ([1.; 4], 0., 0.45),
+                Some(mesh) => {
+                    models.push(Arc::clone(&item.model));
+                    (mesh.tint([1.; 4]), mesh.metallic, mesh.roughness)
+                }
+                None => {
+                    complete = false;
+                    ([1.; 4], 0., 0.45)
+                }
             })
         })?;
         item.color = std::array::from_fn(|index| item.color[index] * tint[index]);
@@ -117,7 +127,10 @@ fn apply_colors(
             }
         }
     }
-    Ok(())
+    if !complete {
+        models.clear();
+    }
+    Ok(models)
 }
 
 #[cfg(test)]

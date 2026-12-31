@@ -152,6 +152,7 @@ pub struct Renderer {
 }
 
 struct StaticDrawCache {
+    models: Vec<Arc<str>>,
     versions: Vec<u64>,
     non_transform: Vec<u64>,
     // 记录匹配的非空原型序号和行号，不持有跨帧引用。
@@ -319,6 +320,7 @@ impl Renderer {
             if world
                 .archetype_versions::<MeshRenderer>()
                 .eq(cache.versions.iter().copied())
+                && cache.models.iter().all(|model| self.meshes.touch(model))
             {
                 return Ok(Arc::clone(&cache.list));
             }
@@ -343,7 +345,7 @@ impl Renderer {
         }
         // 预取若恰好命中本帧可见模型，在这里等它落地，避免 `compose_colors` 走同步读盘。
         self.await_visible_prefetch(&list);
-        compose_colors(&mut self.meshes, &mut list, selected)
+        let models = compose_colors(&mut self.meshes, &mut list, selected)
             .map_err(|err| GpuError::Mesh(err.to_string()))?;
         if !cacheable {
             super::animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
@@ -364,15 +366,10 @@ impl Renderer {
         };
         self.visibility.rebuild(&list, mesh);
         let list = Arc::new(list);
-        if cacheable
-            && list.single_model()
-            && list
-                .items
-                .first()
-                .is_some_and(|item| self.meshes.contains(&item.model))
-        {
+        if cacheable && !models.is_empty() && models.iter().all(|m| self.meshes.contains(m)) {
             self.static_generation = self.static_generation.wrapping_add(1);
             self.static_draw_cache = Some(StaticDrawCache {
+                models,
                 versions: world.archetype_versions::<MeshRenderer>().collect(),
                 non_transform: world.non_transform_versions::<MeshRenderer>().collect(),
                 rows: Vec::new(),

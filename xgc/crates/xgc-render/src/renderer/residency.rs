@@ -94,7 +94,7 @@ impl Renderer {
             if self
                 .static_draw_cache
                 .as_ref()
-                .is_some_and(|cache| cache.list.items[0].model.as_ref() == model)
+                .is_some_and(|cache| cache.models.iter().any(|m| m.as_ref() == model))
             {
                 self.static_draw_cache = None;
             }
@@ -169,7 +169,7 @@ impl Renderer {
         if self.model_prefetch.expire_failures() {
             self.prefetch_scan.invalidate();
         }
-        // 无 LOD，所有候选都指向同一已驻留模型，移动相机也不会产生预取项。
+        // 无 LOD，列表覆盖全部候选且所需模型都已驻留，移动相机也不会产生预取项。
         if self
             .static_draw_cache
             .as_ref()

@@ -197,14 +197,21 @@ impl MeshCache {
         self.in_frame && entry.last_frame == self.frame
     }
 
+    /// 复用绘制列表仍算访问。缺失时让调用方按完整模型与材质重新建表。
+    pub(crate) fn touch(&mut self, model: &str) -> bool {
+        let Some(entry) = self.meshes.get_mut(model) else {
+            return false;
+        };
+        self.clock += 1;
+        entry.last_used = self.clock;
+        entry.last_frame = self.frame;
+        true
+    }
+
     /// 已缓存则直接返回；builtin 走占位；相对路径按 `.glb` 导入；不存在返回 `None`。
     pub fn get(&mut self, model: &str) -> Result<Option<&Mesh>, MeshError> {
-        if self.meshes.contains_key(model) {
-            self.clock += 1;
-            let entry = self.meshes.get_mut(model).expect("已驻留的模型");
-            entry.last_used = self.clock;
-            entry.last_frame = self.frame;
-            return Ok(Some(&entry.mesh));
+        if self.touch(model) {
+            return Ok(self.resident(model));
         }
         let Some(mesh) = self.reader.load(model)? else {
             return Ok(None);
