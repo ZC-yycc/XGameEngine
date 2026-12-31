@@ -1,8 +1,8 @@
 //! 树缓存实体 ID 和展开状态，显示时按当前世界重取句柄。
 use super::{theme::*, EditorApp, EntityId, MeshRenderer};
+use crate::hierarchy::outline::Outline;
 use eframe::egui::{self, pos2, vec2};
-use std::collections::HashSet;
-use xgc_world::{Camera, Name, Parent, PrefabInstance, UiElement, World};
+use xgc_world::{Camera, Name, PrefabInstance, UiElement, World};
 
 mod create;
 pub(super) use create::NewObject;
@@ -31,11 +31,8 @@ pub(super) struct Tree {
     clipboard: Option<xgc_world::SceneBranch>,
     instances: instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
-    rows: Vec<(EntityId, usize, bool)>,
-    collapsed: HashSet<EntityId>,
-    visible: Vec<usize>,
-    search: Option<search::Search>,
-    visits: Vec<parents::Visit>,
+    outline: Outline,
+    pub(super) trail: crate::hierarchy::parenting::ParentTrail,
     hide_id: bool,
     input: Option<egui::Id>,
     pub(super) menu_open: bool,
@@ -55,59 +52,26 @@ impl Tree {
                 .stamp
                 .is_some_and(|(_, generation)| generation != stamp.1)
             {
-                self.search = None;
-                self.collapsed.clear();
-                self.visits.clear();
+                self.outline = Outline::default();
+                self.trail.clear();
                 self.root_closed = false;
                 self.removal = None;
                 self.flags.switch_scene(stamp.1.is_some());
             }
-            if let Some(search) = &mut self.search {
-                search.revision = None;
-            }
-            self.rebuild(world, stamp);
+            self.outline.rebuild(world);
+            self.flags.rebuild(&self.outline.rows);
+            self.stamp = Some(stamp);
         }
     }
 
     /// 原始行按深度优先排列。搜索和折叠只影响 visible，不能裁掉选中分支的后代。
     pub(super) fn rows_for(&mut self, state: &super::EditorState) -> &[(EntityId, usize, bool)] {
         self.refresh(state);
-        &self.rows
+        &self.outline.rows
     }
 
     pub(super) fn branch(&mut self, state: &super::EditorState, root: EntityId) -> Vec<EntityId> {
         crate::hierarchy::branch(self.rows_for(state), root)
-    }
-
-    fn rebuild(&mut self, world: &World, stamp: (u64, Option<u64>)) {
-        crate::hierarchy::rebuild(&mut self.rows, world);
-        self.flags.rebuild(&self.rows);
-        self.stamp = Some(stamp);
-    }
-
-    fn unfiltered(&mut self, world: &World, reveal: Option<EntityId>) {
-        if let Some(mut id) = reveal {
-            for _ in 0..self.rows.len() {
-                let Some(parent) = world.key(id).and_then(|k| world.get::<Parent>(k)) else {
-                    break;
-                };
-                id = parent.entity;
-                self.collapsed.remove(&id);
-            }
-        }
-        self.visible.clear();
-        let mut hidden_below = usize::MAX;
-        for (i, &(id, depth, branch)) in self.rows.iter().enumerate() {
-            if depth > hidden_below {
-                continue;
-            }
-            hidden_below = if branch && self.collapsed.contains(&id) {
-                depth
-            } else {
-                usize::MAX
-            };
-            self.visible.push(i);
-        }
     }
 }
 
@@ -126,7 +90,10 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn cancel_object_search(&mut self) {
-        self.tree.clear_search(&mut self.state);
+        if self.tree.outline.matches().is_some() {
+            self.tree.outline.clear_search(&mut self.state);
+            self.tree.trail.clear();
+        }
         self.object_query.clear();
         // 还原上次查看的位置，即使选择位于折叠分支里，也不在清空时展开它。
         self.last_selection = self.state.selected();
@@ -135,7 +102,7 @@ impl EditorApp<'_> {
     pub(super) fn reveal_object(&mut self, id: EntityId) {
         if self.state.world().key(id).is_some() {
             self.object_query.clear();
-            self.tree.search = None;
+            self.tree.outline.leave_search();
             self.state.select(Some(id));
             self.last_selection = None;
         }
@@ -152,7 +119,7 @@ impl EditorApp<'_> {
         let enter = focused && key(egui::Key::Enter);
         let down = focused && key(egui::Key::ArrowDown);
         let up = focused && key(egui::Key::ArrowUp);
-        let was_searching = self.tree.search.is_some();
+        let was_searching = self.tree.outline.matches().is_some();
         let edit = ui
             .horizontal(|ui| {
                 let width = (ui.available_width() - 50.).max(56.);
@@ -183,34 +150,35 @@ impl EditorApp<'_> {
             edit.surrender_focus();
             self.cancel_object_search();
         }
-        let query = self.object_query.trim().to_lowercase();
+        let query = self.object_query.trim();
         if query.is_empty() {
             // 视口拾取和资产定位也会清空搜索，此时应保留外部指定的新对象。
-            self.tree.search = None;
+            self.tree.outline.leave_search();
             return None;
         }
-        let changed = self.tree.search(&self.state, &query);
+        let changed = self.tree.outline.search(&self.state, query);
         let selected = self.state.selected();
         if enter {
-            if let Some(target) = self.tree.enter_target(selected) {
+            if let Some(target) = self.tree.outline.enter_target(selected) {
                 self.reveal_object(target);
                 edit.surrender_focus();
                 return None;
             }
         }
         if up || down {
-            if let Some(id) = self.tree.next_hit(selected, down) {
+            if let Some(id) = self.tree.outline.next_hit(selected, down) {
                 self.state.select(Some(id));
                 return Some(id);
             }
         }
         // 工具栏删除、预制体写回等命令都读取当前选择，不允许操作已被筛掉的对象。
-        if selected.is_some_and(|id| !self.tree.visible.iter().any(|&i| self.tree.rows[i].0 == id))
-        {
-            self.state.select(None);
-        }
+        self.tree.outline.clear_filtered_selection(&mut self.state);
         if changed {
-            self.tree.visible.first().map(|&i| self.tree.rows[i].0)
+            self.tree
+                .outline
+                .visible
+                .first()
+                .map(|&i| self.tree.outline.rows[i].0)
         } else {
             None
         }
@@ -249,15 +217,15 @@ impl EditorApp<'_> {
         let selected = self.state.selected();
         let reveal = target.or_else(|| selected.filter(|_| selected != self.last_selection));
         self.last_selection = selected;
-        let total = self.tree.rows.len();
-        let filtering = self.tree.search.is_some();
-        let count = if let Some(search) = &self.tree.search {
-            format!("{} / {total}", search.hits.len())
+        let total = self.tree.outline.rows.len();
+        let filtering = self.tree.outline.matches().is_some();
+        let count = if let Some(matches) = self.tree.outline.matches() {
+            format!("{matches} / {total}")
         } else {
-            self.tree.unfiltered(self.state.world(), reveal);
+            self.tree.outline.unfiltered(self.state.world(), reveal);
             total.to_string()
         };
-        let group = self.visible_group();
+        let group = self.tree.outline.visible_group(&mut self.state);
         heading_count(
             ui,
             count_area,
@@ -271,7 +239,7 @@ impl EditorApp<'_> {
             self.blank_area(ui);
             return;
         }
-        if self.tree.visible.is_empty() {
+        if self.tree.outline.visible.is_empty() {
             ui.colored_label(
                 MUTED,
                 if filtering {
@@ -290,21 +258,16 @@ impl EditorApp<'_> {
             .id_salt(("objects", filtering, self.state.play_scene_generation()))
             .auto_shrink([false, true]);
         if let Some(id) = reveal {
-            if let Some(i) = self
-                .tree
-                .visible
-                .iter()
-                .position(|&idx| self.tree.rows[idx].0 == id)
-            {
+            if let Some(i) = self.tree.outline.index(id) {
                 area = area.vertical_scroll_offset(
                     (i as f32 * stride - ui.available_height() * 0.5).max(0.),
                 );
             }
         }
         let mut action = None;
-        area.show_rows(ui, stride, self.tree.visible.len(), |ui, rows| {
-            for &i in &self.tree.visible[rows] {
-                let (id, depth, has_children) = self.tree.rows[i];
+        area.show_rows(ui, stride, self.tree.outline.visible.len(), |ui, rows| {
+            for &i in &self.tree.outline.visible[rows] {
+                let (id, depth, has_children) = self.tree.outline.rows[i];
                 let Some(key) = self.state.world().key(id) else {
                     continue;
                 };
@@ -313,11 +276,7 @@ impl EditorApp<'_> {
                     continue;
                 }
                 let row = self.state.entity_row(id, key);
-                let context = self
-                    .tree
-                    .search
-                    .as_ref()
-                    .is_some_and(|s| s.hits.binary_search(&i).is_err());
+                let context = self.tree.outline.context_row(i);
                 let entry = row::Entry {
                     state: &self.state,
                     row,
@@ -326,7 +285,7 @@ impl EditorApp<'_> {
                     context,
                     selected: selected == Some(id) || group.contains(&id),
                     collapsed: (has_children && !filtering)
-                        .then(|| self.tree.collapsed.contains(&id)),
+                        .then(|| self.tree.outline.collapsed(id)),
                     instance: self
                         .state
                         .world()
@@ -350,14 +309,22 @@ impl EditorApp<'_> {
         if let Some((id, request)) = action {
             match request {
                 row::Action::Move(item) => self.drop_row(item, Some(id)),
-                row::Action::Toggle(column) => self.tree.flags.toggle(id, column, &self.tree.rows),
-                row::Action::Fold => {
-                    if !self.tree.collapsed.remove(&id) {
-                        self.tree.collapsed.insert(id);
-                    }
+                row::Action::Toggle(column) => {
+                    self.tree.flags.toggle(id, column, &self.tree.outline.rows)
                 }
+                row::Action::Fold => self.tree.outline.fold(id),
                 row::Action::Choose { focus } => {
-                    self.choose_row(id, ui.input(|i| i.modifiers));
+                    let mods = ui.input(|i| {
+                        super::clicks::releases(i)
+                            .next_back()
+                            .map_or(i.modifiers, |(_, mods)| mods)
+                    });
+                    self.tree.outline.choose(
+                        &mut self.state,
+                        id,
+                        mods.command || mods.ctrl,
+                        mods.shift,
+                    );
                     // 树内点击后保持行的位置，双击的第二次按下仍命中同一个对象。
                     self.last_selection = self.state.selected();
                     if focus && !self.state.is_playing() && self.state.selected() == Some(id) {

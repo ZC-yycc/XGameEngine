@@ -15,20 +15,22 @@ struct Clicks {
 }
 
 /// 拖动捕获在第一笔松键处结束。点击按该帧最后一次主键释放命中，忽略后续悬停。
-pub(super) fn releases(i: &egui::InputState) -> impl DoubleEndedIterator<Item = Pos2> + '_ {
+pub(super) fn releases(
+    i: &egui::InputState,
+) -> impl DoubleEndedIterator<Item = (Pos2, egui::Modifiers)> + '_ {
     i.raw.events.iter().filter_map(|event| match event {
         egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
             pressed: false,
-            ..
-        } => Some(*pos),
+            modifiers,
+        } => Some((*pos, *modifiers)),
         _ => None,
     })
 }
 
 pub(super) fn release(i: &egui::InputState) -> Option<Pos2> {
-    releases(i).next_back()
+    releases(i).next_back().map(|(pos, _)| pos)
 }
 
 pub(super) fn begin(ctx: &Context) {
@@ -59,9 +61,9 @@ pub(super) fn twice(response: &Response, item: impl std::hash::Hash) -> bool {
     let (time, paired) = ctx.input(|i| {
         // 慢帧可能一次收到两组事件。只接受两次都落在当前控件同一小块区域内的释放。
         let mut releases = releases(i).rev();
-        let paired = releases
-            .nth(1)
-            .is_some_and(|p| response.interact_rect.contains(p) && pos.distance(p) <= distance);
+        let paired = releases.nth(1).is_some_and(|(p, _)| {
+            response.interact_rect.contains(p) && pos.distance(p) <= distance
+        });
         (i.time, paired)
     });
     ctx.data_mut(|data| {

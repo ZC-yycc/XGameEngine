@@ -124,7 +124,7 @@ impl EditorApp<'_> {
         }
         let mut action = None;
         let parent = self.parent_label();
-        let back = !locked && self.tree.back_available(&self.state);
+        let back = !locked && self.tree.trail.back_available(&self.state);
         let inspected = self.state.inspected();
         let mut toggle = false;
         let title = if self.windows.visible(super::windows::Tab::Inspector) {

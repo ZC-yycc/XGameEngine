@@ -324,7 +324,7 @@ impl EditorState {
         match &mut self.play {
             Some(session) => session.selected = id,
             None => {
-                if self.selected != id {
+                if self.selected != id || !self.group.is_empty() {
                     self.invalidate_previews();
                 }
                 self.group.clear();

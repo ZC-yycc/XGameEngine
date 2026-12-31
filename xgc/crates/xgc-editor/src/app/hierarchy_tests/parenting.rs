@@ -1,6 +1,7 @@
 //! 用真实指针拖动层级，核对跨父级移动的世界姿态、预制体关系和撤销边界。
 use super::{egui, text, unsaved::click, EditorState, EntityId, HierarchyUi, Parent, World};
 use crate::app::first_frame_tests::static_project;
+use crate::hierarchy::tests::{pose, same};
 use xgc_world::{GlobalTransform, PrefabInstance, Transform};
 
 fn drag(ui: &mut HierarchyUi<'_>, from: &str, to: &str) {
@@ -23,25 +24,6 @@ fn id(n: u64) -> EntityId {
 }
 fn parent(w: &World, n: u64) -> Option<EntityId> {
     w.get::<Parent>(w.key(id(n))?).map(|p| p.entity)
-}
-fn pose(w: &World, n: u64) -> GlobalTransform {
-    let k = w.key(id(n)).unwrap();
-    let local = w.get::<Transform>(k).unwrap();
-    match parent(w, n) {
-        None => GlobalTransform::from_local(local),
-        Some(p) => GlobalTransform::compose(&pose(w, p.raw()), local),
-    }
-}
-fn same(a: GlobalTransform, b: GlobalTransform) {
-    for (x, y) in a
-        .position
-        .into_iter()
-        .chain(a.rotation)
-        .chain(a.scale)
-        .zip(b.position.into_iter().chain(b.rotation).chain(b.scale))
-    {
-        assert!((x - y).abs() < 0.0001, "{a:?} / {b:?}");
-    }
 }
 #[test]
 fn hierarchy_reparent_prefab_branch_uses_local_chain_and_round_trips() {
@@ -440,79 +422,73 @@ fn hierarchy_reparent_at_three_widths() {
 }
 
 #[test]
-fn hierarchy_reparent_protects_prefab_member_from_external_children() {
+fn hierarchy_drag_cannot_resume_when_the_same_group_is_selected_again() {
     let tmp = static_project();
-    let state = EditorState::open(&tmp.0).unwrap();
-    let w = state.world();
-    // 来源删去子项时，恢复预制体会移除该成员，不能给它挂普通子项。
-    assert!(w
-        .plan_reparent(&[id(14)], Some(id(23)), [720, 1280])
-        .is_err());
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    click(&mut ui, "#14");
+    extend(&mut ui, "#22", false);
+    let expected = [14, 22].map(id);
+    assert_eq!(ui.app.state.selection(), expected);
+    let screen = ui.frame(vec![]);
+    let from = text(&screen, "#14");
+    let to = text(&screen, "Scene  showcase.json");
+    ui.frame(vec![egui::Event::PointerMoved(from)]);
+    ui.button(from, true);
+    ui.frame(vec![egui::Event::PointerMoved(from + egui::vec2(0., -15.))]);
+    ui.frame(vec![egui::Event::PointerMoved(to)]);
+    ui.app.state.select(None);
+    ui.app.state.select_many(expected.to_vec());
+    ui.button(to, false);
+    assert_eq!(parent(ui.app.state.world(), 14), Some(id(13)));
+    assert_eq!(ui.app.state.selection(), expected);
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
 }
 
 #[test]
-fn hierarchy_reparent_protects_prefab_boundaries_even_inside_an_ordinary_branch() {
-    let mut w = World::new();
-    let outer = w.spawn((
-        Transform::default(),
-        GlobalTransform::default(),
-        PrefabInstance {
-            root: true,
-            source: "A".into(),
-            ..Default::default()
-        },
-    ));
-    let group = w.spawn((Transform::default(), GlobalTransform::default()));
-    let container = w.entity(group).unwrap();
-    w.spawn((
-        Transform::default(),
-        GlobalTransform::default(),
-        Parent { entity: container },
-        PrefabInstance {
-            root: true,
-            source: "B".into(),
-            ..Default::default()
-        },
-    ));
-    assert!(w
-        .plan_reparent(&[container], w.entity(outer), [1280, 720])
-        .is_err());
+fn hierarchy_cancel_search_restores_the_whole_ordered_selection() {
+    let tmp = static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    click(&mut ui, "#22");
+    extend(&mut ui, "#14", false);
+    let expected = [22, 14].map(id);
+    assert_eq!(ui.app.state.selection(), expected);
+    ui.app.object_query = "#16".into();
+    ui.frame(vec![]);
+    assert!(ui.app.state.selection().is_empty());
+    click(&mut ui, "#16");
+    ui.app.cancel_object_search();
+    ui.frame(vec![]);
+    assert_eq!(ui.app.state.selection(), expected);
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
 }
 
 #[test]
-fn hierarchy_reparent_uses_local_fields_for_stale_poses_and_detaches_orphans() {
-    let mut w = World::new();
-    let key = w.spawn((
-        Transform {
-            position: [-3., 1., 2.],
+fn hierarchy_click_uses_release_modifiers_before_ctrl_is_lifted() {
+    let tmp = static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    click(&mut ui, "#14");
+    let pos = text(&ui.frame(vec![]), "#22");
+    let ctrl = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..Default::default()
+    };
+    for pressed in [true, false] {
+        // 松开主键后同帧再松 Ctrl，帧末的组合键状态已变。
+        ui.input(egui::RawInput {
+            modifiers: if pressed { ctrl } else { egui::Modifiers::NONE },
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: ctrl,
+                },
+            ],
             ..Default::default()
-        },
-        GlobalTransform::default(),
-    ));
-    let p = w.entity(key).unwrap();
-    let key = w.spawn((
-        Transform {
-            position: [4., -2., 1.],
-            ..Default::default()
-        },
-        GlobalTransform::default(),
-        Parent { entity: id(999) },
-    ));
-    let orphan = w.entity(key).unwrap();
-    let old = w.world_data();
-    assert_eq!(w.selection_roots(&[orphan, orphan]).unwrap(), [orphan]);
-    assert!(w
-        .plan_reparent(&[orphan], None, [1280, 720])
-        .unwrap()
-        .is_valid());
-    let plan = w.plan_reparent(&[orphan], Some(p), [1280, 720]).unwrap();
-    assert_eq!(w.world_data(), old);
-    let mut state = EditorState::new(w);
-    state.apply_edit_plan(&plan).unwrap();
-    let w = state.world();
-    let k = w.key(orphan).unwrap();
-    assert_eq!(w.get::<Transform>(k).unwrap().position, [7., -3., -1.]);
-    assert_eq!(w.get::<GlobalTransform>(k).unwrap().position, [4., -2., 1.]);
-    assert!(state.undo().unwrap());
-    assert_eq!(state.world().world_data(), old);
+        });
+    }
+    assert_eq!(ui.app.state.selection(), [14, 22].map(id));
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
 }

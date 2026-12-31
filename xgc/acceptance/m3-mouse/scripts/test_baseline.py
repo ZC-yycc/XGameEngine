@@ -1,0 +1,49 @@
+"""只改内存中的抽查表，验证同任务错换、缺列与重名不能冒充已覆盖。"""
+import csv
+import unittest
+from pathlib import Path
+
+from list_baseline import check_samples
+
+TABLE = Path(__file__).resolve().parents[1] / "evidence/ui02.tsv"
+
+
+class BaselineSamples(unittest.TestCase):
+    def setUp(self):
+        with TABLE.open(encoding="utf8", newline="") as source:
+            self.rows = list(csv.DictReader(source, delimiter="\t"))
+        # 模块与 914 个原名另由冻结程序校验，这里只检验变造操作清单时能否被拦截。
+        self.cases = {r["原测试"]: (r["任务编号"], "") for r in self.rows}
+        check_samples(self.cases, self.rows)
+
+    def test_rejects_replacement_in_the_same_task(self):
+        for name in ("marquee_uses_the_release_point_before_later_hover",
+                     "hierarchy_reparent_at_three_widths",
+                     "keyboard_search_never_commits_a_context_row_or_a_partial_id",
+                     "marquee_s6_full_and_half_city"):
+            with self.subTest(name=name):
+                rows = [r.copy() for r in self.rows]
+                item = next(r for r in rows if r["原测试"].endswith("::" + name))
+                other = "app::another_case"
+                item["原测试"] = other
+                cases = {**self.cases, other: (item["任务编号"], "")}
+                with self.assertRaisesRegex(ValueError, "遗漏层级或框选操作"):
+                    check_samples(cases, rows)
+
+    def test_rejects_missing_requirement_or_extra_column(self):
+        for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
+            with self.subTest(key=key):
+                bad = {**self.rows[0], key: value}
+                with self.assertRaisesRegex(ValueError, "列不符或缺项"):
+                    check_samples(self.cases, [bad, *self.rows[1:]])
+
+    def test_rejects_duplicate_and_reassigned_case(self):
+        with self.assertRaisesRegex(ValueError, "抽查重复"):
+            check_samples(self.cases, [*self.rows, self.rows[0]])
+        self.rows[0]["任务编号"] = "UI00"
+        with self.assertRaisesRegex(ValueError, "与原操作抽查不一致"):
+            check_samples(self.cases, self.rows)
+
+
+if __name__ == "__main__":
+    unittest.main()

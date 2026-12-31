@@ -93,7 +93,7 @@ impl EditorApp<'_> {
                     )
                 });
             // 松键后的悬停、另一键和新手势都不能改写本次松键的落点。
-            let release = super::clicks::releases(i).next();
+            let release = super::clicks::releases(i).next().map(|(pos, _)| pos);
             (
                 canceled || !i.pointer.primary_down() && release.is_none(),
                 release.map(Into::into),

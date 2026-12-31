@@ -117,13 +117,15 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 多选与改父级
 
-从仓库根目录运行。三档只修改内存，Windows 实窗在新目录创建五对象副本，要求 100% 缩放，测试时会短暂置顶并移动鼠标。
+先运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy::tests::`。用[无窗口回归](../../crates/xgc-editor/src/hierarchy/tests.rs)检查折叠后的范围选择、重名和精确编号、按组件筛选、父级返回及编辑与试玩隔离。取消搜索要还原多选顺序，原成员失效时放弃整组。再用[层级交互](../../crates/xgc-editor/src/app/hierarchy_tests/parenting.rs)复验同一帧先松鼠标再松 Ctrl，以及拖动中清空又选回同一组对象。前者保留追加选择，后者拒绝旧拖放。
+
+从仓库根目录运行，先将 `$env:XGC_SAVE_PROJECT` 指向准备好的 XGame 工程副本。三档只修改内存，Windows 实窗在新目录创建五对象副本，要求 100% 缩放，测试时会短暂置顶并移动鼠标。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_COMPONENT_PROJECT = $env:XGC_SAVE_PROJECT
 $env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/parenting-$([guid]::NewGuid())").FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_reparent_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_reparent_ hierarchy_navigation_at_three_widths hierarchy_drag_cannot_resume hierarchy_click_uses_release hierarchy_cancel_search_restores
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
 Push-Location xgc
 python -B -X utf8 acceptance/m3-mouse/scripts/verify_parenting.py --out "$env:XGC_WINDOWS_OUTPUT/native"

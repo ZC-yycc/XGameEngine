@@ -1,9 +1,10 @@
 //! 名称与编号分列。折叠箭头、显隐和拾取开关单独命中，其余行区域用于选择和右键。
 use super::{egui, pos2, vec2, Camera, MeshRenderer, PrefabInstance, UiElement, World};
+use crate::hierarchy::parenting::Moving;
 use crate::{app::theme::*, EntityRow};
 
 pub(super) enum Action {
-    Move(super::parenting::Moving),
+    Move(Moving),
     Rename,
     Toggle(crate::scene_view::flags::Column),
     Copy,
@@ -78,12 +79,7 @@ impl Entry<'_> {
                     && (self.flags.is_none() || p.x < rect.right() - 54.)
             })
         {
-            res.dnd_set_drag_payload(super::parenting::Moving {
-                source: id,
-                selection: self.state.selection(),
-                epoch: self.state.world().hierarchy_epoch(),
-                revision: self.state.world().revision(),
-            });
+            res.dnd_set_drag_payload(Moving::begin(self.state, id));
         }
         if self.selected || res.hovered() || res.has_focus() {
             ui.painter()

@@ -121,15 +121,10 @@ impl EditorApp<'_> {
             draft.focus = true;
             self.tree.root_closed = false;
             // 搜索后仍可回到原行，不能借找回草稿把另一个对象变为写入目标。
-            if self.tree.search.is_some()
-                && !self
-                    .tree
-                    .visible
-                    .iter()
-                    .any(|&i| self.tree.rows[i].0 == draft.id)
+            if self.tree.outline.matches().is_some() && self.tree.outline.index(draft.id).is_none()
             {
                 self.object_query.clear();
-                self.tree.search = None;
+                self.tree.outline.leave_search();
             }
         }
     }

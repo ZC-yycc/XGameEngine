@@ -1,4 +1,9 @@
 //! 完整树的遍历顺序也是复制、聚焦和删除的分支边界。折叠和筛选只投影可见行。
+pub(crate) mod outline;
+pub(crate) mod parenting;
+#[cfg(test)]
+pub(crate) mod tests;
+
 use crate::EditorState;
 use std::collections::{HashMap, HashSet};
 use xgc_base::EntityId;

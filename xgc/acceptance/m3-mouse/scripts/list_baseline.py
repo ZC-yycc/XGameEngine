@@ -137,20 +137,32 @@ def classify(names, samples):
             cases[name] = modules[key]
     if unseen or unused:
         raise ValueError(f"没有实际测试的规则 {sorted(unseen | unused)}")
+    check_samples(cases, samples)
+    return cases
+
+
+def check_samples(cases, samples):
     checked = set()
+    fields = ("原入口", "来源", "任务编号", "创作任务与预期结果", "读写对象",
+              "取消与恢复要求", "原测试", "新入口", "新测试")
     for row in samples:
         test = row.get("原测试")
-        if not test or not row.get("任务编号"):
-            raise ValueError("原操作抽查缺少原测试或任务编号")
+        if set(row) != set(fields) or not all((row[key] or "").strip() for key in fields):
+            raise ValueError(f"原操作抽查列不符或缺项 {test}")
         if test in checked:
             raise ValueError(f"抽查重复 {test}")
         checked.add(test)
         if test not in cases or cases[test][0] != row["任务编号"]:
             raise ValueError(f"与原操作抽查不一致 {test}")
-    # 原窗口和通用入口 35 项，手柄与点击 9 项，取景、导航与分支开关 16 项。
-    if len(checked) < 60:
-        raise ValueError("原操作抽查清单不足 60 项")
-    return cases
+    # 这几组按原模块完整核对，不能用同编号其他操作凑数。纯计时样本留到独占采集。
+    groups = ("app::hierarchy_tests::parenting::", "app::hierarchy_tests::marquee::",
+              "app::hierarchy_tests::search::", "app::editor_city_tests::marquee_")
+    required = {name for name in cases if name.startswith(groups)
+                and name != "app::hierarchy_tests::search::hierarchy_search_layout_sample"}
+    if missing := required - checked:
+        raise ValueError(f"遗漏层级或框选操作 {sorted(missing)}")
+    if len(checked - required) < 60:
+        raise ValueError("其他原操作抽查不足 60 项")
 
 
 def report(path):
