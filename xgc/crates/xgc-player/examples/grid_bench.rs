@@ -14,11 +14,34 @@ use xgc_asset::localization::GameText;
 use xgc_render::{GpuContext, MeshCache, RenderQuality, RenderSettings, Renderer, ToneMapMode};
 use xgc_sim::{HierarchySystem, System, FIXED_DT};
 use xgc_world::{
-    Camera, GlobalTransform, Material, MeshRenderer, SceneEnvironment, Transform, World,
+    Camera, GlobalTransform, Material, MeshRenderer, SceneEnvironment, SceneLight, Transform, World,
 };
 
 const W: u32 = 1280;
 const H: u32 = 720;
+
+const MODELS: [&str; 3] = ["builtin://cube", "builtin://cylinder", "builtin://sphere"];
+const COLORS: [[f32; 3]; 8] = [
+    [0.8, 0.06, 0.02],
+    [0.04, 0.65, 0.2],
+    [0.02, 0.18, 0.9],
+    [0.9, 0.55, 0.08],
+    [0.7, 0.16, 0.34],
+    [0.16, 0.66, 0.7],
+    [0.4, 0.15, 0.85],
+    [0.5, 0.85, 0.1],
+];
+
+fn mixed_light(resolution: u32) -> SceneEnvironment {
+    SceneEnvironment {
+        ambient: [0.12; 3],
+        lights: vec![SceneLight {
+            casts_shadow: resolution != 0,
+            shadow_resolution: resolution,
+            ..SceneLight::directional("sun", [0.38, -0.26, -1.0], [1.0; 3], 2.0)
+        }],
+    }
+}
 
 #[derive(Default)]
 struct Screen(Option<Arc<Window>>);
@@ -108,6 +131,8 @@ fn main() {
             .collect::<Vec<_>>()
             .try_into()
             .unwrap();
+        let mixed = moving == 3;
+        assert!(moving <= 3);
         let path = dir.join(format!("{n}-{moving}"));
         let start = Instant::now();
         let mut world = World::new();
@@ -118,6 +143,22 @@ fn main() {
         sun.color = [1.0; 3];
         sun.intensity = 1.0;
         sun.casts_shadow = false;
+        if mixed {
+            env = mixed_light(1024);
+            // 接影墙与动态物体都走普通实体、层级传播和游戏机位。
+            world.spawn((
+                Transform {
+                    position: [0., 0., -4.0],
+                    scale: [cols as f32 * 1.4, rows as f32 * 1.4, 0.2],
+                    ..Default::default()
+                },
+                GlobalTransform::default(),
+                MeshRenderer {
+                    model: MODELS[0].into(),
+                },
+                Material::default(),
+            ));
+        }
         world.set_environment(env);
         let eye = world.spawn((
             Transform::default(),
@@ -133,6 +174,23 @@ fn main() {
         for i in 0..n {
             let x = (i % cols) as f32 - (cols - 1) as f32 * 0.5;
             let y = (i / cols) as f32 - (rows - 1) as f32 * 0.5;
+            let (model, material) = if mixed {
+                let m = i % COLORS.len();
+                let [r, g, b] = COLORS[m];
+                (
+                    MODELS[i % MODELS.len()],
+                    Material {
+                        base_color: [r, g, b, 1.0],
+                        metallic: 0.1 * m as f32,
+                        metallic_override: true,
+                        roughness: 0.2 + 0.1 * m as f32,
+                        roughness_override: true,
+                        ..Default::default()
+                    },
+                )
+            } else {
+                (MODELS[0], Material::default())
+            };
             let key = world.spawn((
                 Transform {
                     position: [x, y, 0.0],
@@ -141,9 +199,9 @@ fn main() {
                 },
                 GlobalTransform::default(),
                 MeshRenderer {
-                    model: "builtin://cube".into(),
+                    model: model.into(),
                 },
-                Material::default(),
+                material,
             ));
             objects.push((key, y));
         }
@@ -151,20 +209,37 @@ fn main() {
         let mut stamps = Vec::with_capacity(samples + 1);
         let mut updates = Vec::with_capacity(samples);
         let mut workers = Vec::with_capacity(samples);
-        for frame in 0..=warm + samples {
+        // 混合档在计时结束后按四种阴影配置各回读连续四帧。首张沿用计时配置。
+        let end = warm + samples;
+        let shots = [1024, 0, 512, 4096];
+        for frame in 0..end + if mixed { shots.len() * 4 } else { 1 } {
             let now = Instant::now();
-            let capture = frame == warm + samples;
-            let f = if capture { 0 } else { frame };
-            if frame >= warm {
+            let capture = frame >= end;
+            let offset = frame.saturating_sub(end);
+            let size = shots[offset / 4];
+            let f = if capture { offset % 4 } else { frame };
+            if frame >= warm && frame <= end {
                 stamps.push(now);
             }
             let dx = ((f % 60).abs_diff(30) as f32 - 15.0) * 0.002 * rows as f32;
-            let position = [dx, 0.0, rows as f32];
+            let position = [if mixed { dx * 0.5 } else { dx }, 0.0, rows as f32];
+            if mixed && offset > 0 && offset % 4 == 0 {
+                world.set_environment(mixed_light(size));
+            }
             if moving == 2 && frame != 0 {
                 // 批量档只有独立相机在动，保持首帧已传播的实例不变。
                 world.get_mut::<GlobalTransform>(eye).unwrap().position = position;
             } else {
                 world.get_mut::<Transform>(eye).unwrap().position = position;
+            }
+            if mixed {
+                for (i, &(key, y)) in objects.iter().enumerate() {
+                    let x = (i % cols) as f32 - (cols - 1) as f32 * 0.5;
+                    let (s, c) = (f as f32 * 0.041 + (i % 47) as f32 * 0.23).sin_cos();
+                    let tr = world.get_mut::<Transform>(key).unwrap();
+                    tr.position = [x + 0.09 * c, y + 0.13 * s, 0.6 * c];
+                    tr.rotation = [0., s, 0., c];
+                }
             }
             if moving == 1 {
                 for (i, &(key, y)) in objects.iter().enumerate() {
@@ -182,33 +257,47 @@ fn main() {
             let stats = renderer
                 .render_game(&gpu, &target.texture, &world, &text)
                 .unwrap();
-            assert_eq!((stats.draws, stats.culled_instances), (n, 0));
-            assert_eq!(stats.directional_shadow_draw_calls + stats.ui_draws, 0);
+            assert_eq!(
+                (stats.draws, stats.culled_instances),
+                (n + usize::from(mixed), 0)
+            );
+            let layers = if mixed && size != 0 { 4 } else { 0 };
+            assert_eq!(stats.directional_shadow_passes, layers);
+            assert_eq!(stats.directional_shadow_draw_calls, layers * MODELS.len());
+            assert_eq!(stats.ui_draws + stats.culled_shadow_instances, 0);
+            if mixed {
+                assert_eq!(stats.draw_calls, MODELS.len());
+            }
             if frame >= warm && !capture {
                 workers.push(renderer.last_view_workers());
             }
             if capture {
                 assert_eq!(window.inner_size(), PhysicalSize::new(W, H));
                 let pixels = gpu.read_texture_rgba8(&target.texture, W, H).unwrap();
-                let mut encoder =
-                    png::Encoder::new(File::create(path.with_extension("png")).unwrap(), W, H);
-                encoder.set_color(png::ColorType::Rgba);
-                encoder.set_depth(png::BitDepth::Eight);
-                encoder
-                    .write_header()
-                    .unwrap()
-                    .write_image_data(&pixels)
-                    .unwrap();
-                let mut csv = format!("{setup},{}\n", stats.draw_calls);
-                for (pair, us) in stamps.windows(2).zip(&updates) {
-                    writeln!(csv, "{},{}", (pair[1] - pair[0]).as_micros(), us).unwrap();
+                if mixed {
+                    fs::write(dir.join(format!("{n}-{size}-{f}.rgba")), &pixels).unwrap();
                 }
-                fs::write(path.with_extension("csv"), csv).unwrap();
-                fs::write(
-                    path.with_extension("workers"),
-                    serde_json::to_vec(&workers).unwrap(),
-                )
-                .unwrap();
+                if frame == end {
+                    let mut encoder =
+                        png::Encoder::new(File::create(path.with_extension("png")).unwrap(), W, H);
+                    encoder.set_color(png::ColorType::Rgba);
+                    encoder.set_depth(png::BitDepth::Eight);
+                    encoder
+                        .write_header()
+                        .unwrap()
+                        .write_image_data(&pixels)
+                        .unwrap();
+                    let mut csv = format!("{setup},{}\n", stats.draw_calls);
+                    for (pair, us) in stamps.windows(2).zip(&updates) {
+                        writeln!(csv, "{},{}", (pair[1] - pair[0]).as_micros(), us).unwrap();
+                    }
+                    fs::write(path.with_extension("csv"), csv).unwrap();
+                    fs::write(
+                        path.with_extension("workers"),
+                        serde_json::to_vec(&workers).unwrap(),
+                    )
+                    .unwrap();
+                }
             }
             window.pre_present_notify();
             target.present();
