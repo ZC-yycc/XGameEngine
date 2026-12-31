@@ -226,6 +226,36 @@ python -B -X utf8 bench/engines/surface_report.py ../tmp/builtin/samples.jsonl .
 
 `--identical` 要求同轮次所有程序和各自重复运行的 16 张图一致。雨湿示例单测，不与恒等表面强求相等。[复算](engines/surface_report.py)按每轮两份程序的相对变化取中位，固定种子 5752，按整对有放回抽取 10,000 次，报告百分位区间。这个区间描述本机采集波动，不能消除背景负载偏差。统计安装时间不包含文件读取、下一帧等待或上屏延迟。
 
+### 分段实窗与旋转阴影
+
+在 `xgc/` 用上节 Release 命令分别保存 `surface.exe`、`band.exe`、`streams.exe`、`resident.exe`。这些是不同提交的程序名，不能复制同一程序充当多组。采集遵守[同机互斥](../../tools/README.md#同机验证互斥)，实窗性能选 Measure，GPU 图像选 Window，隔离本树临时目录。下面的输出目录必须尚不存在。
+
+```powershell
+python -B -X utf8 bench/engines/stability.py ../tmp/pairs ../tmp/surface.exe ../tmp/streams.exe --threads 8 --count 200000 --static-frames 1000
+python -B -X utf8 bench/engines/stability.py ../tmp/limit ../tmp/surface.exe ../tmp/resident.exe --threads 8 --count 300000 --static-frames 1000
+python -B -X utf8 bench/engines/frame_phases.py ../tmp/trace ../tmp/resident.exe
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/filter ../tmp/surface.exe ../tmp/band.exe ../tmp/streams.exe --count 16128
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/cache ../tmp/streams.exe ../tmp/resident.exe --count 16128 --identical --rounds 20
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/large ../tmp/streams.exe ../tmp/resident.exe --count 20736 --identical
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/rain ../tmp/resident.exe --count 20736 --identical --surface crates/xgc-render/examples/rain.wgsl
+python -B -X utf8 bench/engines/surface_report.py ../tmp/cache/samples.jsonl ../tmp/large/samples.jsonl ../tmp/rain/samples.jsonl
+```
+
+复测 10 万时省略 `--count` 和 `--threads`。17.5 万和 20 万分别指定 `--count 175000` 和 `--count 200000`，均保留 `--threads 8`。逐轮交替正序和反序，只有末项程序跑 6,000 帧长测。阴影 20,736 档为 192 × 108 个运动体，另有接影面。单程序的 `--identical` 仅核对重复运行的一致性。雨湿示例的像素变化与内置程序另比。
+
+[分段采集](engines/frame_phases.py)单独在子进程中启用 `XGC_GRID_TRACE`。每个场景包含首帧、其余预热帧和计时帧。按帧序号保存各阶段持续时间（ns），整帧和更新仍取原始 CSV（μs）。前段记录物体写入、层级和取交换链图。单模型动态另有行映射、刚体写回和空间分组。接下来依次为绘制列表收尾、可见性、阴影准备及提交、主绘制准备、分组及上传、主通道编码与提交、后处理与帧末整理、呈现和事件泵。首帧从开始写入到泵完事件，另列世界构造耗时。常规整帧仍量到下一帧开始。这些区间包含驱动、队列与调度等待，GPU 通道时间戳须另外采集。每帧分段总和不能超过原始帧时的取整上界。
+
+[旋转回归](../crates/xgc-render/tests/shadow_sweep.rs)用同一掠射光和地面，25 帧内绕 Y 轴从 −0.16 转到 0.16 弧度、同时前移 1.5 单位，近远面为 1 和 6。观察 24 根柱子的投影跨过级联边界。运行以下测试时为两版分别指定 `before`、`after` 输出路径。未设置环境变量时仅执行断言。
+
+```powershell
+$env:XGC_SHADOW_SWEEP = "$PWD/../tmp/before"
+cargo +1.95.0 test --locked -p xgc-render --test shadow_sweep
+Remove-Item Env:XGC_SHADOW_SWEEP
+python -B -X utf8 bench/engines/shadow_sweep.py ../tmp/before ../tmp/after ../tmp/sweep.jsonl
+```
+
+[图像复算](engines/shadow_sweep.py)记录设备、每张 RGBA 摘要、RGB 绝对差和平方差的整数和、帧间有符号残差变化的绝对值和。先核对无影图一致，再分别固定两版的 2048² 图为共同参照，比较 512² 和 1024²。归一化按 320 × 180 × 3 乘 25 帧或 24 个帧对。该指标没有按运动矢量重投影，不能代替开放世界的时域验收。
+
 ### 多模型运动与阴影
 
 [混合负载](../crates/xgc-render/tests/mixed_motion.rs)在 1280×720 离屏目标上交错排列 880 个独立平移和转动的方块、圆柱、球体，四组基色、金属度和粗糙度交叉组合，另有接影墙。移动相机、实时方向光、四级 512² 阴影，预热 24 帧再测 100 帧。墙钟包含写全局变换、提交和逐帧等待 GPU，时间戳分别记录主绘制及四次阴影。此处不包含层级传播、交换链与上屏。

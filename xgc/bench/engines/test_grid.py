@@ -7,7 +7,9 @@ from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
+import frame_phases
 import run
+import shadow_sweep
 import stability
 import window_shadows
 from analyze import summarize
@@ -145,6 +147,135 @@ class GridTests(unittest.TestCase):
         self.assertEqual(transition["binaries"], binaries)
         self.assertTrue(transition["default_threads"])
         self.assertEqual(transition["percentile"], 99)
+        programs = self.stream_programs()
+        self.assertEqual(programs["surface"], binaries["surface"])
+        for prefix, candidate in [("grid", "streams"), ("final", "resident")]:
+            for count in [100000, 175000, 200000]:
+                names = ["surface", candidate]
+                header = self.check_dynamic(f"span-{prefix}-{count}", names,
+                                            1 if count == 100000 else 8, count, images,
+                                            static_frames=1000)
+                self.assertEqual(header["binaries"], {k: programs[k] for k in names})
+                self.assertEqual(header["percentile"], 99)
+                self.assertEqual(header["default_threads"], count == 100000)
+        limit = self.check_dynamic("span-limit-300000", ["surface", "resident"], 8, 300000,
+                                   images, static_frames=1000)
+        self.assertEqual(limit["binaries"], {k: programs[k] for k in ["surface", "resident"]})
+        self.assertEqual(limit["percentile"], 99)
+        self.assertFalse(limit["default_threads"])
+
+    def stream_programs(self):
+        def programs(file):
+            return json.loads((EVIDENCE / f"span-{file}.jsonl").read_text().splitlines()[0])["binaries"]
+
+        first = programs("mixed")
+        final = programs("final-mixed")
+        self.assertEqual(first["streams"], final["streams"])
+        combined = first | final
+        self.assertEqual(len(set(combined.values())), 4)
+        return combined
+
+    def test_shadow_stream_and_residency(self):
+        binaries = self.stream_programs()
+        def check(file, names, size, rounds=5, shader=None, quality=False):
+            return self.check_shadow_windows(f"span-{file}", names, {k: binaries[k] for k in names},
+                                             size, rounds, shader, quality)
+
+        base, filtered, _ = check("mixed", ["surface", "band", "streams"], 16128, quality=True)
+        ref = json.loads((EVIDENCE / "surface-builtin.jsonl").read_text().splitlines()[1])
+        self.assertEqual(base, ref["rgba_sha256"])
+        pair = ["streams", "resident"]
+        self.assertEqual(check("final-mixed", pair, 16128, 20)[0], filtered)
+        large = check("large", pair, 20736)[0]
+        rain = check("large-rain", ["resident"], 20736, shader="examples/rain.wgsl")[0]
+        for key in large:
+            self.assertNotEqual(large[key], rain[key])
+
+    def test_trace_rejects_missing_or_reordered_cpu_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.trace"
+            points = [[r, name, i] for r in range(frame_phases.WARM + 1)
+                      for i, name in enumerate(frame_phases.MOVING if r else frame_phases.COMMON)]
+            path.write_text(json.dumps(points))
+            rows = frame_phases.read_points(path, "200000-1", 1)
+            self.assertEqual(sum(rows[-1]), len(frame_phases.MOVING) - 1)
+            for bad in [points[:-1], points[1:], [points[1], points[0], *points[2:]],
+                        [*points[:-1], [frame_phases.WARM, "events", 0]]]:
+                path.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    frame_phases.read_points(path, "200000-1", 1)
+
+    def test_rotating_cascade_images(self):
+        initial = self.check_sweep("sweep")
+        # 覆盖修正和斜率偏置各做了一次独立实测，图像误差升高的证据不可删掉。
+        slope = self.check_sweep("slope")
+        center = self.check_sweep("center")
+        for scores in [slope, center]:
+            for size in shadow_sweep.SIZES:
+                self.assertEqual(initial[f"before/before-{size}"], scores[f"before/before-{size}"])
+        for size in shadow_sweep.SIZES:
+            for reference in ["before", "after"]:
+                for data, improves in [(initial, False), (slope, False), (center, True)]:
+                    a = data[f"{reference}/before-{size}"]
+                    b = data[f"{reference}/after-{size}"]
+                    for x, y in zip(a, b, strict=True):
+                        self.assertEqual(y < x, improves)
+
+    def check_sweep(self, version):
+        source = EVIDENCE / f"cascade-{version}.jsonl"
+        header, *frames = map(json.loads, source.read_text().splitlines())
+        self.assertTrue(header["device"])
+        self.assertEqual([r["frame"] for r in frames], list(range(25)))
+        keys = {f"{side}-{size}" for side in ("before", "after") for size in (0, 512, 1024, 2048)}
+        scores = {f"{ref}/{side}-{size}" for ref in ("before", "after")
+                  for side in ("before", "after") for size in (512, 1024)}
+        for i, frame in enumerate(frames):
+            hashes = frame["hashes"]
+            self.assertEqual(set(hashes), keys)
+            self.assertTrue(all(len(bytes.fromhex(x)) == 32 for x in hashes.values()))
+            self.assertEqual(hashes["before-0"], hashes["after-0"])
+            self.assertTrue(all(hashes[k] != hashes["before-0"] for k in keys if not k.endswith("-0")))
+            self.assertEqual(set(frame["scores"]), scores)
+            for values in frame["scores"].values():
+                self.assertEqual(len(values), 3 if i else 2)
+                self.assertTrue(all(isinstance(v, int) and v >= 0 for v in values))
+        self.assertEqual(len({r["hashes"]["after-0"] for r in frames}), 25)
+        totals = shadow_sweep.summarize(source)
+        for ref in ["before", "after"]:
+            for side in ["before", "after"]:
+                self.assertLess(totals[f"{ref}/{side}-1024"][0], totals[f"{ref}/{side}-512"][0])
+        return totals
+
+    def test_frame_phase_capture(self):
+        images = {}
+        programs = self.stream_programs()
+        for file in ["traced", "streams", "resident"]:
+            capture = EVIDENCE / f"phases-{file}.jsonl"
+            header, *rows = map(json.loads, capture.read_text().splitlines())
+            self.assertEqual(header["plan"], frame_phases.CASES)
+            self.assertEqual(header["common"], frame_phases.COMMON)
+            self.assertEqual(header["moving"], frame_phases.MOVING)
+            self.assertIn("threads=8", header["device"].split())
+            self.assertEqual(len(bytes.fromhex(header["binary"])), 32)
+            if file in programs:
+                self.assertEqual(header["binary"], programs[file])
+            for line, row in zip(header["plan"].splitlines(), rows, strict=True):
+                n, mode, _, _, warm, frames = map(int, line.split())
+                key = row["case"]
+                self.assertEqual(key, f"{n}-{mode}")
+                frame_phases.validate(row)
+                self.assertEqual(len(row["frame_us"]), frames)
+                if file != "traced":
+                    if mode == 1:
+                        expected = [n * 96] * 2 + [n * 16] * (frames + warm - 2)
+                    elif mode == 0:
+                        expected = [n * 96] + [0] * (frames + warm - 1)
+                    else:
+                        expected = [(n + 1) * 96] * (frames + warm)
+                    self.assertEqual(row["upload_bytes"], expected)
+                # 核更换后只有带阴影的图片会变化。
+                if mode != 3 or file != "traced":
+                    self.assertEqual(images.setdefault(key, row["png_sha256"]), row["png_sha256"])
 
     def test_surface_shader_and_larger_shadow_workload(self):
         def header(file):
@@ -163,15 +294,17 @@ class GridTests(unittest.TestCase):
         for key, value in base[0].items():
             self.assertNotEqual(rain[0][key], value)
 
-    def check_shadow_windows(self, file, names, binaries, count=9216, rounds=5, shader=None):
+    def check_shadow_windows(self, file, names, binaries, count=9216, rounds=5, shader=None,
+                             quality_change=False):
         path = EVIDENCE / f"{file}.jsonl"
         header, *data = map(json.loads, path.read_text().splitlines())
         self.assertEqual(header["binaries"], binaries)
-        plan = "9216 3 128 72 24 100\n" if count == 9216 else "16128 3 168 96 24 100\n"
+        plan = {9216: "9216 3 128 72 24 100\n", 16128: "16128 3 168 96 24 100\n",
+                20736: "20736 3 192 108 24 100\n"}[count]
         self.assertEqual(window_shadows.plan(count), plan)
         self.assertEqual(header["plan"], plan)
-        if count == 16128:
-            self.assertTrue(header["identical"])
+        if count != 9216:
+            self.assertEqual(header["identical"], not quality_change)
             self.assertEqual(header["rounds"], rounds)
             if shader:
                 source = EVIDENCE.parents[1] / "crates" / "xgc-render" / shader
@@ -190,7 +323,7 @@ class GridTests(unittest.TestCase):
         base, final = records[names[0]], records[names[-1]]
         for name in names[1:-1]:
             for field in ("rgba_sha256", "errors"):
-                expected = final if name == "aligned" else base
+                expected = final if name in ("aligned", "band") else base
                 self.assertEqual(records[name][field], expected[field])
         for r in records.values():
             self.assertEqual(len(set(r["rgba_sha256"].values())), 16)
@@ -200,7 +333,7 @@ class GridTests(unittest.TestCase):
                     values = r["errors"][f"{size}-{f}"]
                     self.assertEqual(len(values), 3 if f else 2)
                     self.assertGreater(min(values), 0)
-        if count == 16128:
+        if count != 9216 and not quality_change:
             self.assertEqual(base["rgba_sha256"], final["rgba_sha256"])
             self.assertEqual(base["errors"], final["errors"])
         elif len(names) > 1:
