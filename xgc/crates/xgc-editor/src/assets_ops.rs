@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use xgc_base::path::{is_prefab_path, normalize_project_relative};
 
 use super::EditorState;
+use xgc_asset::authoring::{is_hidden_or_link, plain_directory, visible_file};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AssetKind {
@@ -155,53 +156,6 @@ impl EditorState {
             .sort_by(|left, right| left.path.cmp(&right.path));
         entries
     }
-}
-
-/// 选择后文件或父目录仍可能被换成链接，预览和提交前重新检查。
-pub(super) fn visible_file(root: &Path, relative: &str) -> bool {
-    if normalize_project_relative(relative).ok().as_deref() != Some(relative) {
-        return false;
-    }
-    let (dir, name) = relative.rsplit_once('/').unwrap_or(("", relative));
-    !name.starts_with('.')
-        && (dir.is_empty() || plain_directory(root, dir))
-        && root
-            .join(relative)
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file() && !is_hidden_or_link(&m))
-}
-
-pub(super) fn plain_directory(root: &Path, relative: &str) -> bool {
-    let mut path = root.to_path_buf();
-    for part in relative.split('/') {
-        if part.starts_with('.') {
-            return false;
-        }
-        path.push(part);
-        let Ok(meta) = path.symlink_metadata() else {
-            return false;
-        };
-        if !meta.is_dir() || is_hidden_or_link(&meta) {
-            return false;
-        }
-    }
-    true
-}
-
-fn is_hidden_or_link(meta: &std::fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        // junction 会把扫描引到项目外；Windows 隐藏项也不一定有点号前缀。
-        const HIDDEN_OR_REPARSE: u32 = 0x2 | 0x400;
-        if meta.file_attributes() & HIDDEN_OR_REPARSE != 0 {
-            return true;
-        }
-    }
-    false
 }
 
 fn walk(

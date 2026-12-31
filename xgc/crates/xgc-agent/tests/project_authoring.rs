@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::{json, Value as Json};
 #[path = "project_authoring/composition.rs"]
 mod composition;
+#[path = "project_authoring/model.rs"]
+mod model;
 use xgc_agent::Agent;
 use xgc_base::EntityId;
 use xgc_store::{

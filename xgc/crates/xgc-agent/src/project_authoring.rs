@@ -10,7 +10,7 @@ use xgc_store::{
     create_snapshot, load_world_with_bytes, project::matches_snapshot_location,
     save_snapshot_if_unchanged, ProjectSession,
 };
-use xgc_world::{builtin_registry, Command, Plan, PrefabInstance, World};
+use xgc_world::{builtin_registry, Command, Component, Plan, PrefabInstance, World};
 
 use crate::{finite_vec3, required_str, required_u64, Agent};
 
@@ -21,6 +21,7 @@ pub(super) struct FieldRevert {
     member: PrefabInstance,
     file: PathBuf,
     address: xgc_world::PrefabFieldMatch,
+    model: Option<xgc_host::authoring::ModelReview>,
     plan: Plan,
 }
 
@@ -36,8 +37,14 @@ impl FieldRevert {
             .key(entity)
             .and_then(|key| agent.world.get::<PrefabInstance>(key))
             .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
-        let root = agent.project_scene().map(|scene| scene.session.root());
-        let (file, prefab) = load_instance_prefab(root, &member.source, &agent.registry)?;
+        let scene = agent.project_scene();
+        let project = scene
+            .map(|s| ProjectPrefabs::new(s.session.root()))
+            .transpose()?;
+        let (file, prefab) = match &project {
+            Some(p) => p.load_instance(&member.source, &agent.registry)?,
+            None => load_instance_prefab(None, &member.source, &agent.registry)?,
+        };
         let (plan, mut fields) = agent.world.plan_prefab_field_reverts(
             &[(entity, &prefab)],
             component,
@@ -45,12 +52,45 @@ impl FieldRevert {
             &agent.registry,
         )?;
         let address = fields.remove(&entity).ok_or("缺少字段来源")?;
+        // 只验证本次实际还原的模型。旧值可以损坏，空网格表示清空引用。
+        let is_model = (component == xgc_world::MeshRenderer::ID && address.local == "model")
+            || (address.source_lod.is_some() && address.local.ends_with(".model"));
+        let model = if is_model {
+            let raw = plan
+                .commands
+                .iter()
+                .find_map(|cmd| match cmd {
+                    Command::SetField {
+                        entity: id,
+                        field,
+                        value,
+                        ..
+                    } if *id == entity && *field == address.local => Some(value),
+                    _ => None,
+                })
+                .unwrap_or(&address.current)
+                .as_string()
+                .ok_or("模型引用应为字符串")?;
+            if raw.is_empty() {
+                None
+            } else {
+                let paths = scene.map_or(&[][..], |s| s.session.manifest().search_paths.as_slice());
+                Some(
+                    xgc_host::authoring::ModelReview::read(project.as_ref(), paths, raw).map_err(
+                        |err| format!("无法还原来源模型 {raw}，请核对资源及其依赖。{err}"),
+                    )?,
+                )
+            }
+        } else {
+            None
+        };
         Ok(Self {
             entity,
             component,
             member: member.clone(),
             file,
             address,
+            model,
             plan,
         })
     }
@@ -61,6 +101,7 @@ impl FieldRevert {
         if self.file != current.file
             || self.member != current.member
             || self.address != current.address
+            || self.model != current.model
             || self.plan.commands != current.plan.commands
             || self.plan.base_revision != current.plan.base_revision
         {

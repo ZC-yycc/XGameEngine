@@ -5,6 +5,7 @@
 mod animation;
 pub use animation::read_transform_clip;
 mod audio;
+pub mod authoring;
 #[cfg(windows)]
 pub mod build;
 pub mod build_progress;

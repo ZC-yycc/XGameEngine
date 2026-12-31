@@ -48,7 +48,7 @@ impl Draft {
         let b = &self.values.content;
         let valid = |path: &str| {
             normalize_project_relative(path)
-                .is_ok_and(|dir| crate::assets_ops::plain_directory(project.root(), &dir))
+                .is_ok_and(|dir| xgc_asset::authoring::plain_directory(project.root(), &dir))
         };
         let invalid = "Use an existing folder inside the project.";
         for (old, new) in [

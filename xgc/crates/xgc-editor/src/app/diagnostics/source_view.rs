@@ -41,7 +41,7 @@ impl SourceView {
 
     fn file(&self, app: &EditorApp<'_>) -> Option<PathBuf> {
         let root = app.state.asset_root()?;
-        crate::assets_ops::visible_file(root, &self.path).then(|| root.join(&self.path))
+        xgc_asset::authoring::visible_file(root, &self.path).then(|| root.join(&self.path))
     }
 
     fn refresh(&mut self, app: &EditorApp<'_>) {

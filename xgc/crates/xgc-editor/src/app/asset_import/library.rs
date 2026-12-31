@@ -1,5 +1,4 @@
 //! 会话内的产物只由输入字节和本项参数决定。每次导入重新读取依赖，命中时跳过编码、解码和缩略图。
-use crate::assets_ops::visible_file;
 use eframe::egui::{self, ColorImage};
 use std::{
     collections::BTreeMap,
@@ -7,6 +6,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+use xgc_asset::authoring::visible_file;
 use xgc_asset::content_digest;
 use xgc_render::{MaterialAsset, MeshError};
 

@@ -132,7 +132,7 @@ for line in p.stdout.splitlines():
 | `world.explain` | `world_explain` | 解释模型抽取与排除原因，传 `physics_with` 时还检查指定刚体的形状重叠 |
 | `edit.plan` | `edit_plan` | 把命令（SetField、AddComponent、RemoveComponent、Spawn、Despawn、Replace）推演成计划。单实体变换使用 `commands: []` 和 `transform` 对象，与 Gizmo / Inspector 共用计划，自动重算父链与子树全局变换。计划阶段不落盘 |
 | `edit.plan_prefab_instantiate` | `edit_plan_prefab_instantiate` | 预制体实例化计划（GUID/项目路径、位置、父节点、`field_overrides`） |
-| `edit.plan_prefab_field_revert` | `edit_plan_prefab_field_revert` | 传入 `entity`、`component` 和 `field`（如 `events[0].time`），按来源 ID 读取资产值。还原局部变换时，`preview` 同时列出派生变换，各条 `SetField` 均有 `before` 和 `after`，由 `edit.apply` 一次提交。值一致时空计划不记撤销。LOD 的 `levels[i].max_distance` 按模型定位，`levels[i].model` 按距离定位，`i` 只指定实例行。来源不明、只读或引用无法对位时拒绝。确认前重新解析来源，成员、路径、目标值或版本变化后须重新预览 |
+| `edit.plan_prefab_field_revert` | `edit_plan_prefab_field_revert` | 传入 `entity`、`component` 和 `field`（如 `events[0].time`），按来源 ID 读取资产值。还原局部变换时，`preview` 同时列出派生变换，各条 `SetField` 均有 `before` 和 `after`，由 `edit.apply` 一次提交。值一致时空计划不记撤销。LOD 的 `levels[i].max_distance` 按模型定位，`levels[i].model` 按距离定位，`i` 只指定实例行。来源不明、只读或引用无法对位时拒绝。确认前重新解析来源，成员、路径、目标值或版本变化后须重新预览。网格和 LOD 模型会检查文件、GUID 和外链。预览后模型被替换时，修正来源再申请新计划 |
 | `edit.plan_prefab_revert` | `edit_plan_prefab_revert` | 传入 `{entity}` 预览整树还原。按来源 ID 认回已有实体，保留世界变换和外部父节点。 |
 | `edit.plan_prefab_apply` | `edit_plan_prefab_apply` | 传入 `{entity}` 预览实例写回来源资产。返回 `plan_id`、`base_revision` 和 `preview`，提交与撤销边界见 §3.4。 |
 | `edit.apply` | `edit_apply` | 按 `plan_id` 提交，可传 `base_revision` 和 `idempotency_key`。世界编辑改草稿，预制体 Apply 写来源资产。 |

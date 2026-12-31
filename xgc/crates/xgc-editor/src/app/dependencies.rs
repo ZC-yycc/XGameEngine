@@ -1,12 +1,12 @@
 //! 文件外链复用打包器的解析，场景字段复用资源反查。只在显式查看和重扫时读盘。
 use super::{theme::*, windows::Tab, EditorApp, EditorState};
 use crate::{
-    assets_ops::visible_file,
     resource_ops::{Binding, Library},
     AssetKind,
 };
 use eframe::egui::{self, Ui};
 use std::{collections::BTreeSet, fs, path::Path};
+use xgc_asset::authoring::visible_file;
 
 #[derive(Default)]
 pub(super) struct Panel {

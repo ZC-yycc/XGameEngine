@@ -6,7 +6,7 @@ use std::{
     fs,
     path::Path,
 };
-use xgc_asset::{resolve_read_path, AssetCatalog, SearchPaths};
+use xgc_asset::{authoring::identity, resolve_read_path, SearchPaths};
 use xgc_base::{path::normalize_project_relative, EntityId};
 use xgc_host::prefab::ProjectPrefabs;
 use xgc_reflect::{Component, ComponentId, Value};
@@ -303,23 +303,6 @@ impl Preview {
     }
 }
 
-// 允许没有元数据的普通资产使用项目相对路径。已有 .meta 损坏、重复或被替换时
-// 不能退回路径，否则移动后会悄悄指向另一个文件。
-fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, String> {
-    match root.join(format!("{path}.meta")).symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path.into()),
-        Err(e) => return Err(e.to_string()),
-        Ok(_) => {}
-    }
-    let file = root.join(path);
-    let guid = catalog
-        .guid_for_path(&file)
-        .ok_or_else(|| format!("{path}.meta has no valid GUID"))?;
-    let reference = format!("guid://{guid}");
-    catalog.resolve_unique(&reference)?;
-    Ok(reference)
-}
-
 #[derive(Clone)]
 pub(crate) struct Usage {
     pub slot: Binding,
@@ -394,7 +377,7 @@ impl References {
     // 只检查已挂载脚本的相对路径字面量。它们不对应可写回的音频源字段。
     fn scan_lua_audio(&mut self, root: &Path, library: &Library) {
         for script in &self.mounted {
-            if !crate::assets_ops::visible_file(root, script) {
+            if !xgc_asset::authoring::visible_file(root, script) {
                 self.errors
                     .push(format!("Script missing or unreadable   {script}"));
                 continue;
@@ -642,12 +625,9 @@ impl EditorState {
 
     // 缩略图线程只接收根目录和相对路径，复用正式选择器的可见性及外部依赖校验。
     pub(crate) fn read_preview(root: &Path, slot: Binding, path: &str) -> Result<Preview, String> {
-        if slot == Binding::Model && path.starts_with("builtin://") {
-            return xgc_render::builtin_mesh(path)
-                .map(|m| Preview::Model(Box::new(m)))
-                .ok_or_else(|| format!("Unknown built-in mesh  {path}"));
-        }
-        if !matches_type(slot, path) || !crate::assets_ops::visible_file(root, path) {
+        if slot != Binding::Model
+            && (!matches_type(slot, path) || !xgc_asset::authoring::visible_file(root, path))
+        {
             return Err(format!(
                 "Select a readable {} {} file in the project",
                 slot.extensions(),
@@ -671,35 +651,8 @@ impl EditorState {
                     .map(MaterialAsset::sanitized)
                     .map(Preview::Material)
             }
-            Binding::Model => {
-                if path.to_ascii_lowercase().ends_with(".gltf") {
-                    let bytes = fs::read(&file).map_err(|e| e.to_string())?;
-                    for dependency in xgc_asset::gltf_external_paths(path, &bytes)? {
-                        if !crate::assets_ops::visible_file(root, &dependency) {
-                            return Err(format!(
-                                "Missing or unreadable model dependency  {dependency}"
-                            ));
-                        }
-                    }
-                }
-                let mesh = xgc_render::load_model(&file).map_err(|e| format!("{path}   {e}"))?;
-                let count = if mesh.indices.is_empty() {
-                    mesh.positions.len()
-                } else {
-                    mesh.indices.len()
-                };
-                if count < 3
-                    || count % 3 != 0
-                    || mesh
-                        .indices
-                        .iter()
-                        .any(|i| *i as usize >= mesh.positions.len())
-                    || mesh.positions.iter().flatten().any(|v| !v.is_finite())
-                {
-                    return Err(format!("{path} has no usable triangle mesh"));
-                }
-                Ok(Preview::Model(Box::new(mesh)))
-            }
+            Binding::Model => xgc_host::authoring::read_model(root, path)
+                .map(|mesh| Preview::Model(Box::new(mesh))),
         }
     }
 

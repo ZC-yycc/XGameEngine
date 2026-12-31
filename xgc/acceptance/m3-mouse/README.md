@@ -485,10 +485,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored prefab_lod_
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-agent --test project_authoring
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-cli
+python -B -X utf8 xgc/acceptance/m3-apply/models.py --project projects/XGame outputs/ModelSourceCheck
 ```
 
 - [三档检查](../../crates/xgc-editor/src/app/hierarchy_tests/mixed/prefab_lod.rs)对照 `lod-review`、`lod-restored`、`lod-model`、`lod-model-restored`。核对来源路径、模型和距离。重复项在 `lod-blocked` 中显示如何修正，禁止提交。另测来源失效、不可用模型、近似距离、无限距离和整组失败时不留部分改动。
 - Windows 实窗在 XGame 副本里让 #22 的两档依次为立方体 3.25 米、球体 24 米，来源变体反序且立方体为 8 米。展开 **render.lod** 的第一个距离，核对来源为第二行，依次还原、撤销、重做。保存前工程无变化，保存只改展示场景，核对立方体 8 米且球体仍是 24 米。
+- 检查 `lod-unavailable` 中不可用内建模型的名称和修正提示。修复来源后收起再展开，核对 `lod-model`。实窗对 #22 还原第一档的平面为立方体，撤销恢复平面，重做并保存。两档距离保持 8 米、24 米。
+- [模型引用](../../crates/xgc-agent/tests/project_authoring/model.rs)覆盖网格与 LOD。[两种协议](../m3-apply/models.py)各用独立副本。分别注入未知内建模型、文件缺失、GLB 损坏、glTF 外链缺失，以及预览后 GUID 重复、模型移走、同名替换。每次均须拒绝，核对世界快照、历史和工程文件，修复后重新预览并提交。指定 `CARGO_TARGET_DIR` 时使用绝对路径。
 - 协议冲突与独立播放器远近对照见[变体 LOD](../m3-apply/README.md#变体-lod)。
 
 ## 按实例还原共有字段

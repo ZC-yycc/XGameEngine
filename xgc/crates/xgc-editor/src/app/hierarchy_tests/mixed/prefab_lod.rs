@@ -173,6 +173,16 @@ fn prefab_lod_at_three_widths() {
         app.state.select(Some(id(24)));
         app.field_query = "lod".into();
         frame(app, vec![], None);
+        let missing = levels(&[(BALL, 24.), ("builtin://missing", 8.)]);
+        super::slots::components(&tmp.0, [levels(&SOURCE), missing]);
+        press(w, &mut frame, app, "model", None);
+        frame(app, vec![], None);
+        let fault = frame(app, vec![], Some(&shot("unavailable"))).0;
+        text(&fault, "#24  Model source unavailable. Unknown built-in model  builtin://missing. Fix the source prefab and reopen the field.");
+        assert!(visible_text(&fault, "Revert Field").is_none());
+        assert_eq!(app.state.world().world_data(), before);
+        super::slots::components(&tmp.0, [levels(&SOURCE), levels(&SOURCE)]);
+        press(w, &mut frame, app, "model", None);
         press(w, &mut frame, app, "model", None);
         frame(app, vec![], None);
         let screen = frame(app, vec![], Some(&shot("model"))).0;

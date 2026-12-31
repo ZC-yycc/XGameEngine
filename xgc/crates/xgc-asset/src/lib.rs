@@ -5,6 +5,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod authoring;
 mod cook;
 pub mod localization;
 mod read_path;

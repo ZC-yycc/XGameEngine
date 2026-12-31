@@ -106,8 +106,14 @@ impl Resources {
                         .map_err(|_| format!("Check {path}.meta for a unique GUID."))?;
                     (p.root(), key)
                 };
-                let preview = EditorState::read_preview(root, self.slot, path)
-                    .map_err(|_| format!("Check {path} and its dependencies."))?;
+                let preview =
+                    EditorState::read_preview(root, self.slot, path).map_err(|error| {
+                        if self.slot == Binding::Model && path.starts_with("builtin://") {
+                            format!("{error} Fix the source prefab and reopen the field.")
+                        } else {
+                            format!("Check {path} and its dependencies.")
+                        }
+                    })?;
                 if preview.error().is_some() {
                     return Err(format!("Check the Lua syntax in {path}."));
                 }
