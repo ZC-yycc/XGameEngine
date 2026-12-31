@@ -247,6 +247,32 @@ fn foreign_simulation_cannot_consume_a_prepared_request() {
 }
 
 #[test]
+fn replacing_world_contents_invalidates_pending_work_only_on_success() {
+    let map = Map::new("replacement");
+    for snapshot in [false, true] {
+        let mut sim = Simulation::new(World::new_in_cell(A));
+        let mut stream = CellStream::new(sim.world_mut(), [map.file(B, 1)], LIMIT).unwrap();
+        stream.request(B, [B]).unwrap();
+        stream.wait_ready().unwrap();
+        let replacement = World::new_in_cell(A);
+        let w = sim.world_mut();
+        let previous = w.instance();
+        assert!(w
+            .restore_world_from(0, |_| Err("读取失败".into()), |_| {})
+            .is_err());
+        assert!(previous.matches(w));
+        if snapshot {
+            w.restore_snapshot(&replacement.snapshot()).unwrap();
+        } else {
+            w.restore_world_data(&replacement.world_data()).unwrap();
+        }
+        let before = sim.world().state_hash();
+        assert!(stream.try_commit(&mut sim).is_err());
+        assert_eq!(sim.world().state_hash(), before);
+    }
+}
+
+#[test]
 fn invalid_parent_chain_is_rejected_before_publication() {
     for parent in [2, 7] {
         let mut source = World::new();

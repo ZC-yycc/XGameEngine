@@ -137,7 +137,7 @@ pub(crate) struct TypedFactory {
 }
 
 impl ComponentFactory {
-    fn empty_column(&self) -> Box<dyn Column> {
+    pub(super) fn empty_column(&self) -> Box<dyn Column> {
         match self {
             Self::Typed(factory) => (factory.make)(),
             Self::F32(schema) => Box::new(F32Column::empty(Arc::clone(schema))),
@@ -385,6 +385,7 @@ impl World {
 
         let attachments = self.fresh_attachments(mounts.into_iter())?;
         before_replace(self);
+        self.instance = crate::WorldInstance::new();
         // 场景文档只含所属场景内的变换，切场不能继承上一关运行期的参考系。
         self.origin = crate::WorldCell::ZERO;
         self.host_ui_input = None;

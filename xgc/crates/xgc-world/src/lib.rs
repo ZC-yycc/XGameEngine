@@ -152,6 +152,8 @@ pub trait Column: Any + Send + Sync {
     fn clone_box(&self) -> Box<dyn Column>;
     fn empty_like(&self) -> Box<dyn Column>;
     fn push_from(&mut self, source: &dyn Column, row: usize);
+    /// 接管同一组件类型的整列，源列随后为空。调用者在任何修改前核对类型和项目 schema。
+    fn append_column(&mut self, source: &mut dyn Column);
 }
 
 impl<T: Component> Column for Vec<T> {
@@ -251,6 +253,15 @@ impl<T: Component> Column for Vec<T> {
 
     fn empty_like(&self) -> Box<dyn Column> {
         Box::new(Vec::<T>::new())
+    }
+
+    fn append_column(&mut self, source: &mut dyn Column) {
+        self.append(
+            source
+                .as_any_mut()
+                .downcast_mut::<Self>()
+                .expect("分区列类型已检查"),
+        );
     }
 
     fn push_from(&mut self, source: &dyn Column, row: usize) {

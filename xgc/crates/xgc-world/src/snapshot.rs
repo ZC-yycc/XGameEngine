@@ -158,6 +158,7 @@ impl World {
         }
 
         let attachments = self.refreshed_f32_attachments(&snapshot.entities)?;
+        self.instance = crate::WorldInstance::new();
         self.host_ui_input = None;
         self.clear_raycast_handle();
         self.clear_body_motion_handle();
@@ -182,14 +183,14 @@ impl World {
         Ok(())
     }
 
-    pub(crate) fn validate_snapshot_f32(&self, entity: &EntitySnapshot) -> Result<(), String> {
+    fn validate_snapshot_f32(&self, entity: &EntitySnapshot) -> Result<(), String> {
         for (id, column) in &entity.components {
             self.validate_snapshot_schema(*id, column.f32_schema())?;
         }
         Ok(())
     }
 
-    fn validate_snapshot_schema(
+    pub(super) fn validate_snapshot_schema(
         &self,
         id: ComponentId,
         source: Option<&Arc<ComponentSchema>>,
@@ -232,20 +233,11 @@ impl World {
     }
 
     pub(crate) fn restore_validated_entity_raw(&mut self, snapshot: EntitySnapshot) {
-        self.restore_with_scratch(snapshot, &mut Vec::new());
-    }
-
-    pub(super) fn restore_with_scratch(
-        &mut self,
-        snapshot: EntitySnapshot,
-        component_ids: &mut Vec<ComponentId>,
-    ) {
         let id = snapshot.id;
-        component_ids.clear();
-        component_ids.extend(snapshot.components.iter().map(|(id, _)| *id));
+        let mut component_ids = snapshot.component_ids();
         let has_script = component_ids.contains(&super::Script::ID);
         component_ids.sort_by_key(|component| component.0);
-        let archetype = self.archetype_for(component_ids);
+        let archetype = self.archetype_for(&component_ids);
         let key = self.alloc_key();
         self.by_id.insert(id, key);
 

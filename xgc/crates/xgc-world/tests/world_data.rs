@@ -131,6 +131,21 @@ fn bulk_restore_builds_each_component_once_before_unload() {
         })
         .collect::<Vec<_>>();
     assert_eq!(ids, [17, 3, 25, 11, 1]);
+
+    let mut target = world.empty_with_same_components();
+    let origin = xgc_world::WorldCell::ZERO;
+    let cell = target.prepare_cell(origin, incoming).unwrap();
+    target.exchange_cells(origin, &[], vec![cell]).unwrap();
+    let actual = target
+        .entity_keys()
+        .map(|(id, key)| {
+            assert!(target.get::<Marker>(key).is_some());
+            assert_eq!(target.get::<Transform>(key).is_some(), id.raw() % 3 != 0);
+            id.raw()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(actual, ids);
+    assert_eq!(COPIES.load(Ordering::Relaxed), 0, "分区装配不能逐行克隆");
 }
 
 #[test]

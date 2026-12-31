@@ -157,6 +157,16 @@ impl Column for F32Column {
         Box::new(Self::empty(Arc::clone(&self.schema)))
     }
 
+    fn append_column(&mut self, source: &mut dyn Column) {
+        let source = source
+            .as_any_mut()
+            .downcast_mut::<Self>()
+            .expect("分区标量列类型已检查");
+        debug_assert!(same_schema(&self.schema, &source.schema));
+        self.len += std::mem::take(&mut source.len);
+        self.values.append(&mut source.values);
+    }
+
     fn push_from(&mut self, source: &dyn Column, row: usize) {
         let source = source
             .as_any()

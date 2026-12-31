@@ -92,6 +92,51 @@ fn reattach() -> Vec<Command> {
 }
 
 #[test]
+fn streamed_columns_keep_row_order_and_validate_all_schemas_before_unload() {
+    let origin = xgc_world::WorldCell::ZERO;
+    let mut world = loaded_world(0.0);
+    let mut data = world.world_data();
+    for row in &mut data.entities {
+        let value = if row.id == FIRST { 0.25 } else { 0.75 };
+        row.components
+            .iter_mut()
+            .find(|c| c.component == A)
+            .unwrap()
+            .fields = vec![("value".into(), Value::F64(value))];
+        row.id = EntityId::from_raw(row.id.raw() + 10);
+    }
+    let before = live(&world);
+    let foreign = loaded_world(1.0);
+    let wrong = foreign.prepare_cell(origin, data.clone()).unwrap();
+    let remove = [(FIRST, world.key(FIRST).unwrap())];
+    assert!(world.exchange_cells(origin, &remove, vec![wrong]).is_err());
+    assert_eq!(live(&world), before);
+    let cell = world.prepare_cell(origin, data.clone()).unwrap();
+    world.exchange_cells(origin, &remove, vec![cell]).unwrap();
+    assert_eq!(live(&world).len(), 6);
+    assert_eq!(stamp(&world, SECOND, A), before[2].2);
+    assert_eq!(
+        world.get_field(EntityId::from_raw(16), A, "value"),
+        Some(Value::F64(0.25))
+    );
+    assert_eq!(
+        world.get_field(EntityId::from_raw(19), A, "value"),
+        Some(Value::F64(0.75))
+    );
+    let old = stamp(&world, EntityId::from_raw(16), A);
+    let remove = data
+        .entities
+        .iter()
+        .map(|r| (r.id, world.key(r.id).unwrap()))
+        .collect::<Vec<_>>();
+    world.exchange_cells(origin, &remove, vec![]).unwrap();
+    assert_eq!(live(&world).len(), 2);
+    let cell = world.prepare_cell(origin, data).unwrap();
+    world.exchange_cells(origin, &[], vec![cell]).unwrap();
+    assert_ne!(stamp(&world, EntityId::from_raw(16), A), old);
+}
+
+#[test]
 fn successful_remove_then_add_gets_a_fresh_stamp_once_committed() {
     let mut world = loaded_world(0.0);
     let before = live(&world);
