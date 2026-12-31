@@ -527,6 +527,27 @@ python -B -X utf8 bench/engines/test_grid.py
 
 [画面对照](../acceptance/cell_route.py)另用四个小分区。相同脚本驱动原生工程、目录包和移走源码与目录包后的独立导出物。用成品程序 `--verify` 验包，播放器回放 8 步加重启 2 步。要求单位四元数相机在保存、读档首帧和重启首帧得到相同像素。逐一比较轨迹、存档、GPU 和 PNG，另测替换为恒等材质函数以及关闭方向光阴影的像素差。安装测试仅改动测试程序生成的副本。
 
+## 石廊跨区与程序编译
+
+[工程生成](../crates/xgc-cli/tests/project_cells/town.rs)沿用 16 × 16 单元和 9.984 km 路线，每 8 米一步。每区 21 座塔、32 根路柱及地块共 128 个网格。六个[外部 GLB](../crates/xgc-cli/tests/project_cells/stone.rs)带独立 UV，塔身、柱廊、两种屋顶、柱身及顶盖共 1,408 个源三角形。每区只使用其中一种屋顶。沿用[海岸贴图和程序](../crates/xgc-render/examples/coast)，地面改变平铺倍率。第 25 步进入邻域的第一列铜顶引入另一模型和另一套贴图。1280 × 720，单采样，FXAA、天空和 1024 四级方向光阴影开启。
+
+[播放器测试](../crates/xgc-player/src/view/town.rs)使用原生目录或独立包。排除设备创建，从打开文件到创建视图记为 `load_ns`，加第 1 步得到首帧。其后 1,248 步全画，`rows` 每行三列为模拟步、渲染调用、提交后等待队列排空的纳秒。每步三列求和再按最近秩计算 P99，另报最大值和超期数。GPU 与 CPU 可能重叠，最后一列不能单独当 GPU 帧时。此处无交换链、无节拍，未清系统文件缓存。12 处检查点在计时外回读 RGBA、保存图片、取状态和绘制数。另保留前后两次材质发布的解码、顶层上传、管线构造和纹理逻辑字节，分区统计与 Windows 进程工作集峰值。
+
+从 `xgc/` 执行，路径用本机工作树下的绝对路径，`$work` 为新建的独立临时目录。按[互斥步骤](../../tools/README.md#同机验证互斥)分开执行。先在 `c8bbf90` 和候选版分别执行 `cargo test --release --locked -p xgc-player --lib --no-run`，将两份输出的测试程序各自另存为 `demand.exe` 和 `planned.exe`，只交给下面的测量命令。工程和导出只用候选版生成一次。
+
+| 模式 | 命令 |
+|---|---|
+| Cpu | `$env:XGC_TOWN="$work/Portico"` 后执行 `cargo test --release --locked -p xgc-cli -p xgc-player --test project_cells town::create -- --ignored --exact`，结束后清除该变量 |
+| Cpu | `cargo build --release --locked -p xgc-cli -p xgc-player --bins` 同步 CLI、播放器和游戏模板，然后执行 `target/release/xgc.exe export-game "$work/Portico" "$work/PorticoGame"` |
+| Measure | `python -B -X utf8 bench/engines/cell_town.py "$work/pairs.json" --project "$work/Portico" --package "$work/PorticoGame/Portico.xgpak" --before "$work/demand.exe" --after "$work/planned.exe"` |
+| Window | `python -B -X utf8 acceptance/town_route.py target/release "$work/Portico" "$work/pictures"` |
+
+[配对测量](engines/cell_town.py)按来源和轮次交替顺序，五轮共 20 个新进程。复算用 `python -B -X utf8 bench/engines/cell_town.py bench/evidence/cell-town.json`。[画面回放](../acceptance/town_route.py)分开测恒等材质、移除湿铜法线、关闭实时阴影。导出后移走源工程、搬迁安装目录，启动程序验包，播放器读取单文件包，对照原生工程的轨迹和逐张 PNG。回放只渲染指定截图帧，不能用作帧时测量。
+
+[实窗记录](engines/town_window.py)用同一单文件包和正式窗口循环，独立于离屏配对。Cpu 阶段在当前版以同一方式生成并另存播放器测试程序为 `present.exe`。Measure 下执行 `python -B -X utf8 bench/engines/town_window.py "$work/present.json" --exe "$work/present.exe" --archive "$work/PorticoGame/Portico.xgpak"`。五轮独立进程，初次呈现另列，其后从第一次重绘开始保留全部间隔。固定步按真实时间推进，出现重复画面与追帧也计入。复算时只传输出文件。
+
+每次重绘的 `frames` 记录进入、返回时刻，相应的固定步编号以及沿用存档探针的三项保存状态。对应的 `stages` 是取交换链图像、更新、场景绘制、叠加和提交呈现五段墙钟纳秒。每轮 `p99_ms` 前三项依次为相邻重绘返回的间隔、相邻有模拟推进的重绘返回间隔以及单次重绘调用，后五项为各段。第 25 步按重绘前后模拟步范围匹配，包含追帧。呈现返回时刻无法说明显示器实际扫描时间。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

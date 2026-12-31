@@ -4,6 +4,7 @@
 - [M2 远岸接力](m2-course/README.md)从 XGame 原生工程生成三关，核对游玩和整包回放。
 - [破晓航线](dawnline/README.md)使用从空目录建立的独立工程，覆盖信标续玩、六语实窗和目标机交接。
 - [跨区工程和发布包](../bench/README.md#工程和包内分区)验证山路跨界、外部材质、实时阴影和重启读档首帧。
+- [石廊跨区](../bench/README.md#石廊跨区与程序编译)验证外部模型、湿铜贴图、程序编译、四级阴影及回访。
 - [M3 预制体写回](m3-apply/README.md)与[实窗操作](m3-mouse/README.md)分别验证三入口一致性和实际交互。
 - [M4 场景装载失败](m4-scene-failure/README.md)验证失败时保留活动世界。
 - [M6 原生包发布与恢复](m6-real/README.md)使用 [LanternHarbor](real-project/README.md) 验收签名、增量和回滚。[XGame 场景回放](m6-samples/README.md)对照编辑项目与独立游戏包。
