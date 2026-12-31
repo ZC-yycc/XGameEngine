@@ -1,14 +1,16 @@
-//! 按层名、状态名和转场条件对齐。列表下标仅用于本对象本次的字段路径。
+//! 按层名、状态名、转场条件或事件的另一列对齐。列表下标仅用于本对象本次的字段路径。
 use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::EntityId;
 use xgc_reflect::{Component, FieldPath};
 use xgc_world::{
-    AnimationLayers, AnimationState, StateMachine, TransitionCondition, TransitionKey,
+    AnimationLayers, AnimationState, Animator, StateMachine, TransitionCondition, TransitionKey,
     TransitionTest, World,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 enum Item {
+    EventTime(String),
+    EventName(u32),
     Layer,
     Parameter(String),
     State(String),
@@ -26,6 +28,7 @@ impl Key {
     // 标题便于阅读，查找时同时接受反射容器名和 Animator 页签名。
     pub fn matches(&self, terms: &[&str]) -> bool {
         let fields = match &self.item {
+            Item::EventTime(_) | Item::EventName(_) => "events animator",
             Item::Layer => "layers",
             Item::Parameter(_) => "parameters",
             Item::State(_) => "machine states",
@@ -42,6 +45,9 @@ impl Key {
             .as_ref()
             .map_or_else(|| "Base Layer".into(), |s| format!("Layer {s}"));
         match &self.item {
+            Item::EventTime(name) if name.trim().is_empty() => "Unnamed event".into(),
+            Item::EventTime(name) => format!("Event    {name}"),
+            Item::EventName(bits) => format!("At    {} s", f32::from_bits(*bits)),
             Item::Layer => prefix,
             Item::Parameter(key) => format!("{prefix}    {key}"),
             Item::State(name) => format!("{prefix}    State {name}"),
@@ -155,7 +161,29 @@ fn duplicates<'a>(names: impl Iterator<Item = &'a str>) -> BTreeSet<&'a str> {
 pub(super) fn collect(world: &World, id: EntityId, component: u32) -> Option<Locations> {
     let entity = world.key(id)?;
     let mut rows = Locations::new();
-    if component == AnimationState::ID.0 {
+    if component == Animator::ID.0 {
+        let mut c = Collector {
+            layer: None,
+            invalid: None,
+            rows: &mut rows,
+        };
+        for (i, e) in world.get::<Animator>(entity)?.events.iter().enumerate() {
+            c.add(
+                Item::EventTime(e.name.clone()),
+                "Event time (s)",
+                format!("events[{i}].time"),
+                e.name.trim().is_empty().then_some("Unnamed event"),
+            );
+            // 与预制体还原一样，时刻使用存储值精确相等。正负零表示同一时刻。
+            let time = if e.time == 0. { 0 } else { e.time.to_bits() };
+            c.add(
+                Item::EventName(time),
+                "Event name",
+                format!("events[{i}].name"),
+                (!e.time.is_finite() || e.time < 0.).then_some("Invalid event time"),
+            );
+        }
+    } else if component == AnimationState::ID.0 {
         let state = world.get::<AnimationState>(entity)?;
         let mut c = Collector {
             layer: None,

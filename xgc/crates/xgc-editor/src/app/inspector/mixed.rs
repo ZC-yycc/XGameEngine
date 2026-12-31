@@ -459,7 +459,7 @@ impl EditorApp<'_> {
                 }
             });
         let mut action = None;
-        let mut resume = false;
+        let mut resume = None;
         let mut graph_edit = None;
         let mut config = None;
         let state = &self.state;
@@ -511,6 +511,9 @@ impl EditorApp<'_> {
                     let settings =
                         row.id == ParticleEmitter::ID.0 && (all || particles::matches(&q));
                     let nested = graph::rows(self, &row, if all { "" } else { &q });
+                    if row.id == xgc_world::Animator::ID.0 && !nested.is_empty() {
+                        row.fields.retain(|f| f.schema.name != "events");
+                    }
                     if !all {
                         row.fields.retain(|f| {
                             f.schema.name.to_lowercase().contains(&q)
@@ -530,7 +533,18 @@ impl EditorApp<'_> {
                             ui.set_width(ui.available_width());
                             let owner = self.windows.graph_owner(row.id, ids);
                             if let Some(id) = owner {
-                                resume |= graph::resume(ui, id);
+                                if graph::resume(ui, id) {
+                                    resume = Some(crate::app::windows::Tab::Animator);
+                                }
+                            }
+                            let event_draft = self.windows.event_owner(row.id, ids);
+                            if event_draft {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.colored_label(GOLD, "Event list locked by draft");
+                                    if ui.button("Resume Event").clicked() {
+                                        resume = Some(crate::app::windows::Tab::Animation);
+                                    }
+                                });
                             }
                             for field in row.fields {
                                 let edit = ui
@@ -553,9 +567,14 @@ impl EditorApp<'_> {
                                     });
                                 }
                             }
-                            if let Some(edit) =
-                                graph::draw(ui, ids, nested, owner.is_none(), !all, &mut review)
-                            {
+                            if let Some(edit) = graph::draw(
+                                ui,
+                                ids,
+                                nested,
+                                owner.is_none() && !event_draft && !state.is_playing(),
+                                !all,
+                                &mut review,
+                            ) {
                                 graph_edit = Some(edit);
                             }
                             if settings {
@@ -582,8 +601,8 @@ impl EditorApp<'_> {
         } else if let Some((slot, path)) = picker {
             self.pick_group_resource(slot, path);
             ui.ctx().request_repaint();
-        } else if resume {
-            self.open_tab(crate::app::windows::Tab::Animator);
+        } else if let Some(tab) = resume {
+            self.open_tab(tab);
         } else if let Some(request) = graph_edit {
             request.apply(ui, self);
             ui.ctx().request_repaint();

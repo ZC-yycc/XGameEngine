@@ -79,19 +79,31 @@ def prepare_graphs(project):
     prefab.write_text(json.dumps(sources, ensure_ascii=False), encoding="utf8")
 
 
-def event_table(path):
+def event_table(path, member=23):
     rows = json.loads(path.read_text(encoding="utf8"))["payload"]["entities"]
-    table = next(c for row in rows if int(row["id"]) == 23
+    table = next(c for row in rows if int(row["id"]) == member
                  for c in row["components"] if c["component"] == 1281)
     return [(e["value"]["name"]["value"], e["value"]["time"]["value"])
             for e in dict(table["fields"])["events"]["value"]]
 
 
-def prepare_events(project):
-    for path, member, entries in [
+def group_events(scene):
+    return {n: event_table(scene, n) for n in (22, 23, 24)}
+
+
+def prepare_events(project, group=False):
+    tables = [
         (project / SCENE, 23, [("Land", 0.125), ("Jump", 0.25)]),
         (project / "Prefabs/Pillar.prefab.json", 37, [("Jump", 0.25), ("Land", 0.75)]),
-    ]:
+    ]
+    if group:
+        # 邻居与中间成员的事件顺序相反，来源也各自反序，按下标读或共用第一行都会出错。
+        for offset in (-1, 1):
+            tables.append((project / SCENE, 23 + offset,
+                           [("Jump", 0.25), ("Land", 0.375 + offset * 0.125)]))
+            tables.append((project / "Prefabs/Pillar.prefab.json", 37 + offset,
+                           [("Land", 0.75 + offset * 0.125), ("Jump", 0.25)]))
+    for path, member, entries in tables:
         doc = json.loads(path.read_text(encoding="utf8"))
         data = doc["payload"]
         row = next(r for r in data.get("world", data)["entities"] if int(r["id"]) == member)
@@ -162,8 +174,12 @@ def filter_field(hwnd, guard, click, query, y=238):
         time.sleep(0.12)
 
 
-def check(editor, out, project, by_model, by_graph):
-    if by_graph:
+def check(editor, out, project, by_model, by_graph, by_events):
+    detail = by_graph or by_events
+    if by_events:
+        prepare_events(project, group=True)
+        initial = group_events(project / SCENE)
+    elif by_graph:
         prepare_graphs(project)
         initial = graphs(project / SCENE)
     if by_model:
@@ -209,13 +225,14 @@ def check(editor, out, project, by_model, by_graph):
             pixel = selected.getpixel((159, y))
             require(max(abs(a - b) for a, b in zip(pixel, (25, 93, 161))) <= 1,
                     f"未选中第 {y} 行")
-        if by_model or by_graph:
-            filter_field(hwnd, guard, click, "IDLE SPEED" if by_graph else "MODEL")
+        if by_model or detail:
+            query = "EVENTS LAND" if by_events else "IDLE SPEED" if by_graph else "MODEL"
+            filter_field(hwnd, guard, click, query)
             capture("filtered")
-        click(1010, 316 if by_graph else 292)
-        if by_model or by_graph:
+        click(1010, 316 if detail else 292)
+        if by_model or detail:
             capture("actions")
-        click(985, 350 if by_graph else 325)
+        click(985, 350 if detail else 325)
         capture("review")
         require(snapshot(project) == original, "查看来源时工程被改写")
         if by_model:
@@ -234,12 +251,19 @@ def check(editor, out, project, by_model, by_graph):
             require(snapshot(project) == original, "拒绝操作时工程已变化")
             click(1038, 318)
             capture("refreshed")
-        click(970, 570 if by_graph else 538 if by_model else 562)
+        click(970, 570 if detail else 538 if by_model else 562)
         capture("restored")
         require(snapshot(project) == original, "还原直接改写了磁盘")
         click(39, 54)
         capture("saved")
-        if by_graph:
+        if by_events:
+            restored = group_events(scene)
+            require(restored == {22: [("Jump", 0.25), ("Land", 0.625)],
+                                 23: [("Land", 0.75), ("Jump", 0.25)],
+                                 24: [("Jump", 0.25), ("Land", 0.875)]},
+                    f"事件来源错位或误写邻项 {restored}")
+            require(positions(scene) == start and models(scene) == refs, "还原事件时改变了位置或模型")
+        elif by_graph:
             expected = deepcopy(initial)
             restored = {22: 2.0, 23: 3.0, 24: 4.0}
             for n, speed in restored.items():
@@ -265,7 +289,9 @@ def check(editor, out, project, by_model, by_graph):
         click(39, 54)
         capture("undo")
         require(positions(scene) == start and models(scene) == refs, "一次撤销未恢复整棵实例")
-        if by_graph:
+        if by_events:
+            require(group_events(scene) == initial, "撤销未恢复三个成员各自的事件表")
+        elif by_graph:
             require(graphs(scene) == initial, "未恢复三个实例各自的状态顺序或速度")
         click(181, 54)
         click(39, 54)
@@ -290,6 +316,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--events", action="store_true", help="验证按事件名还原时间")
+    mode.add_argument("--event-group", action="store_true", help="框选三个成员逐一还原同名事件")
     mode.add_argument("--graph", action="store_true", help="用副本验证按状态名还原动画速度")
     mode.add_argument("--models", action="store_true", help="用副本验证各成员独立还原模型")
     args = parser.parse_args()
@@ -305,7 +332,7 @@ def main():
         if args.events:
             check_events(editor, out, project)
         else:
-            check(editor, out, project, args.models, args.graph)
+            check(editor, out, project, args.models, args.graph, args.event_group)
     finally:
         require(snapshot(source) == original, "源工程已变化")
         print("original unchanged", len(original))

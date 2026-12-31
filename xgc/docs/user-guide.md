@@ -472,6 +472,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. **Hide** 后从底栏 **Event draft** 找回。若换选，点 **Return to Object**。事件表有冲突时先恢复原表。撤销或重做重建了对象时，核对选中对象后点 **Reconnect Draft**。也可以点 **Cancel Event** 再编辑。保存场景后运行，跨过事件的下一步才会调用游戏脚本的 `on_anim_event`。
 4. 运行时，绿色 **Game** 显示对象当前实际播放的剪辑、位置和时长。下方蓝色选中项和播放头只控制本地预览。暂停游戏后可以把两者停在不同帧对照。
 5. 还原预制体事件时，在 **Inspector** 搜索 `events`，点 **time (s)** 或 **name**。核对 **Source event**、秒数及来源路径后点 **Revert Field**。还原时间需要两端各有唯一的同名事件，恢复名称需要两端各有唯一的同时刻事件。两端都仅有一条时可逐项恢复。缺项或重复时，先核对原表并修正，再收起并重新展开字段。若有未提交的事件，点 **Resume Event** 返回草稿。
+6. 多选时搜索 `events Land` 改同名事件的 **Event time (s)**，或搜 `0.125 name` 改同一时刻的 **Event name**。点字段后用 **Use #** 统一为某个对象的值。若要保留各自的差异，点 **Compare Prefabs**，逐行核对 **Instance** 与 **Source** 后点 **Revert Field**。来源变动后点 **Refresh Sources** 重新核对。缺项或存在多个匹配时，点 **Inspect #** 查看对应对象的事件表。
 
 ### 检查动画状态图
 

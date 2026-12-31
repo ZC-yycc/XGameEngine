@@ -2,6 +2,8 @@
 use super::{id, slots::fixture};
 use xgc_world::{AnimEvent, Animator, Component};
 
+mod group;
+
 fn events(rows: &[(&str, f32)]) -> Animator {
     Animator {
         events: rows.iter().map(|&(n, t)| AnimEvent::new(n, t)).collect(),

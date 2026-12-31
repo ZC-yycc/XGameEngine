@@ -489,6 +489,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin 
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --models --out outputs/PrefabSlotCheck
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --graph --out outputs/PrefabGraphCheck
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --events --out outputs/PrefabEventCheck
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --event-group --out outputs/PrefabEventGroupCheck
 ```
 
 - 三档对照 `prefab-review`、`prefab-names`、`prefab-restored`。选择 #22–24，位置只标根摆放差异，返回后统一名称，再按来源还原两个子对象。检查层级名称与覆盖标记，撤销两次回到打开时的世界。
@@ -496,6 +497,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin 
 - 实窗在 Scene 左上红色柱体周围拖框，打开来源再还原位置。核对预览和未保存操作没有改写文件，保存后只改副本展示场景，检查根和两级子项局部与世界位置。撤销保存验证原姿态，重做保存对比整个场景文件。
 - 对照三档 `slot-actions`、`slot-review`、`slot-restored`。三个球体分别来自 Pillar 的三个成员。还原后模型均为 Box.glb，撤销回球体，再撤销回原场景。`--models` 在副本改两个来源，移走 #22 的模型，检查阻止提交时文件未变。放回后刷新，验证一次还原只改变对应子对象，保存、撤销、重做均不移动柱体。
 - `--events` 选择 #23，在 [Inspector 事件表](../../docs/user-guide.md#绑定剪辑和编辑事件)核对两条顺序相反的事件，只还原 Land 时间，保存、撤销、重做后读回场景。三档查看 `event-list`、`event-review`、`event-blocked`、`event-restored`。确认前在副本里增加同名事件，检查撤销历史仍为空，修正后重新展开。另测[精确时间、缺项、来源改名](../../crates/xgc-editor/src/app/hierarchy_tests/mixed/prefab_events.rs)和[隐藏事件草稿后从属性栏继续编辑](../../crates/xgc-editor/src/app/hierarchy_tests/models/animation.rs)。
+- `--event-group` 框选 #22–24，搜索 `events Land`，核对各自来源，整组还原、保存、撤销和重做。检查 Jump、局部位置、世界位置、模型和来源文件未变。对照三档 `bulk-match`、`bulk-choices`、`bulk-review`、`bulk-blocked` 和 `bulk-restored`。另测[复制值、重置、多语言名称、重名、精确时刻和来源重排后刷新](../../crates/xgc-editor/src/app/hierarchy_tests/mixed/prefab_events/group.rs)。
 - [资源测试](../../crates/xgc-editor/src/app/hierarchy_tests/mixed/slots.rs)覆盖坏模型、相同 GUID 下材质内容变化、重复 GUID、音频损坏和清空、剪辑时间与基准姿态、脚本重排、重复项及语法错误。核对拒绝时不改写任何成员，修复后可刷新重试。
 
 ## 字段详情与还原

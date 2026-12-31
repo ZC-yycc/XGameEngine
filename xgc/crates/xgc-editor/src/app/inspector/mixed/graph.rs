@@ -1,10 +1,10 @@
-//! 跨对象调整动画图的已有叶字段。原始层栈、状态和转场仍通过 Animator 编辑。
+//! 跨对象对照和修改动画图与事件。按身份重新定位每个成员，列表增删留在单个对象上。
 use super::{compare_rows, egui, header, value_editor, values, EditorApp, FieldSchema, Value};
 use crate::{app::theme::*, ComponentRow};
 use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::EntityId;
 use xgc_reflect::{Component, FieldPath};
-use xgc_world::{AnimationLayers, AnimationState, Command, ComponentId};
+use xgc_world::{AnimationLayers, AnimationState, Animator, Command, ComponentId};
 
 mod targets;
 use targets::{collect, Key};
@@ -27,7 +27,7 @@ pub(super) struct Row {
 }
 
 pub(super) fn rows(app: &EditorApp<'_>, row: &ComponentRow, query: &str) -> Vec<Row> {
-    if ![AnimationState::ID.0, AnimationLayers::ID.0].contains(&row.id) {
+    if ![Animator::ID.0, AnimationState::ID.0, AnimationLayers::ID.0].contains(&row.id) {
         return Vec::new();
     }
     let world = app.state.world();
@@ -85,7 +85,7 @@ pub(super) fn rows(app: &EditorApp<'_>, row: &ComponentRow, query: &str) -> Vec<
                 s.min = Some(lo);
                 s.max = hi;
             }
-            if matches!(s.default, Value::F64(_)) {
+            if row.id != Animator::ID.0 && matches!(s.default, Value::F64(_)) {
                 s.step = Some(0.01);
             }
         }
@@ -102,12 +102,18 @@ pub(super) fn rows(app: &EditorApp<'_>, row: &ComponentRow, query: &str) -> Vec<
 pub(super) enum Request {
     Write(Box<Edit>),
     Inspect(EntityId, Option<String>),
+    InspectEvents(EntityId),
 }
 
 impl Request {
     pub(super) fn apply(self, ui: &egui::Ui, app: &mut EditorApp<'_>) {
         match self {
             Self::Write(edit) => app.status = Some(edit.commit(ui, app).unwrap_or_else(|e| e)),
+            Self::InspectEvents(id) => {
+                app.reveal_object(id);
+                app.field_query = "events".into();
+                app.reveal_component = Some((id, Animator::NAME.into()));
+            }
             Self::Inspect(id, layer) => {
                 if app.windows.graph_draft() {
                     app.status = Some(
@@ -138,9 +144,10 @@ impl Edit {
             || app.state.is_playing()
             || app.state.inspector_pin().is_some()
             || app.windows.graph_owner(self.component, ids).is_some()
+            || app.windows.event_owner(self.component, ids)
             || !ids.iter().copied().eq(self.targets.iter().map(|t| t.0))
         {
-            return Err("Check the selection and any open graph draft.".into());
+            return Err("Check the selection and any open animation draft.".into());
         }
         let mut value = self.value;
         if let Value::F64(v) = &mut value {
@@ -152,8 +159,11 @@ impl Edit {
             }
             *v = f64::from(*v as f32);
         }
+        if value.as_string().is_some_and(|s| s.trim().is_empty()) {
+            return Err("Enter an event name.".into());
+        }
         if !self.schema.fits(&value) {
-            return Err("Invalid graph value.".into());
+            return Err("Invalid animation value.".into());
         }
         let world = app.state.world();
         let component = ComponentId(self.component);
@@ -165,7 +175,7 @@ impl Edit {
                 || world.get_field(entity, component, &old.path).as_ref() != Some(&old.value)
             {
                 return Err(format!(
-                    "Graph changed on #{entity}. Check the field again."
+                    "Animation changed on #{entity}. Check the field again."
                 ));
             }
             if value != old.value {
@@ -184,7 +194,7 @@ impl Edit {
         }
         let plan = world.plan(commands);
         super::super::gesture::apply(ui, &mut app.state, &plan)
-            .map_err(|_| "Cannot update the selection. Check the graphs.")?;
+            .map_err(|_| "Cannot update the selection. Check the animation fields.")?;
         Ok(format!(
             "{} changed on {count} of {total} objects",
             self.key.label
@@ -203,6 +213,7 @@ pub(super) fn draw(
     if rows.is_empty() {
         return None;
     }
+    let events = rows[0].component == Animator::ID.0;
     let mut edit = None;
     let list = |ui: &mut egui::Ui| {
         let mut last = String::new();
@@ -225,9 +236,13 @@ pub(super) fn draw(
     if search {
         list(ui);
     } else {
-        egui::CollapsingHeader::new("Graph fields")
-            .id_salt("nested-graph")
-            .show(ui, list);
+        egui::CollapsingHeader::new(if events {
+            "Animation events"
+        } else {
+            "Graph fields"
+        })
+        .id_salt("nested-graph")
+        .show(ui, list);
     }
     edit
 }
@@ -242,6 +257,7 @@ impl Row {
     ) -> Option<Request> {
         let blocked = self.cells.iter().position(Result::is_err);
         let writable = editable && blocked.is_none();
+        let event = self.component == Animator::ID.0;
         let format = |cell: &Result<Cell, &'static str>| match (cell, &self.schema) {
             (Ok(c), Some(schema)) => values::describe_field(schema, &c.value),
             (Err(reason), _) => reason.to_string(),
@@ -285,10 +301,18 @@ impl Row {
                     if editable
                         && ui
                             .button(format!("Inspect #{}", ids[i]))
-                            .on_hover_text("Check names and conditions in Animator")
+                            .on_hover_text(if event {
+                                "Check the event list in Inspector"
+                            } else {
+                                "Check names and conditions in Animator"
+                            })
                             .clicked()
                     {
-                        inspect = Some(Request::Inspect(ids[i], self.key.layer.clone()));
+                        inspect = Some(if event {
+                            Request::InspectEvents(ids[i])
+                        } else {
+                            Request::Inspect(ids[i], self.key.layer.clone())
+                        });
                     }
                 } else if writable {
                     let schema = self.schema.as_ref().unwrap();

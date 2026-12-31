@@ -592,3 +592,60 @@ fn prefab_event_draft_blocks_inspector_list_edits_until_resumed() {
         "Footfall"
     );
 }
+
+#[test]
+fn prefab_event_bulk_hidden_draft_locks_group_and_resumes_original() {
+    use xgc_world::{AnimEvent, Animator};
+    let (project, id) = event_project();
+    let mut state = super::EditorState::open(&project.0).unwrap();
+    let w = state.world_mut().unwrap();
+    let key = w.key(id).unwrap();
+    w.get_mut::<Animator>(key)
+        .unwrap()
+        .events
+        .push(AnimEvent::new("Land", 0.375));
+    let other = w.spawn((Animator {
+        events: vec![AnimEvent::new("Land", 0.125)],
+        ..Default::default()
+    },));
+    let other = w.entity(other).unwrap();
+    state.select(Some(id));
+    let mut ui = super::HierarchyUi::with_state(state, 1280);
+    ui.app.field_query = "events".into();
+    for name in [
+        "Open Animation",
+        "Walk",
+        "Next Frame",
+        "Add Event",
+        "Event name",
+    ] {
+        click(&mut ui, name);
+    }
+    ui.frame(vec![egui::Event::Text("Footfall".into())]);
+    click(&mut ui, "Hide");
+    let before = ui.app.state.world().world_data();
+    ui.app.state.select_many(vec![other, id]);
+    click(&mut ui, "Search common properties");
+    ui.frame(vec![egui::Event::Text("events Land".into())]);
+    click(&mut ui, "Event time (s)");
+    let view = ui.frame(vec![]);
+    text(&view, "Event list locked by draft");
+    assert!(visible_text(&view, "Reset Field").is_none());
+    assert!(visible_text(&view, &format!("Use #{id}")).is_none());
+    assert!(ui.app.state.world().world_data() == before);
+    click(&mut ui, "Resume Event");
+    if ui.app.state.selected() != Some(id) {
+        click(&mut ui, "Return to Object");
+    }
+    text(&ui.frame(vec![]), "Footfall");
+    click(&mut ui, "Apply Event");
+    let w = ui.app.state.world();
+    assert_eq!(
+        w.get::<Animator>(w.key(id).unwrap()).unwrap().events[1].name,
+        "Footfall"
+    );
+    assert_eq!(
+        w.get::<Animator>(w.key(other).unwrap()).unwrap().events,
+        vec![AnimEvent::new("Land", 0.125)]
+    );
+}

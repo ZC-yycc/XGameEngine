@@ -180,12 +180,20 @@ impl PrefabComparison {
                                     .truncate(),
                             )
                             .on_hover_text(format!(
-                                "{}\n{}\nInstance #{id}    {}\nSource #{}    {}",
+                                "{}\n{}\nInstance #{id}    {}\nSource #{}    {}{}",
                                 s.path.display(),
                                 s.source,
                                 s.field.local,
                                 s.member,
-                                s.field.source
+                                s.field.source,
+                                s.field
+                                    .source_event
+                                    .as_ref()
+                                    .map(|e| format!(
+                                        "\nSource event    {}    {} s",
+                                        e.name, e.time
+                                    ))
+                                    .unwrap_or_default()
                             ));
                             ui.horizontal(|ui| {
                                 let width = ((ui.available_width()
