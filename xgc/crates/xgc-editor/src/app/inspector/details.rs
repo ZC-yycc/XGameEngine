@@ -15,6 +15,11 @@ pub(super) fn read_prefab(
     component: u32,
     field: &str,
 ) -> Result<FieldReview, String> {
+    if (field == "events" || field.starts_with("events["))
+        && app.windows.event_owner(component, ids)
+    {
+        return Err("Finish the event draft first.".into());
+    }
     if app.windows.graph_owner(component, ids).is_some() {
         return Err("Finish the graph draft first".into());
     }
@@ -251,6 +256,15 @@ pub(super) fn show(
                     let file = &review.sources[0].path;
                     let plan = &review.plan;
                     let address = &review.sources[0].field;
+                    if let Some(event) = &address.source_event {
+                        ui.add(
+                            egui::Label::new(format!(
+                                "Source event    {}    {} s",
+                                event.name, event.time
+                            ))
+                            .wrap(),
+                        );
+                    }
                     if address.local != address.source {
                         ui.add(
                             egui::Label::new(format!("Source field    {}", address.source)).wrap(),

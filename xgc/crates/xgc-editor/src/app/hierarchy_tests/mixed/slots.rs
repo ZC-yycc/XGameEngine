@@ -191,7 +191,7 @@ fn prefab_slot_script_one_mount_preserves_neighbors_repeats_and_checks_order() {
     assert!(ui.app.state.world().world_data() == before);
 }
 
-fn copy_sample(root: &Path, path: &str) {
+pub(super) fn copy_sample(root: &Path, path: &str) {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
     for ext in ["", ".meta"] {
         let file = format!("{path}{ext}");

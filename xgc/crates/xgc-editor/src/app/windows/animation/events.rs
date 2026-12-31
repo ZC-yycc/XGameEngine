@@ -5,7 +5,7 @@ use xgc_base::EntityKey;
 use xgc_world::{AnimEvent, Component};
 
 pub(super) struct Draft {
-    target: EntityId,
+    pub(super) target: EntityId,
     key: EntityKey,
     scene: Option<String>,
     model: String,

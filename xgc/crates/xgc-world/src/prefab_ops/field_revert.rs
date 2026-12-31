@@ -20,6 +20,8 @@ pub struct PrefabFieldMatch {
     pub local: String,
     pub source: String,
     pub current: Value,
+    /// 单条事件允许时间和名称同时变化。确认时须复核另一列。
+    pub source_event: Option<crate::AnimEvent>,
 }
 
 impl World {
@@ -175,16 +177,25 @@ impl World {
         } = self.source_member(prefab, entity)?;
         let source_id = source.id;
         // 两侧分别定位。同名层、状态或转场在不同实体上的下标可能不同。
-        let (local, origin) = if !path.is_root()
-            && matches!(
-                component,
-                crate::AnimationState::ID | crate::AnimationLayers::ID
-            ) {
-            super::graph::paths(self, anchor, entity, source, component, path)
-                .map_err(|e| format!("实例 {entity} 与来源 {source_id} 不能对位：{e}"))?
-        } else {
-            (field.to_owned(), field.to_owned())
-        };
+        let mut source_event = None;
+        let (local, origin) =
+            if component == crate::Animator::ID && path.root() == "events" && !path.is_root() {
+                let (here, there, event) =
+                    super::events::paths(self, anchor, entity, source, path, &target.name)
+                        .map_err(|e| format!("实例 {entity} 与来源 {source_id} 不能对位：{e}"))?;
+                source_event = Some(event);
+                (here, there)
+            } else if !path.is_root()
+                && matches!(
+                    component,
+                    crate::AnimationState::ID | crate::AnimationLayers::ID
+                )
+            {
+                super::graph::paths(self, anchor, entity, source, component, path)
+                    .map_err(|e| format!("实例 {entity} 与来源 {source_id} 不能对位：{e}"))?
+            } else {
+                (field.to_owned(), field.to_owned())
+            };
         // 用真实组件工厂补齐磁盘省略的字段。
         let source_root = self
             .snapshot_from_data(source)?
@@ -232,6 +243,7 @@ impl World {
                 local,
                 source: origin,
                 current: before.clone(),
+                source_event,
             },
             (before != &value).then_some(value),
         ))

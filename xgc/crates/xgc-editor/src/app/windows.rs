@@ -178,6 +178,15 @@ impl Windows {
         self.picker.as_ref().and_then(|picker| picker.draft())
     }
 
+    pub(super) fn event_owner(&self, component: u32, ids: &[xgc_base::EntityId]) -> bool {
+        use xgc_world::Component;
+        component == xgc_world::Animator::ID.0
+            && self
+                .animation
+                .event_target()
+                .is_some_and(|id| ids.contains(&id))
+    }
+
     pub(super) fn animation_draft(&self) -> Option<&'static str> {
         self.animation.draft_label()
     }

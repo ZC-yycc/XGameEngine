@@ -2,6 +2,7 @@
 
 mod apply;
 mod branch;
+mod events;
 mod field_revert;
 mod graph;
 mod overrides;

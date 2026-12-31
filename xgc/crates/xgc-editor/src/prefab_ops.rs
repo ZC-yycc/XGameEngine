@@ -155,6 +155,7 @@ impl EditorState {
                         local: field.into(),
                         source: field.into(),
                         current: Value::String(current.clone()),
+                        source_event: None,
                     },
                 );
                 if current != next {
@@ -183,6 +184,12 @@ impl EditorState {
                 .map_err(|_| {
                     if matches!(component,xgc_world::AnimationState::ID|xgc_world::AnimationLayers::ID) {
                         "Check source layers, state names, parameters, duplicate transitions, weights and durations."
+                    } else if component == xgc_world::Animator::ID && field.starts_with("events[") {
+                        if field.ends_with(".name") {
+                            "Check for one event at this exact time on each side and a nonempty source name."
+                        } else {
+                            "Check for one event with this name on each side."
+                        }
                     } else { "Cannot match this field on every source. Check the members and components." }
                 })?
         };

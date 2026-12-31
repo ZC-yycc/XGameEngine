@@ -471,6 +471,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. 移动游标，点 **Add Event**，输入名称和秒数，点 **Apply Event**。从列表选一项后点 **Edit Event** 修改，或用 **Delete Event** 删除。事件属于这个对象的 Animator，在其各段剪辑间共享。确认事件时间没有超出实际播放时长。
 3. **Hide** 后从底栏 **Event draft** 找回。若换选，点 **Return to Object**。事件表有冲突时先恢复原表。撤销或重做重建了对象时，核对选中对象后点 **Reconnect Draft**。也可以点 **Cancel Event** 再编辑。保存场景后运行，跨过事件的下一步才会调用游戏脚本的 `on_anim_event`。
 4. 运行时，绿色 **Game** 显示对象当前实际播放的剪辑、位置和时长。下方蓝色选中项和播放头只控制本地预览。暂停游戏后可以把两者停在不同帧对照。
+5. 还原预制体事件时，在 **Inspector** 搜索 `events`，点 **time (s)** 或 **name**。核对 **Source event**、秒数及来源路径后点 **Revert Field**。还原时间需要两端各有唯一的同名事件，恢复名称需要两端各有唯一的同时刻事件。两端都仅有一条时可逐项恢复。缺项或重复时，先核对原表并修正，再收起并重新展开字段。若有未提交的事件，点 **Resume Event** 返回草稿。
 
 ### 检查动画状态图
 

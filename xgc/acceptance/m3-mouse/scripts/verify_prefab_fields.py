@@ -1,4 +1,4 @@
-"""实窗框选 XGame 柱体，按预制体还原位置、模型或动画状态速度，复查保存文件与撤销。"""
+"""实窗选中 XGame 柱体，按预制体还原位置、模型、动画状态速度或事件时间，复查保存文件与撤销。"""
 import argparse
 from copy import deepcopy
 import json
@@ -79,8 +79,79 @@ def prepare_graphs(project):
     prefab.write_text(json.dumps(sources, ensure_ascii=False), encoding="utf8")
 
 
-def filter_field(hwnd, guard, click, query):
-    click(1025, 238)
+def event_table(path):
+    rows = json.loads(path.read_text(encoding="utf8"))["payload"]["entities"]
+    table = next(c for row in rows if int(row["id"]) == 23
+                 for c in row["components"] if c["component"] == 1281)
+    return [(e["value"]["name"]["value"], e["value"]["time"]["value"])
+            for e in dict(table["fields"])["events"]["value"]]
+
+
+def prepare_events(project):
+    for path, member, entries in [
+        (project / SCENE, 23, [("Land", 0.125), ("Jump", 0.25)]),
+        (project / "Prefabs/Pillar.prefab.json", 37, [("Jump", 0.25), ("Land", 0.75)]),
+    ]:
+        doc = json.loads(path.read_text(encoding="utf8"))
+        data = doc["payload"]
+        row = next(r for r in data.get("world", data)["entities"] if int(r["id"]) == member)
+        require(all(c["component"] != 1281 for c in row["components"]), "柱体已有 Animator")
+        items = [{"kind": "struct", "value": {"name": {"kind": "string", "value": name},
+                                              "time": {"kind": "f64", "value": t}}}
+                 for name, t in entries]
+        row["components"].append({"component": 1281,
+                                  "fields": [["events", {"kind": "list", "value": items}]]})
+        path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf8")
+
+
+def check_events(editor, out, project):
+    prepare_events(project)
+    scene = project / SCENE
+    original = snapshot(project)
+    initial = event_table(scene)
+    with test_window(editor, out, project) as (proc, hwnd, guard, post, click):
+        def capture(name):
+            guard()
+            time.sleep(0.45)
+            picture = ImageGrab.grab(window=hwnd).convert("RGB")
+            require(picture.size == (1280, 720), "实窗客户区大小有变化")
+            picture.save(out / f"{name}.png")
+
+        guard()
+        require(U.PostMessageW(hwnd, 0x86, 1, 0) and U.PostMessageW(hwnd, 7, 0, 0),
+                "测试窗口未收到焦点消息")
+        time.sleep(0.25)
+        click(80, 453)
+        filter_field(hwnd, guard, click, "EVENTS", 166)
+        capture("filtered")
+        click(966, 301)
+        capture("review")
+        require(snapshot(project) == original, "查看事件时改写了工程")
+        click(987, 498)
+        capture("reverted")
+        require(snapshot(project) == original, "还原直接改写了磁盘")
+        click(39, 54)
+        capture("saved")
+        saved = scene.read_bytes()
+        after = event_table(scene)
+        print("before", initial, "after", after, flush=True)
+        require(after == [("Land", 0.75), ("Jump", 0.25)], "按序号误读了另一条事件")
+        click(102, 54)
+        click(39, 54)
+        capture("undo")
+        require(event_table(scene) == initial, "撤销后事件表未恢复")
+        click(181, 54)
+        click(39, 54)
+        capture("redo")
+        require(scene.read_bytes() == saved, "重做结果与首次保存不同")
+        post(0x10)
+        require(proc.wait(timeout=12) == 0, "退出失败")
+    check_written(project, original)
+    print("event #23, review, revert, save, undo, redo OK", flush=True)
+
+
+def filter_field(hwnd, guard, click, query, y=238):
+    click(1025, y)
     for key in map(ord, query):
         guard()
         scan = (U.MapVirtualKeyW(key, 0) << 16) | 1
@@ -202,10 +273,14 @@ def check(editor, out, project, by_model, by_graph):
         require(scene.read_bytes() == saved, "重做后的场景与首次还原保存不一致")
         post(0x10)
         require(proc.wait(timeout=12) == 0, "退出失败")
+    check_written(project, original)
+    print("selection #22-24, review, revert, save, undo, redo OK", flush=True)
+
+
+def check_written(project, original):
     after = snapshot(project)
     require(set(original) == set(after) and
             [f for f in original if original[f] != after[f]] == [SCENE], "意外改写场景以外文件")
-    print("selection #22-24, review, revert, save, undo, redo OK", flush=True)
 
 
 def main():
@@ -214,6 +289,7 @@ def main():
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--out", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--events", action="store_true", help="验证按事件名还原时间")
     mode.add_argument("--graph", action="store_true", help="用副本验证按状态名还原动画速度")
     mode.add_argument("--models", action="store_true", help="用副本验证各成员独立还原模型")
     args = parser.parse_args()
@@ -225,7 +301,11 @@ def main():
     shutil.copytree(source, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
     (project / ".xgc-project.lock").touch(exist_ok=False)
     try:
-        check(args.bin.resolve() / "xgc-editor.exe", out, project, args.models, args.graph)
+        editor = args.bin.resolve() / "xgc-editor.exe"
+        if args.events:
+            check_events(editor, out, project)
+        else:
+            check(editor, out, project, args.models, args.graph)
     finally:
         require(snapshot(source) == original, "源工程已变化")
         print("original unchanged", len(original))

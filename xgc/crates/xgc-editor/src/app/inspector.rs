@@ -340,6 +340,17 @@ impl EditorApp<'_> {
             for mut component in components {
                 audio::prepare(&mut component);
                 let bound = animation::prepare(&mut component);
+                let event_draft = self.windows.event_owner(component.id, &[entity]);
+                if event_draft {
+                    // 草稿依赖完整事件表，其余 Animator 属性仍可编辑。
+                    if let Some(field) = component
+                        .fields
+                        .iter_mut()
+                        .find(|f| f.schema.name == "events")
+                    {
+                        field.schema.read_only = true;
+                    }
+                }
                 let widget = component.id == UiElement::ID.0;
                 if widget {
                     super::hud::prepare(&mut component);
@@ -452,7 +463,8 @@ impl EditorApp<'_> {
                             && ids.contains(&xgc_world::Transform::ID.0));
                     let locked = self.windows.graph_owner(component.id, &[entity]).is_some();
                     let editable = editable && !locked;
-                    let removable = editable && component.id != xgc_world::PrefabInstance::ID.0;
+                    let removable =
+                        editable && !event_draft && component.id != xgc_world::PrefabInstance::ID.0;
                     if folds.header(ui, &component, &ids, added_here, removable, derived) {
                         action.get_or_insert(InspectorAction::Remove {
                             component: component.id,
@@ -461,6 +473,14 @@ impl EditorApp<'_> {
                     }
                     if folds.collapsed.contains(&component.id) {
                         return;
+                    }
+                    if event_draft {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.colored_label(GOLD, "Event list locked by draft");
+                            if ui.button("Resume Event").clicked() {
+                                self.open_tab(super::windows::Tab::Animation);
+                            }
+                        });
                     }
                     if locked && mixed::graph::resume(ui, entity) {
                         self.open_tab(super::windows::Tab::Animator);

@@ -62,6 +62,10 @@ impl Panel {
         self.transforms.pending()
     }
 
+    pub(super) fn event_target(&self) -> Option<EntityId> {
+        self.draft.as_ref().map(|d| d.target)
+    }
+
     pub(super) fn draft_label(&self) -> Option<&'static str> {
         if self.transforms.pending() {
             Some("Clip draft")

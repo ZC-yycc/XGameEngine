@@ -554,3 +554,41 @@ fn animator_clock_pause_at_transitions_at_three_sizes() {
         assert_eq!(before, app.state.world().world_data());
     }
 }
+
+#[test]
+fn prefab_event_draft_blocks_inspector_list_edits_until_resumed() {
+    let (project, id) = event_project();
+    let mut state = super::EditorState::open(&project.0).unwrap();
+    state.select(Some(id));
+    let mut ui = super::HierarchyUi::with_state(state, 1280);
+    ui.app.field_query = "events".into();
+    for label in [
+        "Open Animation",
+        "Walk",
+        "Next Frame",
+        "Add Event",
+        "Event name",
+    ] {
+        click(&mut ui, label);
+    }
+    ui.frame(vec![egui::Event::Text("Footfall".into())]);
+    click(&mut ui, "Hide");
+    let before = ui.app.state.world().world_data();
+    click(&mut ui, "Add item");
+    assert!(
+        ui.app.state.world().world_data() == before && !ui.app.state.can_undo(),
+        "事件表被另一入口改写"
+    );
+    click(&mut ui, "Resume Event");
+    text(&ui.frame(vec![]), "Footfall");
+    click(&mut ui, "Apply Event");
+    assert!(ui.app.windows.pending_change().is_none());
+    let w = ui.app.state.world();
+    assert_eq!(
+        w.get::<xgc_world::Animator>(w.key(id).unwrap())
+            .unwrap()
+            .events[0]
+            .name,
+        "Footfall"
+    );
+}
