@@ -12,7 +12,7 @@ from run import PROGRAMS, plan, run
 CASES = ["100000d", "50000d", "100000s"]
 
 
-def frame_stats(dt):
+def frame_stats(dt, percentile=99):
     """原始微秒值直接与 1/60 秒比，避免把 16.667 ms 四舍五入成通过。"""
     ordered = sorted(dt)
     if not ordered or ordered[0] <= 0:
@@ -23,7 +23,7 @@ def frame_stats(dt):
 
     return dict(fps=1e6 / mean(dt), p50_us=pct(50), p95_us=pct(95), p99_us=pct(99),
                 worst_us=ordered[-1], late=sum(v * 60 > 1_000_000 for v in dt),
-                passed=pct(95) * 60 <= 1_000_000 and sum(dt) * 60 <= len(dt) * 1_000_000)
+                passed=pct(percentile) * 60 <= 1_000_000 and sum(dt) * 60 <= len(dt) * 1_000_000)
 
 
 def measure(folder, programs, threads, frames, long_frames, count):
@@ -43,7 +43,7 @@ def measure(folder, programs, threads, frames, long_frames, count):
         target = f"{count}d"
         short = plan(list(dict.fromkeys([target, *CASES])), 24, frames)
         long = plan([target], 24, long_frames)
-        record(binaries=hashes, threads=threads or 1, default_threads=threads is None,
+        record(binaries=hashes, threads=threads or 1, default_threads=threads is None, percentile=99,
                plan=short, long_plan=long)
         for r in range(1, 7):
             order = list(paths) if r % 2 else list(reversed(paths))
@@ -95,4 +95,4 @@ if __name__ == "__main__":
             or opts.frames < 100 or opts.long_frames < 1000):
         parser.error("线程数须在 1 到 64 之间，短测至少 100 帧，长测至少 1000 帧")
     if not measure(opts.folder, opts.programs, opts.threads, opts.frames, opts.long_frames, opts.count):
-        raise SystemExit(f"候选未达到 {opts.count} 动态物体每轮 60 FPS 和 P95 预算")
+        raise SystemExit(f"候选未达到 {opts.count} 动态物体每轮 60 FPS 和 P99 预算")

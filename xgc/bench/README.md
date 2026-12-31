@@ -182,19 +182,35 @@ python -B -X utf8 bench/engines/parallel.py xgc-limit 75000d --threads 1 8 16 --
 
 ```powershell
 cargo +1.95.0 build --locked --release -p xgc-player --example grid_bench
-python -B -X utf8 bench/engines/stability.py ../tmp/grid-default ../tmp/base.exe ../tmp/head.exe
-python -B -X utf8 bench/engines/stability.py ../tmp/grid-eight ../tmp/base.exe ../tmp/head.exe --threads 8 --count 175000
+python -B -X utf8 bench/engines/stability.py ../tmp/grid-default ../tmp/start.exe ../tmp/aligned.exe ../tmp/slices.exe
+python -B -X utf8 bench/engines/stability.py ../tmp/grid-eight ../tmp/start.exe ../tmp/aligned.exe ../tmp/slices.exe --threads 8 --count 175000
 ```
 
 [采集脚本](engines/stability.py)按 10 万动态、5 万动态、10 万静态依次采样。动态档逐个更新所有实体的位置，走正常层级、游戏相机与实窗提交。各版本五轮独立进程，每轮倒转先后顺序，预热 24 帧后测 100 帧。候选最后另起进程测 6,000 帧。每次检查设备、程序、实际线程数、绘制次数、定相位图像覆盖量与 PNG 摘要。保留 `samples.jsonl` 的全部帧时，计时范围同[三引擎实窗负载](#三引擎实窗负载对照)。
 
-省略 `--threads` 会从子进程环境移除 `XGC_THREADS` 并核对播放器实际报告 1 线程。`--count` 指定目标动态数量，默认 10 万。不同于对照档的目标放在最前，长测只跑目标档。目标档每轮及长测分别要求平均吞吐 ≥ 60 FPS，最近秩 P95 ≤ 1/60 秒。直接用整数微秒判定，同时报告 P99、最慢帧、超过 1/60 秒的帧数和比例。上屏延迟、带阴影场景和带动画角色各自验收。基色纹理另用 `cargo +1.95.0 test --locked --release -p xgc-render --lib texture_bind::tests -- --nocapture --test-threads=1` 读回像素。独占时运行 `cargo +1.95.0 test --locked --release -p xgc-render --lib measure_mip_upload -- --ignored --nocapture` 测生成多级纹理的额外开销。
+省略 `--threads` 会从子进程环境移除 `XGC_THREADS` 并核对播放器实际报告 1 线程。`--count` 指定目标动态数量，默认 10 万。不同于对照档的目标放在最前，长测只跑目标档。目标档每轮及长测分别要求平均吞吐 ≥ 60 FPS，最近秩 P99 ≤ 1/60 秒。直接对整数微秒做乘法判定，另报 P95、最慢帧、超过 1/60 秒的帧数和比例。上两轮的历史样本按采集时的 P95 标准复算。上屏延迟、带阴影场景和带动画角色各自验收。基色纹理另用 `cargo +1.95.0 test --locked --release -p xgc-render --lib texture_bind::tests -- --nocapture --test-threads=1` 读回像素。独占时运行 `cargo +1.95.0 test --locked --release -p xgc-render --lib measure_mip_upload -- --ignored --nocapture` 测生成多级纹理的额外开销。
+
+最近一次复建用 `6e597b4`、`59b5397`、`4fff878`、`3bda0d3` 分别对应 `start`、`ordered`、`aligned`、`slices`。使用本版采集脚本，先跑前三版，再用上方命令对比最终版。实测与混合实窗对照见[决策记录](../../Docs/决策记录.md#动态物体慢帧与实窗级联阴影)。
+
+父进程每隔约一秒记录 `cpu_intervals`，每项依次是自监测开始的毫秒数、系统总时间增量、空闲时间增量和受测进程 CPU 时间增量。后三者单位均为 100 ns。每段其他 CPU 占比为 `100 × (总量 − 空闲 − 受测进程) / 总量`。监测覆盖启动、预热和回读，最后不足一秒的部分只计入进程全程占比 `other_pct`。分段数据用于定位负载波动，不按段删帧。
+
+### 多模型实时阴影实窗
+
+上面的同一份实窗示例另设模式 3。[采集脚本](engines/window_shadows.py)在 1280×720 窗口交错放置 128×72 个独立实体，方块、圆柱、球体与八套基色、金属度和粗糙度组合，另有一面接影墙。每帧逐实体写位置和旋转，平移相机，执行层级传播和游戏绘制。断言 9,217 个绘制项、3 次主绘制、4 级实时方向光共 12 次阴影绘制，主视图和阴影均未剔除。实窗间隔与前面的网格口径一致，计时使用每级 1024² 阴影。
+
+在 `xgc/` 构建并分别保存使用相同夹具的程序。按顺序允许一次画质变化，变化前各版的所有回读须与基线一致，变化后各版须与最终版一致。按[同机互斥](../../tools/README.md#同机验证互斥)独占运行，首项为新目录，末项为最终版。只有基线时可先采集五轮。各进程显式指定 8 线程，预热 24 帧后测 100 帧，逐轮反转程序顺序。
+
+```powershell
+python -B -X utf8 bench/engines/window_shadows.py ../tmp/shadow-window ../tmp/start.exe ../tmp/aligned.exe ../tmp/slices.exe
+```
+
+每轮计时结束后另取连续四帧，分别回读无阴影、512²、1024² 和 4096²。要求同版重复、跨版无影及单独性能改动前后的画面逐字节一致。以基线同相位 4096² 为公共参照，对 512² 和 1024² 各自统计四帧全图 RGB 绝对差、平方差，以及三组相邻帧的有符号误差变化绝对值。三项总和都要分别下降。每项除以参与的帧数或帧对数和 1280×720×3 得均值。这个指标包含运动轮廓与阴影变化，不能直接推算人眼可见的闪烁。原始回读留本地，归档程序与图像摘要、误差整数和及原始帧时。
 
 ### 多模型运动与阴影
 
 [混合负载](../crates/xgc-render/tests/mixed_motion.rs)在 1280×720 离屏目标上交错排列 880 个独立平移和转动的方块、圆柱、球体，四组基色、金属度和粗糙度交叉组合，另有接影墙。移动相机、实时方向光、四级 512² 阴影，预热 24 帧再测 100 帧。墙钟包含写全局变换、提交和逐帧等待 GPU，时间戳分别记录主绘制及四次阴影。此处不包含层级传播、交换链与上屏。
 
-在 `xgc/` 各版本执行构建命令，将输出的测试程序分别复制到本树临时目录。独占时用 [mixed.py](engines/mixed.py) 交替运行五轮。第一份提供参照，允许追加多份应保持像素不变的性能版本，最后一份验证阴影画质和合批。每份程序都要包含同一测试夹具。
+在 `xgc/` 各版本执行构建命令，将输出的测试程序分别复制到本树临时目录。独占时用 [mixed.py](engines/mixed.py) 交替运行，默认五轮。复查慢帧时可加 `--rounds 20`，让两个执行顺序各占十轮。第一份提供参照，允许追加多份应保持像素不变的性能版本，最后一份验证阴影画质和合批。每份程序都要包含同一测试夹具。
 
 ```powershell
 cargo +1.95.0 test --locked --release -p xgc-render --test mixed_motion --no-run

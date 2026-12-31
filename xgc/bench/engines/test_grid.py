@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import run
 import stability
+import window_shadows
 from analyze import summarize
 from parallel import check_workers, paired_delta
 
@@ -15,6 +16,16 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
 
 class GridTests(unittest.TestCase):
+    def test_relative_output_survives_player_working_directory(self):
+        with tempfile.TemporaryDirectory(dir=".") as tmp:
+            folder = Path(tmp).resolve().relative_to(Path.cwd().resolve()) / "trial"
+            with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
+                with self.assertRaises(InterruptedError):
+                    run.run(folder, "xgc", run.plan(["100000d"], 24, 100), 60)
+            child_dir = Path(spawn.call_args.kwargs["env"]["GRID_DIR"])
+            self.assertEqual(child_dir, folder.resolve())
+            self.assertTrue((child_dir / "plan.txt").is_file())
+
     def test_default_threads_do_not_inherit_a_parent_override(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_THREADS="4"):
             for n, expected in [(None, None), (1, "1"), (8, "8")]:
@@ -28,7 +39,9 @@ class GridTests(unittest.TestCase):
         self.assertTrue(stability.frame_stats([16666] * 100)["passed"])
         self.assertFalse(stability.frame_stats([16667] * 100)["passed"])
         rare = stability.frame_stats([11000] * 95 + [20000] * 5)
-        self.assertTrue(rare["passed"])
+        self.assertFalse(rare["passed"])
+        self.assertTrue(stability.frame_stats([11000] * 99 + [20000])["passed"])
+        self.assertFalse(stability.frame_stats([11000] * 98 + [20000] * 2)["passed"])
         self.assertEqual((rare["late"], rare["p99_us"]), (5, 20000))
         self.assertFalse(stability.frame_stats([11000] * 94 + [20000] * 6)["passed"])
         self.assertFalse(stability.frame_stats([11000] * 99 + [600000])["passed"])
@@ -74,6 +87,104 @@ class GridTests(unittest.TestCase):
                             self.assertLessEqual(sorted(dt)[94] * 60, 1_000_000)
         self.assertNotEqual(binaries["before"], binaries["after"])
         self.assertIsNone(next(rows, None))
+
+    def test_p99_windows(self):
+        names = ["start", "ordered", "aligned"]
+        images = {}
+        # 固定相位沿用优化前同一网格，禁止在扩展混合档时偷换原档负载。
+        for file in ["motion-parallel-group", "motion-single-group"]:
+            for row in map(json.loads, (EVIDENCE / f"{file}.jsonl").read_text().splitlines()):
+                if row.get("side") == "group" and "case" in row:
+                    images[row["case"]] = row["png_sha256"]
+        probe = self.check_dynamic("p99-probe", ["baseline"], 8, 175000, images, long_frames=1000)
+        self.assertEqual(probe["binaries"]["baseline"], json.loads(
+            (EVIDENCE / "motion-parallel-group.jsonl").read_text().splitlines()[0])["binaries"]["group"])
+        data = self.check_dynamic("p99-parallel", names, 8, 175000, images,
+                                  long_pass=False, missed=(1,))
+        single = self.check_dynamic("p99-single", names, 1, 100000, images)
+        self.assertEqual((data["percentile"], single["percentile"]), (99, 99))
+        self.assertIs(single["default_threads"], True)
+        self.assertIs(data["default_threads"], False)
+        self.assertEqual(data["binaries"], single["binaries"])
+        scores = self.check_shadow_windows("p99-mixed", names, data["binaries"])
+        baseline = self.check_shadow_windows("p99-mixed-probe", ["start"], {"start": data["binaries"]["start"]})
+        self.assertEqual(baseline[0], scores[0])
+        names = ["start", "aligned", "slices"]
+        final = self.check_dynamic("p99-parallel-slices", names, 8, 175000, images)
+        control = self.check_dynamic("p99-single-slices", names, 1, 100000, images)
+        self.assertEqual((final["percentile"], control["percentile"]), (99, 99))
+        self.assertIs(control["default_threads"], True)
+        self.assertIs(final["default_threads"], False)
+        self.assertEqual(final["binaries"], control["binaries"])
+        for name in names[:2]:
+            self.assertEqual(data["binaries"][name], final["binaries"][name])
+        self.assertEqual(scores, self.check_shadow_windows("p99-mixed-slices", names, final["binaries"]))
+        self.assertEqual(scores, self.check_shadow_windows("p99-mixed-repeat", names, final["binaries"]))
+        # 保留受争用的完整测量，逐帧复算还须准确复现失败轮次。
+        repeat = self.check_dynamic("p99-parallel-repeat", names[1:], 8, 175000, images,
+                                    long_pass=False, missed=(3, 4, 5))
+        self.assertEqual(repeat["percentile"], 99)
+        self.assertEqual(repeat["binaries"], {name: final["binaries"][name] for name in names[1:]})
+        isolated = self.check_dynamic("p99-parallel-isolated", names[1:], 8, 175000, images,
+                                      long_pass=False)
+        self.assertEqual(isolated, repeat)
+        monitored = self.check_dynamic("p99-parallel-monitored", names[1:], 8, 175000, images)
+        self.assertEqual(monitored, repeat)
+
+    def check_shadow_windows(self, file, names, binaries):
+        path = EVIDENCE / f"{file}.jsonl"
+        header, *data = map(json.loads, path.read_text().splitlines())
+        self.assertEqual(header["binaries"], binaries)
+        self.assertEqual(header["plan"], "9216 3 128 72 24 100\n")
+        self.assertEqual([header[k] for k in ("threads", "bodies", "receivers", "models",
+                                               "materials", "cascades", "resolution")],
+                         [8, 9216, 1, 3, 8, 4, 1024])
+        records = {r["side"]: r for r in data if "errors" in r}
+        base, final = records[names[0]], records[names[-1]]
+        for name in names[1:-1]:
+            for field in ("rgba_sha256", "errors"):
+                expected = final if name == "aligned" else base
+                self.assertEqual(records[name][field], expected[field])
+        for r in records.values():
+            self.assertEqual(len(set(r["rgba_sha256"].values())), 16)
+            for f in range(4):
+                self.assertEqual(r["rgba_sha256"][f"0-{f}"], base["rgba_sha256"][f"0-{f}"])
+                for size in (512, 1024):
+                    values = r["errors"][f"{size}-{f}"]
+                    self.assertEqual(len(values), 3 if f else 2)
+                    self.assertGreater(min(values), 0)
+        if len(names) > 1:
+            for size in (512, 1024):
+                before, after = (window_shadows.totals(r["errors"], size) for r in (base, final))
+                self.assertTrue(all(x < y for x, y in zip(after, before, strict=True)))
+        rows = iter(r for r in data if "round" in r)
+        devices = set()
+        for i in range(1, 6):
+            for side in names if i % 2 else names[::-1]:
+                r = next(rows)
+                self.assertEqual((r["round"], r["side"], r["draws"]), (i, side, 3))
+                self.assertIn("threads=8", r["device"].split())
+                devices.add(r["device"])
+                dt = r["frame_us"]
+                self.assertEqual(len(dt), 100)
+                check_workers(window_shadows.KEY, r["workers"], 8, 100)
+                self.assertTrue(all(0 < u <= t for u, t in zip(r["update_us"], dt, strict=True)))
+                for field, expected in stability.frame_stats(dt).items():
+                    self.assertEqual(r[field], expected)
+        self.assertEqual(len(devices), 1)
+        self.assertIsNone(next(rows, None))
+        return base["rgba_sha256"], final["rgba_sha256"], final["errors"]
+
+    def test_signed_motion_residual(self):
+        from PIL import Image
+
+        def at(v):
+            return Image.new("RGB", (1, 1), (v, v, v))
+
+        # 两帧误差从 +255 到 -255，单通道差是 510。
+        a = window_shadows.residual(at(255), at(0))
+        b = window_shadows.residual(at(0), at(255))
+        self.assertEqual(sum(window_shadows.error(x, y)[0] for x, y in zip(a, b)), 1530)
 
     def test_dynamic_window_evidence(self):
         self.check_dynamic("dynamic-window", ["base", "rigid", "fused", "head"], 8, 100000, {})
@@ -131,7 +242,7 @@ class GridTests(unittest.TestCase):
                         self.assertEqual(sample["draws"], 1)
             self.assertIsNone(next(rows, None))
 
-    def check_dynamic(self, file, names, threads, count, images, long_pass=True):
+    def check_dynamic(self, file, names, threads, count, images, long_pass=True, missed=(), long_frames=6000):
         rows = iter(map(json.loads, (EVIDENCE / f"{file}.jsonl").read_text().splitlines()))
         header = next(rows)
         self.assertEqual(list(header["binaries"]), names)
@@ -140,7 +251,7 @@ class GridTests(unittest.TestCase):
         target = f"{count}d"
         counts = list(dict.fromkeys([target, *stability.CASES]))
         self.assertEqual(header["plan"], run.plan(counts, 24, 100))
-        self.assertEqual(header["long_plan"], run.plan([target], 24, 6000))
+        self.assertEqual(header["long_plan"], run.plan([target], 24, long_frames))
         devices = set()
         for r in range(1, 7):
             order = names if r % 2 else names[::-1]
@@ -150,6 +261,14 @@ class GridTests(unittest.TestCase):
                 self.assertEqual((process["round"], process["side"]), (r, side))
                 devices.add(process["device"])
                 self.assertIn(f"threads={threads}", process["device"].split())
+                if file == "p99-parallel-monitored":
+                    intervals = process["cpu_intervals"]
+                    self.assertGreaterEqual(len(intervals), 50 if r == 6 else 1)
+                    last = 0
+                    for at, total, idle, active in intervals:
+                        self.assertGreaterEqual(at - last, 1000)
+                        self.assertTrue(0 <= idle <= total and 0 < active <= total)
+                        last = at
                 for line in inputs.splitlines():
                     n, mode, _, _, _, frames = map(int, line.split())
                     key = f"{n}-{mode}"
@@ -162,10 +281,10 @@ class GridTests(unittest.TestCase):
                     dt, update = sample["frame_us"], sample["update_us"]
                     self.assertEqual(len(dt), frames)
                     self.assertTrue(all(0 <= u <= t for t, u in zip(dt, update, strict=True)))
-                    for field, value in stability.frame_stats(dt).items():
+                    for field, value in stability.frame_stats(dt, header.get("percentile", 95)).items():
                         self.assertEqual(sample[field], value)
                     if side == names[-1] and key == f"{count}-1":
-                        self.assertEqual(sample["passed"], r != 6 or long_pass)
+                        self.assertEqual(sample["passed"], long_pass if r == 6 else r not in missed)
         self.assertEqual(len(devices), 1)
         self.assertIsNone(next(rows, None))
         return header
@@ -177,14 +296,32 @@ class GridTests(unittest.TestCase):
         self.assertEqual(reference, self.check_mixed("motion-mixed-group", "mixgroup", False))
         self.assertEqual(reference, self.check_mixed("motion-mixed-prime", "mixgroup", False))
 
-    def check_mixed(self, file, candidate, intermediates=True):
+    def test_gpu_motion_control(self):
+        previous = self.check_mixed("motion-mixed-group", "mixgroup", False)
+        current = self.check_mixed("p99-gpu", "mixnew", False, "mixgroup")
+        self.assertEqual(previous[1], current[0])
+        self.assertEqual(current, self.check_mixed("p99-gpu-repeat", "mixnew", False, "mixgroup"))
+        self.assertEqual(current, self.check_mixed("p99-gpu-prime", "mixnew", False, "mixgroup"))
+        self.assertEqual(current, self.check_mixed("p99-gpu-series", "mixnew", False, "mixgroup"))
+
+        def binaries(file):
+            path = EVIDENCE / f"{file}.jsonl"
+            return json.loads(path.read_text().splitlines()[0])["binaries"]
+
+        self.assertEqual(binaries("motion-mixed-group")["mixgroup"], binaries("p99-gpu")["mixgroup"])
+        self.assertEqual(binaries("p99-gpu"), binaries("p99-gpu-repeat"))
+        self.assertEqual(binaries("p99-gpu"), binaries("p99-gpu-prime"))
+        self.assertEqual(binaries("p99-gpu"), binaries("p99-gpu-series"))
+
+    def check_mixed(self, file, candidate, intermediates=True, base="mixBase"):
         path = EVIDENCE / f"{file}.jsonl"
         header, *rows = map(json.loads, path.read_text().splitlines())
-        names = ["mixBase", "mixstream", "mixbatch", candidate] if intermediates else ["mixBase", candidate]
-        if file == "motion-mixed-prime":
-            other = EVIDENCE / "motion-mixed-group.jsonl"
-            self.assertEqual(header["binaries"], json.loads(other.read_text().splitlines()[0])["binaries"])
-            self.assertEqual((header["prime"], header["clock_interval_ms"]), ("mixBase", 10))
+        names = [base, "mixstream", "mixbatch", candidate] if intermediates else [base, candidate]
+        if file.endswith("-prime"):
+            if file == "motion-mixed-prime":
+                other = EVIDENCE / "motion-mixed-group.jsonl"
+                self.assertEqual(header["binaries"], json.loads(other.read_text().splitlines()[0])["binaries"])
+            self.assertEqual((header["prime"], header["clock_interval_ms"]), (base, 10))
         self.assertEqual(list(header["binaries"]), names)
         self.assertEqual(len(set(header["binaries"].values())), len(names))
         scores = {r["side"]: r for r in rows if "rgb_errors" in r}
@@ -203,13 +340,16 @@ class GridTests(unittest.TestCase):
                     self.assertLess(final["rgb_errors"][key][i], ref["rgb_errors"][key][i])
         samples = iter(r for r in rows if "round" in r)
         devices = set()
-        for r in range(1, 6):
+        rounds = 20 if file == "p99-gpu-series" else 5
+        if rounds == 20:
+            self.assertEqual(header["rounds"], rounds)
+        for r in range(1, rounds + 1):
             for name in (names if r % 2 else reversed(names)):
                 row = next(samples)
                 devices.add(row["device"])
                 self.assertEqual((row["round"], row["side"]), (r, name))
                 self.assertEqual(row["shadow_draws"], [3520 if name in ("mixBase", "mixstream") else 12] * 100)
-                if file == "motion-mixed-prime":
+                if file.endswith("-prime"):
                     active = [core for t, core, _ in row["clocks"] if -sum(row["wall_us"]) <= t * 1000 <= 0]
                     self.assertGreater(min(active), 0)
                 for field, n in (("wall_us", 100), ("main_ns", 100), ("shadow_ns", 400)):

@@ -43,7 +43,9 @@ def score(folder, reference):
     return scores
 
 
-def measure(folder, programs):
+def measure(folder, programs, rounds=5):
+    if rounds < 5:
+        raise ValueError("同机交替测量至少需要五轮")
     paths = {p.stem: p.resolve(strict=True) for p in programs}
     hashes = {name: digest(path) for name, path in paths.items()}
     if len(set(hashes.values())) != len(programs) or len(paths) < 2:
@@ -60,9 +62,9 @@ def measure(folder, programs):
         def record(**row):
             print(json.dumps(row, separators=(",", ":")), file=out, flush=True)
 
-        record(binaries=hashes, width=1280, height=720, warmup=24, samples=100,
+        record(binaries=hashes, width=1280, height=720, warmup=24, samples=100, rounds=rounds,
                bodies=880, receivers=1, models=3, materials=4, cascades=4, resolution=512)
-        for r in range(1, 6):
+        for r in range(1, rounds + 1):
             for name in (paths if r % 2 else reversed(paths)):
                 batch = folder / f"{r}-{name}"
                 binary = paths[name]
@@ -103,5 +105,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("programs", type=Path, nargs="+")
+    parser.add_argument("--rounds", type=int, default=5, help="交替比较轮数，至少五轮")
     opts = parser.parse_args()
-    measure(opts.folder, opts.programs)
+    measure(opts.folder, opts.programs, opts.rounds)

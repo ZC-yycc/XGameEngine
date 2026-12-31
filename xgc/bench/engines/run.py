@@ -68,6 +68,8 @@ def cpu_times(handle):
 
 
 def run(folder, engine, cases, timeout, threads=None):
+    # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
+    folder = folder.resolve()
     folder.mkdir(parents=True)
     (folder / "plan.txt").write_bytes(cases.encode())
     player = PROGRAMS[engine]
@@ -92,12 +94,22 @@ def run(folder, engine, cases, timeout, threads=None):
             handle = ctypes.c_void_p(int(child._handle))
             counters = (ctypes.c_size_t * 12)()
             initial = cpu_times(handle)
+            previous = initial
+            started = last = time.monotonic()
+            intervals = []
             peak = 0
             while child.poll() is None:
                 if ctypes.windll.psapi.GetProcessMemoryInfo(
                         handle, counters, ctypes.sizeof(counters)):
                     peak = max(peak, counters[1])
-                if time.monotonic() - begin > timeout:
+                now = time.monotonic()
+                # 父进程约每秒读一次累计 CPU 时间，保留原始增量以便区分短时争用。
+                if now - last >= 1:
+                    current = cpu_times(handle)
+                    intervals.append([round((now - started) * 1000),
+                                      *(x - y for x, y in zip(current, previous, strict=True))])
+                    previous, last = current, now
+                if now - begin > timeout:
                     child.kill()
                     raise TimeoutError(folder)
                 time.sleep(.1)
@@ -112,6 +124,8 @@ def run(folder, engine, cases, timeout, threads=None):
         raise ValueError(f"播放器未确认请求的 {threads or 1} 线程配置")
     report = {"device": device, "peak_mib": peak / 2**20, "cases": {},
               "cpu_pct": 100 * active / total, "other_pct": 100 * (total - idle - active) / total}
+    if intervals:
+        report["cpu_intervals"] = intervals
     for line in cases.splitlines():
         n, moving, _, _, _, frames = line.split()
         key = f"{n}-{moving}"
