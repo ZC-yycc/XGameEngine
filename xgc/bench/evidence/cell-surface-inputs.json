@@ -1,0 +1,22 @@
+{
+  "a5d4d8a5456e4ad92af137f88e3e819f6e4db5a3": {
+    "rain.wgsl": [
+      "be331ba70b62c135269b04f66259740acd98fcaaeea1ba7b52f796513c987d59",
+      "565c3002a8059a80f1e409003d7dec4741955ff49a127faad2cf788efe4c8f8d"
+    ],
+    "materials/Shaders/Rock.wgsl": [
+      "ccc6349e126b6882c639963dca872bfdd0fd3cd689ccbc88a24a0017b9c1ab37",
+      "72ddf65eb543072e5461f3896052b4d5802351a454352171e2f3cf343e85d7c2"
+    ]
+  },
+  "bb3d14593b288feb04e1617c6214f5747442afd7": {
+    "rain.wgsl": [
+      "e2f59dc80c291c3893091f7e80315d43b97e803f811ea523b8208c3d05686e98",
+      "e40e3a42821dcf93ef4647a9312bd76a719766a79f6dc1acbf133fe7e84432b5"
+    ],
+    "materials/Shaders/Rock.wgsl": [
+      "1c7b18105ba76d8a4b5e33847ed9ceabcd244ab3b91ac48a517801f0cafcb2e9",
+      "ccb0e63adc2537ff36e01d6dbb266a6c81892d33915b75eb964d5e7eadb5b79e"
+    ]
+  }
+}

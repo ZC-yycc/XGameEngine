@@ -62,13 +62,93 @@ def pairs(path):
     return head["binaries"]
 
 
+def series(pair_path, paths):
+    """按次复核，不允许用同一个进程的结果填充多轮。"""
+    verify(pair_path)
+    head = json.loads(pair_path.read_text(encoding="utf8").splitlines()[0])
+    assert len(paths) == 5
+    seen = set()
+    results = []
+    for path in paths:
+        row = json.loads(path.read_text(encoding="utf8"))
+        assert row["binary"] == head["binaries"][1]
+        starts = tuple(row["starts"])
+        assert starts not in seen
+        seen.add(starts)
+        summary = verify_drive(path, pair_path)
+        phases, worst, events = stages(row)
+        assert len(events) == 78 and phases["commit_ns"] == summary["commit_us"]
+        misses = []
+        for i, (start, step) in enumerate(zip(starts, row["frames"], strict=True)):
+            if (start + step) * 60 > (i + 1) * 10**9:
+                misses.append((i, round((start - i * 1e9 / 60) / 1000, 2), step / 1000))
+        assert len(misses) == summary["deadline_misses"]
+        results.append(dict(**summary, worst=worst, stages_ns=events[worst],
+                            step7233_ns=events[7233]["commit_ns"], misses=misses,
+                            over_steps=[i for i, e in events.items() if e["commit_ns"] > 1_000_000],
+                            peak_bytes=row["peak_sample_bytes"], ready_ns=row["stream"]["max_ready_ns"],
+                            poll_us=phases["poll_ns"]))
+    return results
+
+
+def confirmation(pair_path, paths):
+    """四组独立重测，依次反转先跑的一端，保留每一个进程的整条路线。"""
+    verify(pair_path)
+    head, *original = map(json.loads, pair_path.read_text(encoding="utf8").splitlines())
+    assert len(paths) == 4
+    samples = {}
+    seen = {tuple(r["frames"]) for r in original[:10]}
+
+    def measure(key, a, b):
+        samples.setdefault(key, []).append((a, b))
+
+    for i, path in enumerate(paths):
+        groups, paced = verify(path)
+        assert not paced
+        meta, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
+        expected = head["binaries"][::-1] if i % 2 else head["binaries"]
+        assert meta == {**head, "binaries": expected}
+        assert rows[10]["images"] == original[10]["images"]
+        assert rows[0]["world"] == original[0]["world"] and rows[0]["source"] == original[0]["source"]
+        for trial in range(5):
+            pair = rows[2 * trial:2 * trial + 2]
+            if (i + trial) % 2:
+                pair.reverse()
+            for variant, row in enumerate(pair):
+                assert meta["binaries"][row["variant"]] == head["binaries"][variant]
+                frames = tuple(row["frames"])
+                assert frames not in seen
+                seen.add(frames)
+            a, b = [stages(r)[0] for r in pair]
+            for phase in a:
+                if phase != "poll_ns":
+                    measure(phase.removesuffix("_ns") + "_p50_us", a[phase][0], b[phase][0])
+            old, new = [groups[r["variant"]][trial] for r in pair]
+            for key in ("commit", "boundary", "steady", "frame", "route_ms", "peak"):
+                measure(key, old[key], new[key])
+    return samples
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--program", type=Path)
     parser.add_argument("--map", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--series", type=Path, nargs=5, metavar="DRIVE")
+    group.add_argument("--confirm", type=Path, nargs=4, metavar="PAIRS")
     args = parser.parse_args()
+    if (args.series or args.confirm) and (args.baseline or args.map or args.program):
+        parser.error("多轮复核只读取配对和指定的记录文件")
+    if args.confirm:
+        for key, values in confirmation(args.path, args.confirm).items():
+            print(key, *map(median, zip(*values)), [round(x, 2) for x in compare(values)])
+        return
+    if args.series:
+        for path, result in zip(args.series, series(args.path, args.series), strict=True):
+            print(path.name, result)
+        return
     if args.program:
         if not args.map or not args.baseline:
             parser.error("采集需要 --map 和 --baseline")

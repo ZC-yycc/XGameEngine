@@ -430,6 +430,31 @@ cargo test --locked -p xgc-render --test shadows moving_origin_preserves -- --no
 - `stream` 记录整个进程的分区计数，包含第零步。队列、读取和解码是各任务时间之和，解码含摘要、反序列化和行装配。`max_ready_ns` 是单任务从派发到装配完毕的最长时间。`late` 为进入边界时尚未就绪的次数，不含第零步。CPU 压力路线不休眠，节拍路线每米按 1/60 秒排期，两者都按已知路线提前请求下一组。
 - `peak_sample_bytes` 取每隔约 10 ms 查询 Windows 进程峰值工作集得到的最大值，可能漏掉进程退出前的最后增长。原文件预算只限制未卸载、待提交和在途单元对应的源字节。工作集、分配量和显存需另计。
 
+### 分区提交分项与往返画面
+
+沿用以上构建与目录。版本见[分项与往返实测](../../Docs/决策记录.md#分区提交分项与往返画面)。使用相同场景和着色器的两端做五对交替。采集 `cell_route.py` 时加 `--paired-paced`。另用 `python -B -X utf8 bench/engines/cell_commit.py <新文件> --baseline bench/evidence/cells-columns.jsonl --program <程序> --map <目录>` 单独采集完整 60 Hz 路线，候选连续执行五次，每次用不同路径。每轮 9,985 步，启动时间和进程工作集单独记录。复算已存结果时在 PowerShell 运行以下命令。
+
+```powershell
+$files = 1..5 | ForEach-Object { "bench/evidence/cell-batch-drive-$_.json" }
+$pairs = 1..4 | ForEach-Object { "bench/evidence/cell-confirm-$_.jsonl" }
+python -B -X utf8 bench/engines/cell_commit.py bench/evidence/cell-profile-drive.json --baseline bench/evidence/cells-columns.jsonl
+python -B -X utf8 bench/engines/cell_route.py bench/evidence/cells-batch.jsonl
+python -B -X utf8 bench/engines/cell_commit.py bench/evidence/cells-batch.jsonl
+python -B -X utf8 bench/engines/cell_commit.py bench/evidence/cells-batch.jsonl --series @files
+python -B -X utf8 bench/engines/cell_commit.py bench/evidence/cells-batch.jsonl --confirm @pairs
+python -B -X utf8 bench/engines/cell_motion.py
+```
+
+- `commits` 与 `events` 逐项对应。校验含待装入行平移，平移单列常驻世界，卸载含句柄和组件列移除，追加含装入及临时世界释放。物理同步在求解器锁内计时。提交总时长扣去这五项是宿主整理、锁等待和调用等剩余开销。非跨区轮询见 `polls`。跨区时数组对应位置填零，实际轮询算入准备时间。
+- [五轮复核](engines/cell_commit.py)以两端配对文件中候选程序的 SHA-256、数据索引和最终世界为准，逐轮检查 78 个边界、预取与资源计数。起步序列不得重复。报告分开列出提交超过 1 ms 的步号和超过下一步期限的步号，后者附起步偏移和执行时长，单位微秒。无休眠压力与 321 步短路线的比较用配对差幅中位数及 10,000 次整对重采样区间。
+- 画面采集使用 Window 互斥。在 PowerShell 7 中运行 `& <程序> <目录> motion > <新文件>`。每帧在同一世界位置渲染两遍，分别常驻两个邻域的并集与实际换区。逐帧校验路面身份和距离、四级方向光阴影、绘制次数、TAA 历史与图像摘要。`total` 为两图 RGB 逐通道绝对差的总和，`motion` 为相邻帧两图有符号差值之差的绝对值总和，`peak` 是单通道最大差。前两项除以 172,800 得每通道平均码值。离屏读回不计入性能对照。
+
+独立确认另用 `cell_route.py` 采四组，不加节拍选项。按旧新、新旧、旧新、新旧安排各组的 `--binaries`，共 20 对，不并入最初五对。每个进程保留全部时间和工作量。确认脚本核对程序顺序、相同索引、状态和画面，拒绝重复的时间序列。输出分项 P50 和提交、跨区步、普通步、全步的 P99 均为微秒，整程累计用毫秒，进程峰值用 MiB。
+
+在 Window 互斥下用 `cargo test --locked -p xgc-cli --test project_shader -- --nocapture` 核对原生场景、目录包、单文件包的真实像素。再用 `cargo test --locked -p xgc-render --test project_shader` 验证项目 WGSL 在极值单元的周期坐标与热更新。两者都需可用的 GPU。
+
+独占回归在 Measure 内设置 `RUST_TEST_THREADS=1`，运行 `cargo test --locked --release -p xgc-host -p xgc-sim --features xgc-host/window-input,xgc-host/window-audio --test scene_idle --test hierarchy_grid -- --ignored --nocapture`。层级复测使用同次编译得到的 `hierarchy_grid` 可执行文件，参数为 `--ignored --nocapture --test-threads=1`，连续启动十次。校验二进制摘要与每轮世界哈希，按每轮 100 个值中的第 99 小值统计。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

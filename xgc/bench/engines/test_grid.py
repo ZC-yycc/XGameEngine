@@ -7,6 +7,8 @@ from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
+import cell_commit
+import cell_motion
 import cell_route
 import frame_phases
 import origin_route
@@ -20,9 +22,90 @@ from analyze import summarize
 from parallel import check_workers, paired_delta
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
+CELL_SHADERS = json.loads((EVIDENCE / "cell-surface-inputs.json").read_text(encoding="utf8"))
+LOCAL = CELL_SHADERS["a5d4d8a5456e4ad92af137f88e3e819f6e4db5a3"]
+ANCHORED = CELL_SHADERS["bb3d14593b288feb04e1617c6214f5747442afd7"]
 
 
 class GridTests(unittest.TestCase):
+    def test_cell_commit_series(self):
+        base = EVIDENCE / "cells-columns.jsonl"
+        before = EVIDENCE / "cell-profile-drive.json"
+        pre = cell_route.verify_drive(before, base)
+        raw = json.loads(before.read_text(encoding="utf8"))
+        steps, worst, events = cell_commit.stages(raw)
+        self.assertEqual(pre["commit_us"], steps["commit_ns"])
+        self.assertIn(7233, events)
+        self.assertEqual(events[worst]["commit_ns"], max(e["commit_ns"] for e in events.values()))
+        raw["commits"][1]["append_ns"] = raw["events"][1][5] + 1
+        with self.assertRaises(AssertionError):
+            cell_commit.stages(raw)
+
+        paired = EVIDENCE / "cells-batch.jsonl"
+        meta, *rows = map(json.loads, paired.read_text(encoding="utf8").splitlines())
+        control, *reference = map(json.loads, base.read_text(encoding="utf8").splitlines())
+        self.assertEqual(meta["cells"], control["cells"])
+        self.assertEqual(meta["index_sha256"], control["index_sha256"])
+        for r in rows:
+            self.assertEqual(r["source"], reference[0]["source"])
+            if not r["images"]:
+                cell_commit.stages(r)
+        self.assertEqual(rows[10]["images"], reference[10]["images"])
+        self.assertEqual(len(rows), 22)
+        blocks = [EVIDENCE / f"cell-confirm-{i}.jsonl" for i in range(1, 5)]
+        values = cell_commit.confirmation(paired, blocks)
+        self.assertEqual(len(values["commit"]), 20)
+        self.assertTrue(all(len(v) == 20 and min(min(pair) for pair in v) > 0 for v in values.values()))
+        with self.assertRaises(AssertionError):
+            cell_commit.confirmation(paired, blocks[:2] * 2)
+
+        paths = [EVIDENCE / f"cell-batch-drive-{i}.json" for i in range(1, 6)]
+        for trial in cell_commit.series(paired, paths):
+            self.assertEqual(trial["over_budget"], len(trial["over_steps"]))
+            self.assertEqual(trial["commit_us"][1], trial["stages_ns"]["commit_ns"] / 1000)
+        with self.assertRaises(AssertionError):
+            cell_commit.series(paired, [paths[0]] * 5)
+
+    def test_cell_hierarchy_repeats(self):
+        raw = (EVIDENCE / "cell-hierarchy-repeat.txt").read_text(encoding="utf8").splitlines()
+        self.assertEqual(len(raw), 31)
+        self.assertTrue(raw[0].startswith("sha256=") and len(bytes.fromhex(raw[0][7:])) == 32)
+        control = (EVIDENCE / "cell-batch-regression.txt").read_text(encoding="utf8").splitlines()
+        signatures = [line.split(" ns=")[0] for line in control if line.startswith("grid count=")]
+        self.assertEqual(len(signatures), 2)
+        times = [[], []]
+        for i in range(10):
+            self.assertEqual(raw[1 + i * 3], f"trial={i + 1}")
+            for mode, signature in enumerate(signatures):
+                row, data = raw[2 + i * 3 + mode].split(" ns=")
+                self.assertEqual(row, signature)
+                samples = sorted(json.loads(data))
+                self.assertEqual(len(samples), 100)
+                self.assertGreater(samples[0], 0)
+                times[mode].append(samples[98])
+        self.assertEqual(list(map(median, times)), [163700, 356800])
+
+    def test_cell_motion(self):
+        examples = EVIDENCE.parents[1] / "crates" / "xgc-render" / "examples"
+        for name, expected in ANCHORED.items():
+            text = (examples / name).read_text(encoding="utf8")
+            self.assertEqual(expected, [hashlib.sha256(text.replace("\n", eol).encode()).hexdigest()
+                                        for eol in ("\n", "\r\n")])
+            self.assertTrue(set(expected).isdisjoint(LOCAL[name]))
+        path = EVIDENCE / "cell-motion-world.json"
+        cell_motion.verify(path, EVIDENCE / "cell-motion-local.json")
+        control = json.loads(path.read_text(encoding="utf8"))
+        batch = EVIDENCE / "cell-motion-batch.json"
+        cell_motion.verify(batch, EVIDENCE / "cell-motion-local.json")
+        candidate = json.loads(batch.read_text(encoding="utf8"))
+        self.assertEqual(control["rain"], candidate["rain"])
+        for a, b in zip(control["runs"], candidate["runs"], strict=True):
+            self.assertEqual(a["frames"], b["frames"])
+        run = control["runs"][1]
+        run["frames"][16]["origin"]["x"] -= 1
+        with self.assertRaises(AssertionError):
+            cell_motion.sequence(run, (782, -781), 0, True)
+
     def test_paced_full_cell_route(self):
         path = EVIDENCE / "cells-drive.json"
         summary = cell_route.verify_drive(path, EVIDENCE / "cells-columns.jsonl")
@@ -556,6 +639,10 @@ class GridTests(unittest.TestCase):
                     if path.suffix == ".png":
                         files[path.relative_to(materials).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
                         continue
+                    # 这些窗口记录采集于整数原点引入之前。按采集时的文件摘要重建清单。
+                    if source_name == "materials" and path.relative_to(materials).as_posix() == "Shaders/Rock.wgsl":
+                        files["Shaders/Rock.wgsl"] = LOCAL["materials/Shaders/Rock.wgsl"][int(shader_eol == "\r\n")]
+                        continue
                     shader = path.suffix == ".wgsl"
                     source = render / "src/surface_default.wgsl" if identity and shader else path
                     line = shader_eol if shader else text_eol
@@ -578,6 +665,8 @@ class GridTests(unittest.TestCase):
             self.assertEqual(header.get("surface_all", False), surface_all)
             if shader in ("identity", "materials", "neutral", "coast"):
                 self.assertIn(header["surface_sha256"], set(self.material_digests(shader)))
+            elif shader == "examples/rain.wgsl":
+                self.assertIn(header["surface_sha256"], LOCAL["rain.wgsl"])
             elif shader:
                 source = EVIDENCE.parents[1] / "crates" / "xgc-render" / shader
                 # 工作树行尾由 Git 配置决定，证据保留当时实际加载的文件摘要。
