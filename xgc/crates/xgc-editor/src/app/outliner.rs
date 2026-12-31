@@ -29,7 +29,7 @@ pub(super) struct Tree {
     removal: Option<crate::hierarchy::Removal>,
     pub(super) flags: crate::scene_view::flags::SceneFlags,
     clipboard: Option<crate::authoring::Clipboard>,
-    instances: instances::Instances,
+    pub(super) instances: crate::prefab_ops::instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
     outline: Outline,
     pub(super) trail: crate::hierarchy::parenting::ParentTrail,

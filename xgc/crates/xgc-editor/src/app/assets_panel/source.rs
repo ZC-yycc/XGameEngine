@@ -15,7 +15,7 @@ impl EditorApp<'_> {
         // 再次定位时来源可能已被删除。先退出旧定位并核对清单，失败时不留下过期卡片。
         self.leave_source();
         self.refresh_assets();
-        let path = match self.tree.resolve_source(&self.state, id) {
+        let path = match self.tree.instances.resolve_source(&self.state, id) {
             Err(err) => {
                 self.status = Some(format!("Prefab source unavailable. {err}"));
                 return;

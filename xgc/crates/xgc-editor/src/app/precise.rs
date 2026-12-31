@@ -1,5 +1,6 @@
 //! 精确放置指定实例根的世界位置。悬浮工具不挤占当前视口，只有显式停靠才改变布局。
-use super::{placement::Prepared, theme::*, windows::Tab, EditorApp};
+use super::{theme::*, windows::Tab, EditorApp};
+use crate::prefab_ops::placement::{position, Prepared};
 use eframe::egui::{self, Ui};
 use xgc_render::Mat4;
 
@@ -37,14 +38,6 @@ impl Precise {
             self.clear_preview();
             self.path = path.to_owned();
         }
-    }
-
-    fn position(&self) -> Option<[f32; 3]> {
-        let [x, y, z] = self
-            .xyz
-            .each_ref()
-            .map(|s| s.trim().parse::<f32>().ok().filter(|v| v.is_finite()));
-        Some([x?, y?, z?])
     }
 }
 
@@ -111,7 +104,7 @@ impl EditorApp<'_> {
         {
             return false;
         }
-        let (Some(item), Some(root)) = (&self.precise.preview, self.precise.position()) else {
+        let (Some(item), Some(root)) = (&self.precise.preview, position(&self.precise.xyz)) else {
             return false;
         };
         item.paint_root(painter, rect, view, root);
@@ -233,7 +226,7 @@ impl EditorApp<'_> {
             }
             ui.colored_label(MUTED, "Root in meters. No snapping or surface offset.");
         });
-        let position = self.precise.position();
+        let position = position(&self.precise.xyz);
         if let Some(error) = &self.precise.error {
             ui.colored_label(GOLD, error);
         } else if position.is_none() {

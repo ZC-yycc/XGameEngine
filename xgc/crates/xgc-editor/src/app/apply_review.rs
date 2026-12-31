@@ -1,22 +1,10 @@
 //! 写回窗口持有只读计划。切换页签保留预览，明确确认时只提交原来的快照。
 use super::{project::display_path, theme::*, windows::Tab, EditorApp};
+use crate::prefab_ops::apply::{Group, Review};
 use crate::properties::describe;
-use crate::EditorState;
 use eframe::egui::{self, RichText, Ui};
-use std::path::{Path, PathBuf};
-use xgc_base::EntityId;
-use xgc_host::prefab::{PrefabApply, PrefabChange};
-use xgc_world::{Parent, Transform, WorldData};
-
-pub(super) struct Review {
-    plan: PrefabApply,
-    selection: EntityId,
-    root: EntityId,
-    placement: Option<Transform>,
-    parent: Option<EntityId>,
-    file: PathBuf,
-    draft: WorldData,
-}
+use std::path::Path;
+use xgc_host::prefab::PrefabChange;
 
 fn message(error: String) -> String {
     if error.is_ascii() {
@@ -38,6 +26,7 @@ fn message(error: String) -> String {
 
 impl EditorApp<'_> {
     pub(super) fn request_apply(&mut self) {
+        self.windows.confirm_pressed = false;
         self.windows.review = None;
         match Review::create(&self.state) {
             Err(err) => self.status = Some(message(err)),
@@ -65,20 +54,29 @@ impl EditorApp<'_> {
             });
             return;
         };
-        let stale = self.state.is_playing() || !review.matches(&self.state);
+        let stale = !review.current(&self.state);
         let mut apply = false;
         let mut refresh = false;
         let mut cancel = false;
         let narrow = ui.available_width() < 850.;
         let warning = "Undo cannot restore shared files. Save scene edits separately.";
         ui.horizontal_wrapped(|ui| {
-            let ready = !stale && !review.plan.changes().is_empty();
-            apply = ui
+            let ready = !stale && !review.plan().changes().is_empty();
+            let confirm = ui
                 .add_enabled_ui(ready, |ui| {
                     tool(ui, Icon::Save, "Apply Changes", INK, ready)
                 })
-                .inner
-                .clicked();
+                .inner;
+            // 重新预览会替换整个计划。即使按钮位置和编号相同，也不能继承上一次按下。
+            if ui.input(|i| i.pointer.primary_pressed()) {
+                self.windows.confirm_pressed =
+                    ready && (confirm.is_pointer_button_down_on() || confirm.clicked());
+            }
+            let released = ui.input(|i| i.pointer.primary_released());
+            apply = confirm.clicked() && (!released || self.windows.confirm_pressed);
+            if released {
+                self.windows.confirm_pressed = false;
+            }
             cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
             refresh = ui
                 .add_enabled(
@@ -106,7 +104,12 @@ impl EditorApp<'_> {
                 .review
                 .take()
                 .expect("A visible review has a plan");
-            self.status = Some(review.commit(&mut self.state).unwrap_or_else(message));
+            self.status = Some(
+                review
+                    .commit(&mut self.state)
+                    .map(|count| format!("Applied {count} members. Save the scene separately."))
+                    .unwrap_or_else(message),
+            );
             self.windows.close(Tab::PrefabReview);
             self.tree.refresh_sources();
         }
@@ -117,45 +120,11 @@ impl EditorApp<'_> {
 }
 
 impl Review {
-    fn create(state: &EditorState) -> Result<Self, String> {
-        let plan = state.plan_selected_prefab()?;
-        let selection = state.selected().expect("Plan verified selection");
-        let world = state.world();
-        let root = world.prefab_root(selection)?;
-        let key = world.key(root).expect("Plan verified root");
-        Ok(Self {
-            plan,
-            selection,
-            root,
-            parent: world.get::<Parent>(key).map(|v| v.entity),
-            placement: world.get::<Transform>(key).cloned(),
-            file: state.path().expect("Plan verified scene").to_owned(),
-            draft: world.world_data(),
-        })
-    }
-
-    fn matches(&self, state: &EditorState) -> bool {
-        state.selected() == Some(self.selection)
-            && state.path() == Some(&self.file)
-            && state.world().revision() == self.draft.revision
-    }
-
-    fn commit(self, state: &mut EditorState) -> Result<String, String> {
-        // 撤销后可走到修订号相同的另一条分支，不能只依赖 revision。
-        if !self.matches(state) || state.world().world_data() != self.draft {
-            return Err("Scene, selection or draft changed. Preview again.".into());
-        }
-        let count = state.commit_prefab(self.plan)?;
-        Ok(format!(
-            "Applied {count} members. Save the scene separately."
-        ))
-    }
-
     fn show(&self, ui: &mut Ui) {
         ui.separator();
         if ui.available_width() >= 1050. {
             ui.columns(2, |cols| {
-                self.scroll(&mut cols[0], "changes", Self::changes);
+                self.scroll(&mut cols[0], "changes", Self::show_changes);
                 cols[1].columns(2, |right| {
                     self.scroll(&mut right[0], "ignored", Self::ignored);
                     self.scroll(&mut right[1], "shared", Self::shared);
@@ -163,7 +132,7 @@ impl Review {
             });
         } else {
             self.scroll(ui, "stack", |preview, ui| {
-                preview.changes(ui);
+                preview.show_changes(ui);
                 ui.separator();
                 preview.ignored(ui);
                 ui.separator();
@@ -174,7 +143,7 @@ impl Review {
 
     fn scroll(&self, ui: &mut Ui, id: &str, body: impl FnOnce(&Self, &mut Ui)) {
         egui::ScrollArea::vertical()
-            .id_salt((id, self.selection, self.draft.revision, self.plan.asset()))
+            .id_salt((id, self.selection.entity, self.plan().asset()))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -183,8 +152,8 @@ impl Review {
             });
     }
 
-    fn changes(&self, ui: &mut Ui) {
-        let plan = &self.plan;
+    fn show_changes(&self, ui: &mut Ui) {
+        let plan = self.plan();
         ui.horizontal_wrapped(|ui| {
             icon(ui, Icon::Layers, GOLD);
             ui.strong("Apply to Prefab");
@@ -192,7 +161,7 @@ impl Review {
                 MUTED,
                 format!(
                     "Selection #{}    {} members after applying",
-                    self.selection,
+                    self.selection.entity,
                     plan.members()
                 ),
             );
@@ -249,19 +218,19 @@ impl Review {
         if plan.changes().is_empty() {
             ui.label("No changes to apply. Root placement stays in the scene.");
         }
-        for (group, title) in ["Added", "Removed", "Changed values"].iter().enumerate() {
-            let rows = || {
-                plan.changes()
-                    .iter()
-                    .filter(|change| change_group(change) == group)
-            };
+        for (group, title) in [
+            (Group::Added, "Added"),
+            (Group::Removed, "Removed"),
+            (Group::Changed, "Changed values"),
+        ] {
+            let rows = || self.changes(group);
             let count = rows().count();
             if count == 0 {
                 continue;
             }
             ui.horizontal(|ui| {
-                ui.strong(*title);
-                ui.colored_label(MUTED, format!("{count}  ·  By source ID"));
+                ui.strong(title);
+                ui.colored_label(MUTED, format!("{count} by source ID"));
             });
             for (i, change) in rows().enumerate() {
                 ui.push_id((title, i), |ui| show_change(ui, change));
@@ -305,7 +274,7 @@ impl Review {
     }
 
     fn shared(&self, ui: &mut Ui) {
-        let plan = &self.plan;
+        let plan = self.plan();
         ui.horizontal(|ui| {
             ui.strong("Shared instances");
             ui.colored_label(BLUE, plan.shared_instances().len().to_string());
@@ -339,15 +308,6 @@ impl Review {
                 ui.label(display_path(path));
             }
         }
-    }
-}
-
-fn change_group(change: &PrefabChange) -> usize {
-    match change {
-        PrefabChange::Member { added, .. } | PrefabChange::Component { added, .. } => {
-            usize::from(!added)
-        }
-        PrefabChange::Field { .. } => 2,
     }
 }
 

@@ -16,8 +16,8 @@ Timeline	分支新增	UI18	演出预览结束后恢复开始状态	演出状态�
 Loading	分支新增	UI23	在模拟步之间切换 Dawnline 场景，核对交接	当前世界、目标场景	取消后旧世界继续可用	app::hierarchy_tests::loading::loading_scene_dawnline_between_steps	待设计	未验
 MaterialPlan	分支新增	UI20	对照材质批改与 MCP 保存的场景字节	场景材质覆盖、MCP 输出	确认前不覆盖来源	app::hierarchy_tests::material_plan::material_plan_compare_mcp_and_editor_saved_documents	待设计	未验
 ReplayReview	分支新增	UI23	从日志打开回放，错误路径允许恢复	回放报告、日志路径	错误后能重新选择路径	app::hierarchy_tests::replay_report::replay_report_open_from_log_and_recover_after_invalid_path	待设计	未验
-PrefabReview	原有	UI20	隐藏后保留预制体复核方案，关闭后丢弃，换目标要求刷新	实例来源、待写回方案	关闭后重新复核	app::hierarchy_tests::apply::review_survives_hiding_but_closing_forgets_the_plan_and_selection_requires_refresh	待设计	未验
-Placement	原有	UI20	精确输入放置位置，保留草稿且只提交一棵子树	放置草稿、实例子树	重开时检查位置和实例数	app::hierarchy_tests::placement::precise_coordinates_keep_draft_and_commit_exactly_one_tree	待设计	未验
+PrefabReview	原有	UI20	隐藏后保留预制体复核方案，关闭后丢弃，换目标要求刷新	实例来源、待写回方案	关闭后重新复核	app::hierarchy_tests::apply::review_survives_hiding_but_closing_forgets_the_plan_and_selection_requires_refresh	UI20 待接新入口	prefab_ops::tests::stale_review_never_uses_a_reopened_or_reselected_target，待验新入口
+Placement	原有	UI20	精确输入放置位置，保留草稿且只提交一棵子树	放置草稿、实例子树	重开时检查位置和实例数	app::hierarchy_tests::placement::precise_coordinates_keep_draft_and_commit_exactly_one_tree	UI20 待接新入口	prefab_ops::tests::precise_coordinates_and_surface_snap_preserve_one_placement_transaction，待验新入口
 Projects	原有	UI21	创建或导入失败时保留草稿及原文件	目标目录、创建或导入草稿	失败不改已有文件	app::hierarchy_tests::projects::existing_files_and_draft_survive_create_or_import_errors	待设计	未验
 Copy	原有	UI21	另存工程复核后草稿或目标变化，拒绝旧确认	复制源、目标、复核结果	草稿或目标变化后重新复核	app::hierarchy_tests::projects::copy::changed_draft_or_new_destination_must_not_commit_a_stale_review	待设计	未验
 SaveScene	原有	UI21	首次保存拒绝已有文件，再次保存使用刚创建的路径	场景路径、首次落盘文件	冲突时保留草稿与旧文件	app::hierarchy_tests::unsaved::first_save_requires_a_new_file_then_regular_save_uses_that_path	待设计	未验
@@ -247,3 +247,47 @@ Inspector	通用	UI18	按文档、单位和声明搜索，查看其他组件与�
 Inspector	通用	UI18	复制两个长路径和拒载原文	插件声明与实例	不改变授权与撤销历史	app::inspector::tests::project_parity::project_plugins::plugin_reason_and_long_paths_are_readable_and_copy_exactly	UI18 待接新入口	properties::plugins::tests::rejection_report_rechecks_original_files_without_changing_permission，待验新入口
 Inspector	通用	UI18	按清单归属浏览组件并重验全部文件	插件声明与实例	其他库出错也须拒绝，恢复后允许再验	app::inspector::tests::project_parity::project_plugins::plugin_source_uses_owning_declaration_and_refresh_checks_the_whole_project	UI18 待接新入口	properties::plugins::tests::registry_tracks_owner_fields_and_only_current_instances，待验新入口
 Inspector	通用	UI18	检查器与 MCP 编辑相同插件字段并核对存盘字节	插件声明与实例	拒载不改草稿，撤销和重做各一步	app::inspector::tests::project_parity::project_plugins::registered_plugin_inspector_and_mcp_save_identical_scene_bytes_without_a_dll	UI18 待接新入口	待验检查器与 MCP 编辑相同插件字段并核对存盘字节
+PrefabReview	通用	UI20	修改草稿或关闭复核窗口，原确认失效	来源、实例及共享场景	重新预览后才可提交	app::hierarchy_tests::apply::changing_the_draft_or_closing_the_window_abandons_preview	UI20 待接新入口	prefab_ops::tests::stale_review_never_uses_a_reopened_or_reselected_target，待验新入口
+PrefabReview	通用	UI20	预览后外部改写来源，确认被拒绝	来源、实例及共享场景	保留外部编辑和当前草稿	app::hierarchy_tests::apply::confirmation_never_replans_over_an_external_edit	UI20 待接新入口	prefab_ops::tests::conflicts_never_substitute_a_new_plan_or_recover_in_preview，待验新入口
+PrefabReview	通用	UI20	预览字段后新增共享实例，拒绝原确认	来源、实例及共享场景	重新核对影响范围再提交	app::hierarchy_tests::apply::field_apply_rejects_a_new_shared_instance_created_after_the_preview	UI20 待接新入口	prefab_ops::tests::conflicts_never_substitute_a_new_plan_or_recover_in_preview，待验新入口
+PrefabReview	通用	UI20	确认前分开核对字段差异和实例位置	来源、实例及共享场景	位置不写回来源	app::hierarchy_tests::apply::fields_and_root_placement_are_projected_before_confirm	UI20 待接新入口	prefab_ops::tests::review_projects_only_authored_fields_and_respects_selection_over_pin，待验新入口
+PrefabReview	通用	UI20	预览新增叶成员并取消，再确认和撤销	来源、实例及共享场景	取消不领号，撤销仅解除草稿关联	app::hierarchy_tests::apply::leaf_cancel_does_not_issue_ids_and_undo_only_removes_draft_link	UI20 待接新入口	prefab_ops::tests::new_member_reserves_once_and_undo_only_removes_its_draft_link，待验新入口
+PrefabReview	通用	UI20	检查未决事务和无变化的预览	来源、实例及共享场景	预览不恢复事务，不写空变更	app::hierarchy_tests::apply::preview_neither_recovers_pending_transactions_nor_submits_unchanged_assets	UI20 待接新入口	prefab_ops::tests::conflicts_never_substitute_a_new_plan_or_recover_in_preview，待验新入口
+PrefabReview	通用	UI20	核对间接变体实例，改写中间层后拒绝确认	来源、实例及共享场景	不覆盖改变的变体	app::hierarchy_tests::apply::preview_tracks_indirect_variant_instances_and_rejects_a_changed_layer	UI20 待接新入口	prefab_ops::tests::preview_tracks_indirect_variant_instances_and_rejects_a_changed_layer，待验新入口
+PrefabReview	通用	UI20	三档复核来源、差异和影响实例	来源、实例及共享场景	预览不写工程	app::hierarchy_tests::apply::preview_xgame_at_three_widths	UI20 待接新入口	待验三档复核来源、差异和影响实例
+PrefabReview	通用	UI20	只列出解除关联的场景并保留实体	来源、实例及共享场景	清理历史中的旧关联，撤销不复活已移除来源	app::hierarchy_tests::apply::removal_lists_only_files_detaching_members_and_keeps_entities	UI20 待接新入口	prefab_ops::tests::removal_detaches_saved_members_across_scenes_and_cleans_history，待验新入口
+PrefabReview	通用	UI20	复核共享根和忽略的位置，仍能操作场景	来源、实例及共享场景	草稿改变后重新预览	app::hierarchy_tests::apply::review_exposes_shared_roots_and_ignored_placement_without_blocking_scene	UI20 待接新入口	待验复核共享根和忽略的位置，仍能操作场景
+Hierarchy	通用	UI20	从成员菜单跳转到真实实例根	实例成员、来源与覆盖	禁止选中无关行	app::hierarchy_tests::instances::child_menu_selects_real_root_and_never_selects_an_unrelated_row	UI20 待接新入口	待验从成员菜单跳转到真实实例根
+Hierarchy	通用	UI20	按组件查询并核对视口	实例成员、来源与覆盖	查询不得移动机位	app::hierarchy_tests::instances::component_queries_cannot_move_the_viewport	UI20 待接新入口	待验按组件查询并核对视口
+Hierarchy	通用	UI20	从来源返回后再清空查询	实例成员、来源与覆盖	第一次退出保留对象查询	app::hierarchy_tests::instances::escape_returns_from_source_before_clearing_the_object_query	UI20 待接新入口	待验从来源返回后再清空查询
+Hierarchy	通用	UI20	刷新后重新核对来源	实例成员、来源与覆盖	不改变草稿	app::hierarchy_tests::instances::explicit_refresh_rechecks_source_and_keeps_the_draft_untouched	UI20 待接新入口	待验刷新后重新核对来源
+Hierarchy	通用	UI20	仅显示匹配的实例成员	实例成员、来源与覆盖	退出筛选恢复选择	app::hierarchy_tests::instances::instance_filter_keeps_matching_members_and_restores_selection	UI20 待接新入口	待验仅显示匹配的实例成员
+Hierarchy	通用	UI20	三档核对筛选、覆盖与来源路径	实例成员、来源与覆盖	退出恢复原场景	app::hierarchy_tests::instances::instance_source_at_three_widths	UI20 待接新入口	待验三档核对筛选、覆盖与来源路径
+Hierarchy	通用	UI20	按 GUID 定位来源	实例成员、来源与覆盖	保持筛选及放置状态	app::hierarchy_tests::instances::locate_source_by_guid_without_replacing_filters_or_placement	UI20 待接新入口	待验按 GUID 定位来源
+Hierarchy	通用	UI20	丢失来源时关闭已打开的卡片	实例成员、来源与覆盖	不得沿用旧预览	app::hierarchy_tests::instances::missing_source_closes_a_previous_preview_of_the_same_asset	UI20 待接新入口	待验丢失来源时关闭已打开的卡片
+Hierarchy	通用	UI20	筛选实例时排除组件同名的插件对象	实例成员、来源与覆盖	退出后恢复对象行	app::hierarchy_tests::instances::only_instances_excludes_a_plugin_with_a_similar_component_name	UI20 待接新入口	待验筛选实例时排除组件同名的插件对象
+Hierarchy	通用	UI20	只在有可写回差异的成员与折叠根上显示标记	实例成员、来源与覆盖	撤销后清除标记	app::hierarchy_tests::instances::only_projected_changes_mark_the_member_and_folded_root	UI20 待接新入口	prefab_ops::tests::overrides_follow_one_root_and_invalidate_after_reopening，待验新入口
+Hierarchy	通用	UI20	来源失效时拒绝同名替代文件	实例成员、来源与覆盖	保持原关联	app::hierarchy_tests::instances::stale_source_must_not_silently_open_another_file_with_the_same_name	UI20 待接新入口	待验来源失效时拒绝同名替代文件
+Hierarchy	通用	UI20	编辑成员后同步更新根与成员摘要	实例成员、来源与覆盖	不污染其他实例	app::hierarchy_tests::instances::typed_member_edit_updates_the_member_and_root_summary	UI20 待接新入口	prefab_ops::tests::overrides_follow_one_root_and_invalidate_after_reopening，待验新入口
+Hierarchy	通用	UI20	写回后按新来源重算共享实例差异	实例成员、来源与覆盖	写回前不提前标记其他实例	app::hierarchy_tests::instances::writing_back_invalidates_source_without_marking_other_instances_early	UI20 待接新入口	prefab_ops::tests::overrides_follow_one_root_and_invalidate_after_reopening，待验新入口
+Placement	通用	UI20	取消拖动清除预览，视口外松开不创建对象	放置草稿和实例子树	不领号，不记历史	app::hierarchy_tests::placement::placement_cancel_drag_immediately_clears_and_drop_outside_does_nothing	UI20 待接新入口	待验取消拖动清除预览，视口外松开不创建对象
+Placement	通用	UI20	落点确认前来源变动，要求重新预览	放置草稿和实例子树	不领取编号	app::hierarchy_tests::placement::placement_changed_source_requires_new_preview	UI20 待接新入口	prefab_ops::tests::placement_rejects_reopened_scenes_and_changed_sources_before_allocating，待验新入口
+Placement	通用	UI20	从卡片或拖动到场景，检查落点与实例	放置草稿和实例子树	取消不改草稿，放置后可一步撤销	app::hierarchy_tests::placement::placement_from_card_and_drag_in_scene	UI20 待接新入口	待验从卡片或拖动到场景，检查落点与实例
+Placement	通用	UI20	右键拖动保持观察操作	放置草稿和实例子树	不生成实例	app::hierarchy_tests::placement::placement_right_drag_never_commits	UI20 待接新入口	待验右键拖动保持观察操作
+Placement	通用	UI20	从卡片输入精确位置后替换来源，拒绝放置	放置草稿和实例子树	重新预览前不领号	app::hierarchy_tests::placement::precise_card_cannot_place_an_unseen_replacement	UI20 待接新入口	prefab_ops::tests::placement_rejects_reopened_scenes_and_changed_sources_before_allocating，待验新入口
+Placement	通用	UI20	手填路径预览后替换来源，拒绝提交	放置草稿和实例子树	重新预览前不领号	app::hierarchy_tests::placement::precise_manual_source_cannot_be_replaced_before_commit	UI20 待接新入口	prefab_ops::tests::placement_rejects_reopened_scenes_and_changed_sources_before_allocating，待验新入口
+Placement	通用	UI20	资源窗口开闭时核对精确放置目标	放置草稿和实例子树	工具展开不改变落点	app::hierarchy_tests::placement::precise_toolbar_preserves_projected_target_with_or_without_browser	UI20 待接新入口	待验资源窗口开闭时核对精确放置目标
+Toolbar	通用	UI20	从放置副本将结构覆盖与脚本顺序写回来源	预制体、工程清单和场景	核对场景、来源及未改动的清单	app::toolbar::tests::structural_apply::toolbar_structural_apply_native_project	UI20 待接新入口	待验从放置副本将结构覆盖与脚本顺序写回来源
+Toolbar	通用	UI20	在原生工程放置、编辑并保存实例	预制体、工程清单和场景	只改当前场景和领号清单	app::toolbar::tests::toolbar_prefab_edit_native_project	UI20 待接新入口	待验在原生工程放置、编辑并保存实例
+Toolbar	通用	UI20	工具栏放置子树后选中实例根	预制体、工程清单和场景	一次撤销移除整棵子树	app::toolbar::tests::toolbar_prefab_placement_is_one_edit	UI20 待接新入口	prefab_ops::tests::precise_coordinates_and_surface_snap_preserve_one_placement_transaction，待验新入口
+Toolbar	通用	UI20	拒绝没有根变换的预制体	预制体、工程清单和场景	不得写入不完整实例	app::toolbar::tests::toolbar_prefab_placement_without_transform_is_rejected	UI20 待接新入口	待验拒绝没有根变换的预制体
+Toolbar	通用	UI20	在写回副本还原另一实例并核对结构和脚本	预制体、工程清单和场景	只改场景，不改来源	app::toolbar::tests::toolbar_prefab_revert_native_project	UI20 待接新入口	待验在写回副本还原另一实例并核对结构和脚本
+PrefabReview	通用	UI20	三档查看事件变体的绑定和影响范围	来源、实例及共享场景	预览不提交	app::hierarchy_tests::apply::events::variant_event_at_three_widths	UI20 待接 Core 与新入口	待验三档查看事件变体的绑定和影响范围
+PrefabReview	通用	UI20	确认前核对事件变体绑定	来源、实例及共享场景	取消不写入来源	app::hierarchy_tests::apply::events::variant_event_preview_shows_binding_before_commit	UI20 待接 Core 与新入口	待验确认前核对事件变体绑定
+PrefabReview	通用	UI20	预览时指出事件变体绑定冲突	来源、实例及共享场景	阻止确认并保留原文件	app::hierarchy_tests::apply::events::variant_event_preview_stops_conflict_before_confirm	UI20 待接 Core 与新入口	待验预览时指出事件变体绑定冲突
+PrefabReview	通用	UI20	三档查看动画图变体的绑定和影响范围	来源、实例及共享场景	预览不提交	app::hierarchy_tests::apply::graph::variant_graph_at_three_widths	UI20 待接 Core 与新入口	待验三档查看动画图变体的绑定和影响范围
+PrefabReview	通用	UI20	确认前核对动画图变体绑定	来源、实例及共享场景	取消不写入来源	app::hierarchy_tests::apply::graph::variant_graph_preview_shows_binding_before_commit	UI20 待接 Core 与新入口	待验确认前核对动画图变体绑定
+PrefabReview	通用	UI20	预览时指出动画图变体绑定冲突	来源、实例及共享场景	阻止确认并保留原文件	app::hierarchy_tests::apply::graph::variant_graph_preview_stops_conflict_before_confirm	UI20 待接 Core 与新入口	待验预览时指出动画图变体绑定冲突
+PrefabReview	通用	UI20	三档查看LOD变体的绑定和影响范围	来源、实例及共享场景	预览不提交	app::hierarchy_tests::apply::lod::variant_lod_at_three_widths	UI20 待接 Core 与新入口	待验三档查看LOD变体的绑定和影响范围
+PrefabReview	通用	UI20	确认前核对LOD变体绑定	来源、实例及共享场景	取消不写入来源	app::hierarchy_tests::apply::lod::variant_lod_preview_shows_binding_before_commit	UI20 待接 Core 与新入口	待验确认前核对LOD变体绑定
+PrefabReview	通用	UI20	预览时指出LOD变体绑定冲突	来源、实例及共享场景	阻止确认并保留原文件	app::hierarchy_tests::apply::lod::variant_lod_preview_stops_conflict_before_confirm	UI20 待接 Core 与新入口	待验预览时指出LOD变体绑定冲突

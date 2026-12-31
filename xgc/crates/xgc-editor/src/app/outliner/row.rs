@@ -39,7 +39,7 @@ pub(super) fn symbol(world: &World, key: xgc_base::EntityKey) -> (Icon, egui::Co
 pub(super) struct Entry<'a> {
     pub state: &'a crate::EditorState,
     pub flags: Option<&'a crate::scene_view::flags::SceneFlags>,
-    pub instance: Option<super::instances::Description<'a>>,
+    pub instance: Option<crate::prefab_ops::instances::Description<'a>>,
     pub row: EntityRow,
     pub depth: usize,
     pub stride: f32,

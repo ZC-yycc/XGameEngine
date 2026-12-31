@@ -1,16 +1,120 @@
 //! 编辑器仅在共享资产事务成功后切换草稿及撤销历史。
 
-use xgc_host::prefab::PrefabApply;
+use std::{path::PathBuf, sync::Arc};
+use xgc_base::EntityId;
+use xgc_host::prefab::{PrefabApply, PrefabChange};
+use xgc_world::{Parent, Transform, WorldData};
+
+/// 工具栏跟随层级选择，与锁定的 Inspector 可以指向不同对象。
+pub(crate) struct Selection {
+    context: Arc<()>,
+    pub(crate) entity: EntityId,
+    revision: u64,
+}
+
+impl Selection {
+    pub(crate) fn capture(state: &EditorState) -> Option<Self> {
+        Some(Self {
+            entity: state.selected()?,
+            context: state.edit_context.clone(),
+            revision: state.world().revision(),
+        })
+    }
+
+    pub(crate) fn current(&self, state: &EditorState) -> bool {
+        !state.is_playing()
+            && Arc::ptr_eq(&self.context, &state.edit_context)
+            && state.selected() == Some(self.entity)
+            && state.world().revision() == self.revision
+    }
+}
+
+pub(crate) struct Review {
+    plan: PrefabApply,
+    pub(crate) selection: Selection,
+    pub(crate) root: EntityId,
+    pub(crate) placement: Option<Transform>,
+    pub(crate) parent: Option<EntityId>,
+    file: PathBuf,
+    draft: WorldData,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Group {
+    Added,
+    Removed,
+    Changed,
+}
+
+impl Group {
+    fn of(change: &PrefabChange) -> Self {
+        match change {
+            PrefabChange::Member { added, .. } | PrefabChange::Component { added, .. } => {
+                if *added {
+                    Self::Added
+                } else {
+                    Self::Removed
+                }
+            }
+            PrefabChange::Field { .. } => Self::Changed,
+        }
+    }
+}
+
+impl Review {
+    pub(crate) fn create(state: &EditorState) -> Result<Self, String> {
+        let plan = state.prepare_prefab()?;
+        let selection = Selection::capture(state).ok_or("No entity selected")?;
+        let world = state.world();
+        let root = world.prefab_root(selection.entity)?;
+        let key = world.key(root).ok_or("Missing instance root")?;
+        Ok(Self {
+            plan,
+            selection,
+            root,
+            parent: world.get::<Parent>(key).map(|p| p.entity),
+            placement: world.get::<Transform>(key).cloned(),
+            file: state.path().ok_or("Save the scene first")?.to_owned(),
+            draft: world.world_data(),
+        })
+    }
+
+    pub(crate) fn plan(&self) -> &PrefabApply {
+        &self.plan
+    }
+
+    pub(crate) fn changes(&self, group: Group) -> impl Iterator<Item = &PrefabChange> {
+        self.plan
+            .changes()
+            .iter()
+            .filter(move |change| Group::of(change) == group)
+    }
+
+    pub(crate) fn current(&self, state: &EditorState) -> bool {
+        self.selection.current(state) && state.path() == Some(&self.file)
+    }
+
+    pub(crate) fn commit(self, state: &mut EditorState) -> Result<usize, String> {
+        // 额外核对完整草稿，不能在确认时重新生成影响范围不同的计划。
+        if !self.current(state) || state.world().world_data() != self.draft {
+            return Err("Scene, selection or draft changed. Preview again.".into());
+        }
+        if self.plan.changes().is_empty() {
+            return Err("No changes to apply.".into());
+        }
+        state.commit_prefab(self.plan)
+    }
+}
 
 use crate::{EditorState, HistoryEntry};
 
 impl EditorState {
     pub fn apply_selected_prefab(&mut self) -> Result<usize, String> {
-        let plan = self.plan_selected_prefab()?;
+        let plan = self.prepare_prefab()?;
         self.commit_prefab(plan)
     }
 
-    pub(crate) fn plan_selected_prefab(&self) -> Result<PrefabApply, String> {
+    fn prepare_prefab(&self) -> Result<PrefabApply, String> {
         if self.is_playing() {
             return Err("Stop Play before applying prefabs".into());
         }
@@ -28,7 +132,7 @@ impl EditorState {
         )
     }
 
-    pub(crate) fn commit_prefab(&mut self, plan: PrefabApply) -> Result<usize, String> {
+    fn commit_prefab(&mut self, plan: PrefabApply) -> Result<usize, String> {
         if self.is_playing() {
             return Err("Stop Play before applying prefabs".into());
         }

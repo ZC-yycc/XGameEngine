@@ -3,6 +3,7 @@ pub(crate) mod containers;
 pub(crate) mod play;
 #[cfg(windows)]
 pub(crate) mod plugins;
+pub(crate) mod prefabs;
 pub(crate) mod project;
 pub(crate) mod resources;
 

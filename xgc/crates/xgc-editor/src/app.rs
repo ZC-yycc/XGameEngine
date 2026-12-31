@@ -67,7 +67,7 @@ use xgc_render::{GpuContext, MeshCache, Renderer};
 
 use crate::gizmo::project;
 use crate::scene_view::Orbit;
-use crate::transform_ops::{drag::GizmoMode, snap};
+use crate::transform_ops::drag::GizmoMode;
 use crate::{AssetEntry, EditorState};
 use xgc_base::EntityId;
 
@@ -108,6 +108,7 @@ pub struct EditorApp<'a> {
     field_query: String,
     field_details: Option<crate::properties::Details>,
     property_drag: Option<inspector::Drag>,
+    prefab_press: Option<crate::prefab_ops::apply::Selection>,
     inspector_press: Option<crate::properties::components::Target>,
     comparison: Option<crate::properties::compare::Comparison>,
     plugin_details: Option<crate::properties::plugins::PluginDetails>,
@@ -305,6 +306,7 @@ impl<'a> EditorApp<'a> {
             field_query: String::new(),
             field_details: None,
             property_drag: None,
+            prefab_press: None,
             inspector_press: None,
             comparison: None,
             plugin_details: None,

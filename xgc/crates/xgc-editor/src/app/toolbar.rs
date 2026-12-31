@@ -271,6 +271,15 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) -> feedback::Feedback {
+        // 两个实例的工具栏按钮可能重合。松键只认按下时的层级选择，键盘操作仍用当前选择。
+        if ui.input(|i| i.pointer.primary_pressed()) {
+            self.prefab_press = crate::prefab_ops::apply::Selection::capture(&self.state);
+        }
+        let stale_prefab = ui.input(|i| i.pointer.primary_released())
+            && !self
+                .prefab_press
+                .take()
+                .is_some_and(|selection| selection.current(&self.state));
         let mut feedback = feedback::Feedback::default();
         self.shortcuts(ui.ctx());
         let editable = !self.state.is_playing() && !self.windows.exporting();
@@ -396,6 +405,7 @@ impl EditorApp<'_> {
                             .button(label("Revert"))
                             .on_hover_text("Revert the selected prefab instance")
                             .clicked()
+                        && !stale_prefab
                         && self.name_ready()
                     {
                         self.status = Some(
@@ -412,6 +422,7 @@ impl EditorApp<'_> {
                                 "Preview the source asset and affected scenes before applying",
                             )
                             .clicked()
+                        && !stale_prefab
                         && self.name_ready()
                     {
                         self.request_apply();

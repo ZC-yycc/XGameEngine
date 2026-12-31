@@ -1,6 +1,11 @@
 //! 编辑器从原生预制体文件实例化，按选中实体的来源还原或写回。
 
-mod apply;
+pub(crate) mod apply;
+pub(crate) mod instances;
+pub(crate) mod placement;
+
+#[cfg(test)]
+mod tests;
 
 use std::path::{Path, PathBuf};
 

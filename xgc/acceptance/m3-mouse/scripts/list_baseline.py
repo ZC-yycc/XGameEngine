@@ -188,6 +188,11 @@ def check_samples(cases, samples):
     ))
     if missing := required_review - checked:
         raise ValueError(f"遗漏插件或暂停对照操作 {sorted(missing)}")
+    prefabs = ("app::hierarchy_tests::apply::", "app::hierarchy_tests::instances::",
+               "app::hierarchy_tests::placement::", "app::toolbar::tests::toolbar_prefab_",
+               "app::toolbar::tests::structural_apply::")
+    if missing := {name for name in cases if name.startswith(prefabs)} - checked:
+        raise ValueError(f"遗漏预制体操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

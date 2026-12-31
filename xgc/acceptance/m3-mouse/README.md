@@ -222,6 +222,10 @@ Set-Location ..
 
 ## 预制体实例与来源
 
+在仓库根目录执行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- prefab_ops:: prefab_session_`。[无窗口检查](../../crates/xgc-editor/src/prefab_ops/tests.rs)核对成员覆盖、间接变体、新增领号、删除后跨场景解除关联和撤销历史。根位置不写回来源。放置和写回前须重新核对原场景及来源，取消不能领号。多入口产物按[写回验收](../m3-apply/README.md)逐文件比较。
+
+[审核操作](../../crates/xgc-editor/src/app/hierarchy_tests/apply.rs)跟随层级选择，不受检查器固定对象影响。换选后选回、重开相同文件、试玩再停止、撤销再重做都要重新预览。按下后换实例或换审核计划，松开不能还原或提交。重开后必须重读来源，损坏的来源不能继续显示旧卡片。
+
 准备好 XGame 后在仓库根目录运行[层级实例回归](../../crates/xgc-editor/src/app/hierarchy_tests/instances.rs)。普通用例在临时工程中验证写回及来源失效，GPU 用例只在内存中修改原工程的草稿。
 
 ```powershell
@@ -705,8 +709,8 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_tests::placement assets_expand_cache_refresh asset_browser_place_button
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- picking_respects
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/win32"
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/precise" --precise
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --project "$env:XGC_SAVE_PROJECT" --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/win32"
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --project "$env:XGC_SAVE_PROJECT" --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/precise" --precise
 ```
 
 - 比较三档 `start`、`drag`、`placed`、`card`、`hover` 和 `cancel`。检查预览底面、位置提示、实际成员与撤销、重做、保存重开，卡片切换不能挤动邻项或改变视口。

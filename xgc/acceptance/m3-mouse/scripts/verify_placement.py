@@ -15,12 +15,15 @@ from verify_projects import snapshot
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project", type=Path, default=XGC.parent / "projects/XGame",
+                        help="已准备的 XGame 工程，只读复制到输出目录")
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--precise", action="store_true", help="核对键入的精确根位置")
     args = parser.parse_args()
     binaries = args.bin.resolve()
-    source = (XGC.parent / "projects/XGame").resolve()
+    source = args.project.resolve(strict=True)
+    require((source / "project.xgc").is_file(), "请用 --project 指定已准备的 XGame 工程")
     out = args.out.resolve()
     require(not out.is_relative_to(source), "输出目录不能位于原工程内")
     out.mkdir(parents=True, exist_ok=False)

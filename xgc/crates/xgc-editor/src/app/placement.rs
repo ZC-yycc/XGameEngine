@@ -1,9 +1,8 @@
 //! 预览的实例仅存在于临时世界。场景、层级、游戏和工程 ID 分配器直到确认才接收一次事务。
-use super::{egui, project, snap, theme::*, AssetEntry, EditorApp};
-use crate::prefab_ops::PrefabSource;
+use super::{egui, project, theme::*, AssetEntry, EditorApp};
+use crate::prefab_ops::placement::{ground, Geometry, Prepared};
 use egui::{vec2, Color32, FontId, Painter, Rect, Response, Stroke};
-use std::path::Path;
-use xgc_render::{view_segment, Bounds, Mat4, Renderer};
+use xgc_render::Mat4;
 
 type Point = [f32; 3];
 
@@ -12,46 +11,7 @@ pub(super) struct Placement {
     drag: bool,
 }
 
-pub(super) struct Prepared {
-    path: String,
-    prefab: PrefabSource,
-    geometry: Geometry,
-}
-
-#[derive(Default)]
-struct Geometry {
-    faces: Vec<[Point; 3]>,
-    bounds: Option<Bounds>,
-    dense: bool,
-}
-
 impl Geometry {
-    fn read(
-        renderer: &mut Renderer,
-        prefab: &PrefabSource,
-        state: &crate::EditorState,
-    ) -> Result<Self, String> {
-        let (scratch, ids) = prefab.preview(state)?;
-        let mut geometry = Self::default();
-        let mut bounds = Bounds::EMPTY;
-        renderer
-            .visit_selection_triangles(&scratch, &ids, None, |face| {
-                for point in face {
-                    bounds.union_point(point);
-                }
-                // 高密模型仅画真实外框，底面仍由完整几何确定。
-                if geometry.faces.len() >= 2048 {
-                    geometry.dense = true;
-                    geometry.faces.clear();
-                } else if !geometry.dense {
-                    geometry.faces.push(face);
-                }
-            })
-            .map_err(|_| "Cannot read prefab geometry. Check model references.")?;
-        geometry.bounds = (!bounds.is_empty()).then_some(bounds);
-        Ok(geometry)
-    }
-
     fn paint(&self, p: &Painter, rect: Rect, view: Mat4, target: Point, origin: Point) -> Rect {
         let pixel =
             |pos| project(view, pos, rect.size().into()).map(|v| rect.min + egui::Vec2::from(v));
@@ -107,14 +67,6 @@ impl Geometry {
     }
 }
 
-fn ground(matrix: Mat4, ndc: [f32; 2]) -> Option<Point> {
-    let [a, b] = view_segment(matrix, ndc)?;
-    let t = -a[1] / (b[1] - a[1]);
-    (0.0..=1.)
-        .contains(&t)
-        .then(|| [a[0] + t * (b[0] - a[0]), 0., a[2] + t * (b[2] - a[2])])
-}
-
 fn message(p: &Painter, rect: Rect, avoid: Rect, title: &str, detail: &str) {
     let width = (rect.width() - 16.).min(390.);
     if width < 40. {
@@ -160,16 +112,6 @@ fn message(p: &Painter, rect: Rect, avoid: Rect, title: &str, detail: &str) {
 }
 
 impl Prepared {
-    pub(super) fn dimensions(&self) -> String {
-        match self.geometry.bounds {
-            Some(bounds) => {
-                let [x, y, z] = std::array::from_fn(|axis| bounds.max[axis] - bounds.min[axis]);
-                format!("Preview bounds    {x:.2} × {y:.2} × {z:.2} m")
-            }
-            None => "Preview at root pivot".into(),
-        }
-    }
-
     pub(super) fn paint_root(&self, p: &Painter, rect: Rect, view: Mat4, root: Point) {
         self.geometry.paint(p, rect, view, root, root);
     }
@@ -177,25 +119,11 @@ impl Prepared {
 
 impl EditorApp<'_> {
     pub(super) fn prepare_placement(&mut self, path: String) -> Result<Prepared, &'static str> {
-        let prefab = self
-            .state
-            .read_prefab(Path::new(&path))
-            .map_err(|_| "Cannot read prefab. Check its source and dependencies.")?;
-        let geometry = if let Some(viewport) = &mut self.viewport {
-            Geometry::read(&mut viewport.renderer, &prefab, &self.state)
-                .map_err(|_| "Cannot preview this prefab. Check its hierarchy and models.")?
-        } else {
-            // 无视口时仍在隔离世界核对成员，不能绕过根变换和层级检查。
-            prefab
-                .preview(&self.state)
-                .map_err(|_| "Invalid prefab hierarchy or root transform.")?;
-            Geometry::default()
-        };
-        Ok(Prepared {
+        Prepared::new(
+            &self.state,
             path,
-            prefab,
-            geometry,
-        })
+            self.viewport.as_mut().map(|v| &mut v.renderer),
+        )
     }
 
     pub(super) fn place_prepared(
@@ -203,9 +131,7 @@ impl EditorApp<'_> {
         item: &Prepared,
         root: Point,
     ) -> Result<String, String> {
-        let id = self
-            .state
-            .place_prefab(Path::new(&item.path), Some(root), Some(&item.prefab))?;
+        let id = item.place(&mut self.state, root)?;
         self.reveal_object(id);
         Ok(format!("Placed prefab #{}    {}", id.raw(), item.path))
     }
@@ -313,7 +239,7 @@ impl EditorApp<'_> {
             Ok(None) => ground(ray.view.0, ray.ndc).map(|pos| (pos, "Y = 0".into())),
             Err(_) => None,
         };
-        let Some((mut target, surface)) = hit else {
+        let Some((target, surface)) = hit else {
             message(
                 p,
                 rect,
@@ -327,18 +253,9 @@ impl EditorApp<'_> {
             }
             return;
         };
-        let grid = if self.tools.snap {
-            for axis in [0, 2] {
-                target[axis] = snap(target[axis], self.tools.grid);
-            }
-            format!("XZ {:.2} m", self.tools.grid)
-        } else {
-            "Free".to_owned()
-        };
-        let mut root = target;
-        if let Some(bounds) = item.geometry.bounds {
-            root[1] -= bounds.min[1];
-        }
+        let snap = self.tools.snap.then_some(self.tools.grid);
+        let (target, root) = item.surface(target, snap);
+        let grid = snap.map_or_else(|| "Free".into(), |step| format!("XZ {step:.2} m"));
         let avoid = item.geometry.paint(p, rect, ray.view.0, target, root);
         let action = if drag { "Release" } else { "Click" };
         let name = item.path.rsplit('/').next().unwrap_or(&item.path);

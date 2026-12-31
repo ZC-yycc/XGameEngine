@@ -66,6 +66,17 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏插件或暂停对照操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_prefab_operation(self):
+        for name in ("variant_event_at_three_widths", "variant_graph_preview_stops_conflict_before_confirm",
+                     "variant_lod_preview_shows_binding_before_commit", "instance_source_at_three_widths",
+                     "precise_manual_source_cannot_be_replaced_before_commit",
+                     "toolbar_prefab_revert_native_project", "toolbar_structural_apply_native_project"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏预制体操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

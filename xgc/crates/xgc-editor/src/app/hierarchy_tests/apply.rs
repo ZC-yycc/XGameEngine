@@ -1,30 +1,16 @@
 //! 用 XGame 的 Pillar 和真实工具栏确认只读预览、跨场景解绑和撤销边界。
 use super::{egui, key, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi};
-use crate::{fixtures::static_project, scratch::Scratch};
+use crate::{
+    fixtures::prefabs::{add_leaf, project, ASSET, MANIFEST, META, OTHER, SCENE},
+    scratch::Scratch,
+};
 use std::{fs, path::Path};
 use xgc_reflect::{Component, Value};
-use xgc_world::{Name, Parent, PrefabInstance};
-
-const ASSET: &str = "Prefabs/Pillar.prefab.json";
-const META: &str = "Prefabs/Pillar.prefab.json.meta";
-const SCENE: &str = "showcase.json";
-const OTHER: &str = "empty.json";
-const MANIFEST: &str = "project.xgc";
+use xgc_world::{Name, PrefabInstance};
 
 pub(super) fn pillar() -> (Scratch, HierarchyUi<'static>) {
-    let project = static_project();
-    let root = &project.0;
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
-    fs::create_dir(root.join("Prefabs")).unwrap();
-    for file in [ASSET, META] {
-        fs::copy(sample.join(file), root.join(file)).unwrap();
-    }
-    let mut state = EditorState::open(root).unwrap();
-    state.select(Some(EntityId::from_raw(22)));
-    state.revert_selected_prefab().unwrap();
-    state.save().unwrap();
-    let mut ui = HierarchyUi::with_state(EditorState::open(root).unwrap(), 1280);
-    ui.app.state.select(Some(EntityId::from_raw(22)));
+    let (project, state) = project();
+    let mut ui = HierarchyUi::with_state(state, 1280);
     ui.frame(vec![]);
     (project, ui)
 }
@@ -97,16 +83,6 @@ fn fields_and_root_placement_are_projected_before_confirm() {
         .contains("中段"));
     assert_eq!(fs::read(root.join(SCENE)).unwrap(), saved);
     assert!(ui.app.state.is_dirty());
-}
-
-fn add_leaf(state: &mut EditorState) -> EntityId {
-    let leaf = state.spawn_entity("灯座").unwrap();
-    state.add_component(leaf, Parent::NAME).unwrap();
-    state
-        .edit_field(leaf, Parent::ID.0, "entity", Value::Entity(23))
-        .unwrap();
-    state.select(Some(EntityId::from_raw(22)));
-    leaf
 }
 
 #[test]
@@ -407,55 +383,134 @@ fn review_survives_hiding_but_closing_forgets_the_plan_and_selection_requires_re
     assert!(fs::read(&asset).unwrap() == before);
 }
 
-#[test]
-fn preview_tracks_indirect_variant_instances_and_rejects_a_changed_layer() {
+fn stale_confirmation(change: impl FnOnce(&mut HierarchyUi<'_>, &Path)) {
     let (project, mut ui) = pillar();
-    let root = &project.0;
-    let mut base = "3444c856a89c3140a1b95ceed99f4989".to_owned();
-    for (i, name) in ["Bronze", "Brass"].iter().enumerate() {
-        let path = root.join(format!("Prefabs/{name}.prefab.json"));
-        xgc_store::save_prefab(
-            &path,
-            &xgc_store::PrefabDefinition::Variant {
-                base: format!("guid://{base}"),
-                overrides: vec![],
-                structure: vec![],
-            },
-        )
-        .unwrap();
-        base = format!("{:032x}", i + 99);
-        fs::write(
-            path.with_extension("json.meta"),
-            format!("(guid: \"{base}\", kind: Prefab)"),
-        )
-        .unwrap();
-    }
-    let mut other = EditorState::open(root.join(OTHER)).unwrap();
-    let id = other
-        .instantiate_prefab_file(Path::new("Prefabs/Brass.prefab.json"), None)
-        .unwrap();
-    other.save().unwrap();
-    rename(&mut ui, "中段");
-    let plan = ui.app.state.plan_selected_prefab().unwrap();
-    let row = plan
-        .shared_instances()
-        .iter()
-        .find(|r| r.scene == OTHER && r.id == id)
-        .unwrap();
-    assert!(row.saved && !row.draft);
-    assert_eq!(row.variant.as_deref(), Some("Prefabs/Brass.prefab.json"));
-    assert_eq!(plan.dependent_assets().count(), 2);
-    let asset = fs::read(root.join(ASSET)).unwrap();
-    let path = root.join("Prefabs/Bronze.prefab.json");
-    let mut bytes = fs::read(&path).unwrap();
-    bytes.push(b' ');
-    fs::write(&path, &bytes).unwrap();
-    assert!(ui
+    let asset = project.0.join(ASSET);
+    let original = fs::read(&asset).unwrap();
+    rename(&mut ui, "Pending");
+    let draft = ui.app.state.world().world_data();
+    click(&mut ui, "Apply");
+    change(&mut ui, &project.0);
+    assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(22)));
+    assert_eq!(ui.app.state.world().world_data(), draft);
+    let history = (ui.app.state.undo.len(), ui.app.state.redo.len());
+    click(&mut ui, "Apply Changes");
+    assert!(
+        fs::read(&asset).unwrap() == original,
+        "旧审核写入了共享预制体"
+    );
+    assert_eq!(ui.app.state.world().world_data(), draft);
+    assert_eq!((ui.app.state.undo.len(), ui.app.state.redo.len()), history);
+    text(
+        &ui.frame(vec![]),
+        "Scene, selection or draft changed. Preview again.",
+    );
+    click(&mut ui, "Preview Selection");
+    click(&mut ui, "Apply Changes");
+    assert!(fs::read_to_string(asset).unwrap().contains("Pending"));
+}
+
+#[test]
+fn prefab_session_selection_round_trip_invalidates_confirmation() {
+    stale_confirmation(|ui, _| {
+        let selected = ui.app.state.selected();
+        ui.app.state.select(Some(EntityId::from_raw(23)));
+        ui.app.state.select(selected);
+    });
+}
+
+#[test]
+fn prefab_session_reopening_the_same_draft_invalidates_confirmation() {
+    stale_confirmation(|ui, root| {
+        ui.app.state = EditorState::open(root).unwrap();
+        ui.app.state.select(Some(EntityId::from_raw(22)));
+        rename(ui, "Pending");
+    });
+}
+
+#[test]
+fn prefab_session_play_round_trip_invalidates_confirmation() {
+    stale_confirmation(|ui, _| {
+        ui.app.state.play(Default::default()).unwrap();
+        ui.app.state.stop();
+    });
+}
+
+#[test]
+fn prefab_session_undo_redo_invalidates_confirmation() {
+    stale_confirmation(|ui, _| {
+        assert!(ui.app.state.undo().unwrap());
+        assert!(ui.app.state.redo().unwrap());
+    });
+}
+
+#[test]
+fn prefab_session_held_revert_does_not_follow_another_instance() {
+    let (_project, mut ui) = pillar();
+    let other = ui
         .app
         .state
-        .commit_prefab(plan)
-        .unwrap_err()
-        .contains("外部修改"));
-    assert!(fs::read(root.join(ASSET)).unwrap() == asset && fs::read(path).unwrap() == bytes);
-    assert!(ui.app.state.is_dirty());
+        .instantiate_prefab_file(Path::new(ASSET), None)
+        .unwrap();
+    ui.app
+        .state
+        .edit_field(
+            EntityId::from_raw(other.raw() + 1),
+            Name::ID.0,
+            "value",
+            Value::String("Keep me".into()),
+        )
+        .unwrap();
+    ui.app.state.select(Some(EntityId::from_raw(22)));
+    ui.frame(vec![]);
+    let at = text(&ui.frame(vec![]), "Revert");
+    ui.frame(vec![egui::Event::PointerMoved(at)]);
+    ui.button(at, true);
+    ui.app.state.select(Some(other));
+    let before = ui.app.state.world().world_data();
+    let history = ui.app.state.undo.len();
+    ui.button(at, false);
+    assert!(
+        ui.app.state.world().world_data() == before,
+        "松键还原了另一个实例"
+    );
+    assert_eq!(ui.app.state.undo.len(), history);
+    click(&mut ui, "Revert");
+    assert_ne!(ui.app.state.world().world_data(), before);
+    assert_eq!(ui.app.state.selected(), Some(other));
+}
+
+#[test]
+fn prefab_session_held_confirm_cannot_commit_a_replacement_review() {
+    let (project, mut ui) = pillar();
+    let path = project.0.join(ASSET);
+    let before = fs::read(&path).unwrap();
+    rename(&mut ui, "First");
+    click(&mut ui, "Apply");
+    ui.frame(vec![]);
+    let at = text(&ui.frame(vec![]), "Apply Changes");
+    ui.frame(vec![egui::Event::PointerMoved(at)]);
+    ui.button(at, true);
+    rename(&mut ui, "Second");
+    ui.app.request_apply();
+    ui.button(at, false);
+    assert!(fs::read(&path).unwrap() == before, "松键提交了替换后的审核");
+    text(&ui.frame(vec![]), "Second");
+    click(&mut ui, "Apply Changes");
+    assert!(fs::read_to_string(path).unwrap().contains("Second"));
+}
+#[test]
+fn prefab_session_placement_does_not_allocate_in_a_reopened_scene() {
+    let (project, mut ui) = pillar();
+    let item = ui.app.prepare_placement(ASSET.into()).unwrap();
+    ui.app.state = EditorState::open(&project.0).unwrap();
+    let before = ui.app.state.world().world_data();
+    let manifest = fs::read(project.0.join(MANIFEST)).unwrap();
+    assert!(
+        ui.app.place_prepared(&item, [1., 2., 3.]).is_err(),
+        "旧放置预览在重开后领取了编号"
+    );
+    assert_eq!(ui.app.state.world().world_data(), before);
+    assert!(fs::read(project.0.join(MANIFEST)).unwrap() == manifest);
+    assert!(!ui.app.state.can_undo());
 }

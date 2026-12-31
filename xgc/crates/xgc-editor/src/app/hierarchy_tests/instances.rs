@@ -375,3 +375,19 @@ fn only_instances_excludes_a_plugin_with_a_similar_component_name() {
     ui.app.object_query = "t:instance".into();
     text(&ui.frame(vec![]), "4 / 7");
 }
+
+#[test]
+fn prefab_session_reopen_drops_cached_source_even_for_same_path() {
+    let (project, mut ui) = pillar();
+    text(&menu(&mut ui, "#24"), PATH);
+    close(&mut ui);
+    fs::write(project.0.join(PATH), b"broken after close").unwrap();
+    ui.app.state = crate::EditorState::open(&project.0).unwrap();
+    let screen = menu(&mut ui, "#24");
+    assert!(
+        visible_text(&screen, PATH).is_none(),
+        "重开工程后复用了旧来源卡片"
+    );
+    text(&screen, "Source unavailable");
+    assert!(!ui.app.state.can_undo());
+}
