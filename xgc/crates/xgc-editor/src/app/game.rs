@@ -1,7 +1,6 @@
 //! Scene 与 Game 只拥有视图状态。布局先给出命中矩形，再由应用帧统一采样、步进和绘制。
 use super::{
-    egui, egui_wgpu, fit_viewport, hud, theme::*, wgpu, windows::Tab, EditorApp, Orbit,
-    DEFAULT_UI_VIEWPORT,
+    egui, egui_wgpu, hud, theme::*, wgpu, windows::Tab, EditorApp, Orbit, DEFAULT_UI_VIEWPORT,
 };
 use egui::{Rect, Ui};
 use xgc_asset::localization::GameText;
@@ -359,6 +358,7 @@ impl EditorApp<'_> {
         if self.windows.maximized() {
             game.scene_visible = false;
             game.image = None;
+            game.display.hide();
             game.input(ui, false, false);
             return available;
         }
@@ -402,11 +402,13 @@ impl EditorApp<'_> {
                 });
             if muted != game.muted {
                 self.play_audio.clear();
+                self.audio_queued = false;
             }
             let rest = body.available_rect_before_wrap().intersect(area);
             game.image = game.display.place(&body, rest, game.size);
         } else {
             game.image = None;
+            game.display.hide();
         }
         game.input(ui, start, playing && self.prompt.is_none());
         if let Some(tab) = open_tool {

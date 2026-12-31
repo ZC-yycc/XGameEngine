@@ -1,7 +1,7 @@
 use super::*;
 use xgc_reflect::{Component, Value};
 use xgc_render::GpuContext;
-use xgc_world::{Material, MeshRenderer, Transform};
+use xgc_world::{GlobalTransform, Material, MeshRenderer, Transform, World};
 
 fn fixture() -> (EditorState, EntityId, EntityId) {
     let mut world = World::new();
@@ -160,4 +160,35 @@ fn camera_preview_matches_game_edges_at_all_aspects() {
     app.state.remove_component(main, Camera::ID.0).unwrap();
     app.prepare_camera_preview(&mut painter);
     assert!(app.camera_preview.picture.is_none() && app.camera_preview.pinned.is_none());
+}
+
+#[test]
+#[ignore = "GPU 只改灯光不改实体，取景不得继续使用旧画面"]
+fn light_check_lighting_invalidates_camera_picture_without_entity_edit() {
+    let (state, _, _) = fixture();
+    let mut app = EditorApp::new(state, Default::default());
+    let gpu = GpuContext::headless().unwrap();
+    let mut painter = egui_wgpu::Renderer::new(
+        gpu.device(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        None,
+        1,
+        false,
+    );
+    app.ensure_viewport([720, 400], &mut painter, || gpu);
+    let before = read_preview(&app);
+    let env = app.state.world().environment().clone();
+    let rev = app.state.world().revision();
+    app.state
+        .world
+        .set_environment(xgc_world::SceneEnvironment {
+            ambient: [0.; 3],
+            lights: Vec::new(),
+        });
+    assert_eq!(app.state.world().revision(), rev);
+    app.prepare_camera_preview(&mut painter);
+    assert!(before != read_preview(&app), "灯光已全关，相机仍在复用旧帧");
+    app.state.world.set_environment(env);
+    app.prepare_camera_preview(&mut painter);
+    assert!(before == read_preview(&app));
 }

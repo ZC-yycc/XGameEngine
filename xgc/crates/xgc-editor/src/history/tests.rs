@@ -125,3 +125,33 @@ fn standalone_save_conflict_keeps_both_drafts_and_the_previous_save_point() {
     assert!(second.undo().unwrap() && !second.is_dirty());
     assert!(second.redo().unwrap() && second.is_dirty());
 }
+
+#[test]
+fn history_play_stop_keeps_the_draft_selection_redo_and_saved_branch() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("scene.json");
+    let mut state = EditorState::default();
+    let id = state.spawn_entity("initial").unwrap();
+    state.save_as(&file).unwrap();
+    let bytes = fs::read(&file).unwrap();
+    rename(&mut state, id, "draft");
+    let draft = state.world().world_data();
+    rename(&mut state, id, "next");
+    assert!(state.undo().unwrap());
+    state.select(Some(id));
+    for _ in 0..2 {
+        state.play(Default::default()).unwrap();
+        state.select(None);
+        state.pause();
+        state.step().unwrap().unwrap();
+        assert!(state.undo().is_err() && state.redo().is_err());
+        state.stop();
+        assert_eq!(state.selected(), Some(id));
+        assert_eq!(state.world().world_data(), draft);
+        assert!(state.can_undo() && state.can_redo() && state.is_dirty());
+    }
+    assert!(state.redo().unwrap() && state.undo().unwrap());
+    assert_eq!(state.world().world_data(), draft);
+    assert!(state.undo().unwrap() && !state.is_dirty());
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+}

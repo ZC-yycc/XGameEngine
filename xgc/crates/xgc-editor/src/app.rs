@@ -128,7 +128,7 @@ pub struct EditorApp<'a> {
     tools: personal::Tools,
     tools_path: Option<PathBuf>,
     script_editor: crate::script_editor::ScriptEditor,
-    last_play_update: Option<Instant>,
+    audio_queued: bool,
     diagnostics: diagnostics::Panel,
     play_input: WindowInput,
     play_audio: WindowAudio,
@@ -325,7 +325,7 @@ impl<'a> EditorApp<'a> {
             tools: Default::default(),
             tools_path: None,
             script_editor: Default::default(),
-            last_play_update: None,
+            audio_queued: false,
             diagnostics: Default::default(),
             play_input: WindowInput::default(),
             play_audio: WindowAudio::default(),
@@ -716,12 +716,22 @@ impl<'a> EditorApp<'a> {
     }
 
     fn tick_play(&mut self, ctx: &egui::Context, now: Instant, viewport: Option<egui::Rect>) {
-        if !self.state.is_playing() {
-            if self.last_play_update.take().is_some() {
-                self.play_audio.clear();
-            }
+        use crate::play::PlayFrame;
+        let frame = self.state.begin_play_frame(now);
+        if frame == PlayFrame::Late {
+            return;
+        }
+        if !matches!(frame, PlayFrame::Elapsed(_)) && std::mem::take(&mut self.audio_queued) {
+            self.play_audio.clear();
+        }
+        if frame == PlayFrame::Stopped {
             self.play_input = WindowInput::default();
             return;
+        }
+        if frame == PlayFrame::First {
+            // 两次绘制之间重启或恢复，上一段未消费的点击与滚轮不能跨越边界。
+            self.play_input.discard_edges();
+            self.play_input.move_to(None);
         }
         self.play_input
             .set_display(self.game.size, self.game.visible_image());
@@ -730,19 +740,14 @@ impl<'a> EditorApp<'a> {
         } else {
             self.play_input.release(ctx);
         }
-        if self.state.is_paused() {
-            if self.last_play_update.take().is_some() {
-                self.play_audio.clear();
-            }
+        if frame == PlayFrame::Paused {
             self.play_input.discard_edges();
             return;
         }
-        let elapsed = self
-            .last_play_update
-            .replace(now)
-            .map_or(Duration::ZERO, |previous| {
-                now.saturating_duration_since(previous)
-            });
+        let elapsed = match frame {
+            PlayFrame::Elapsed(dt) => dt,
+            _ => Duration::ZERO,
+        };
         match self.state.advance_play_with_io(
             elapsed,
             Some(&mut self.play_input),
@@ -752,13 +757,14 @@ impl<'a> EditorApp<'a> {
                 }
                 if !self.game.muted {
                     self.play_audio.submit(samples);
+                    self.audio_queued = true;
                 }
             },
         ) {
             Ok(Some(wait)) => ctx.request_repaint_after(wait.saturating_sub(now.elapsed())),
-            Ok(None) => self.last_play_update = None,
+            Ok(None) => {}
             Err(err) => {
-                self.last_play_update = None;
+                self.audio_queued = false;
                 self.play_input.discard_edges();
                 self.play_audio.clear();
                 self.status = Some(self.state.play_log.feedback(err));

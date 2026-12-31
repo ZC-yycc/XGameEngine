@@ -99,7 +99,7 @@ fn toolbar_controls_drive_the_play_clock() {
 
     click(&mut app, &ctx, first_step, "Pause");
     assert!(app.state.is_paused());
-    assert!(app.last_play_update.is_none());
+    assert!(app.state.play.as_ref().unwrap().last_frame.is_none());
     let later = start + Duration::from_secs(10);
     render(&mut app, &ctx, later, Vec::new());
     assert_eq!(position(&app), 1.0);
@@ -474,5 +474,48 @@ fn toolbar_prefab_revert_native_project() {
         new_members,
         saved.revision,
         saved.next_id
+    );
+}
+
+#[test]
+fn frame_clock_restart_without_a_draw_drops_elapsed_time() {
+    let mut app = EditorApp::new(EditorState::new(World::new()), Default::default());
+    let ctx = egui::Context::default();
+    let start = Instant::now();
+    app.state.play(Default::default()).unwrap();
+    render(&mut app, &ctx, start, vec![]);
+    app.state.stop();
+    app.state.play(Default::default()).unwrap();
+    render(&mut app, &ctx, start + Duration::from_secs(2), vec![]);
+    assert_eq!(app.state.play_log.step, 0, "新一轮试玩补算了上次的时间");
+}
+
+#[test]
+fn frame_clock_resume_after_manual_step_without_a_draw_stays_on_that_step() {
+    let mut app = EditorApp::new(EditorState::new(World::new()), Default::default());
+    let ctx = egui::Context::default();
+    let start = Instant::now();
+    app.state.play(Default::default()).unwrap();
+    render(&mut app, &ctx, start, vec![]);
+    app.state.pause();
+    app.state.step().unwrap().unwrap();
+    app.state.resume();
+    render(&mut app, &ctx, start + Duration::from_secs(2), vec![]);
+    assert_eq!(app.state.play_log.step, 1, "暂停单步被后续重绘重复推进");
+}
+
+#[test]
+fn frame_clock_late_view_cannot_rewind_the_application_time() {
+    let mut app = EditorApp::new(EditorState::new(World::new()), Default::default());
+    let ctx = egui::Context::default();
+    let start = Instant::now();
+    let step = Duration::from_secs_f32(1. / 60.);
+    app.state.play(Default::default()).unwrap();
+    for now in [start, start + step, start, start + step] {
+        render(&mut app, &ctx, now, vec![]);
+    }
+    assert_eq!(
+        app.state.play_log.step, 1,
+        "晚到的视口把同一时间段结算了两次"
     );
 }

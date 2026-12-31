@@ -13,7 +13,36 @@ use crate::{
     EditorState, PlaySession,
 };
 
+/// 真实时间属于当前试玩会话。窗口只采集输入，视口重绘不另起时钟。
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PlayFrame {
+    Stopped,
+    Paused,
+    First,
+    Elapsed(Duration),
+    Late,
+}
+
 impl EditorState {
+    /// 暂停、停止和恢复可能发生在两帧之间，不能依靠某次重绘来清除旧时间。
+    pub(crate) fn begin_play_frame(&mut self, now: Instant) -> PlayFrame {
+        let Some(session) = &mut self.play else {
+            return PlayFrame::Stopped;
+        };
+        if session.paused {
+            return PlayFrame::Paused;
+        }
+        let Some(previous) = session.last_frame else {
+            session.last_frame = Some(now);
+            return PlayFrame::First;
+        };
+        let Some(elapsed) = now.checked_duration_since(previous) else {
+            return PlayFrame::Late;
+        };
+        session.last_frame = Some(now);
+        PlayFrame::Elapsed(elapsed)
+    }
+
     pub(crate) fn asset_root(&self) -> Option<&Path> {
         self.project_root().or_else(|| {
             self.path().and_then(Path::parent).map(|parent| {
@@ -182,6 +211,7 @@ impl EditorState {
         self.play_log.check_resources(runner.world(), &assets);
         self.invalidate_previews();
         self.play = Some(PlaySession {
+            last_frame: None,
             next_script_scan: None,
             inspector_pin: None,
             assets,
@@ -259,6 +289,7 @@ impl EditorState {
     pub fn pause(&mut self) {
         if let Some(session) = &mut self.play {
             session.paused = true;
+            session.last_frame = None;
             session.clock.reset();
             session.runner.discard_action_edges();
         }
@@ -411,6 +442,39 @@ mod tests {
     use super::*;
     use xgc_host::AUDIO_SAMPLE_RATE;
     use xgc_world::Script;
+
+    #[test]
+    fn frame_clock_views_share_one_fixed_step_and_one_audio_delivery() {
+        let mut state = EditorState::new(World::new());
+        let base = Instant::now();
+        let dt = Duration::from_secs_f32(1. / 60.);
+        assert_eq!(state.begin_play_frame(base), PlayFrame::Stopped);
+        state.play(Default::default()).unwrap();
+        assert_eq!(state.begin_play_frame(base), PlayFrame::First);
+        let mut emitted = 0;
+        for now in [base + dt / 2, base + dt, base + dt, base, base + dt * 3] {
+            match state.begin_play_frame(now) {
+                PlayFrame::Elapsed(delta) => {
+                    state
+                        .advance_play_with_io(delta, None, |_, _| emitted += 1)
+                        .unwrap();
+                }
+                PlayFrame::Late => assert_eq!(now, base),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!((state.play_log.step, emitted), (3, 3));
+        state.pause();
+        assert_eq!(state.begin_play_frame(base + dt * 4), PlayFrame::Paused);
+        assert!(state.step().unwrap().is_some());
+        state.resume();
+        assert_eq!(state.begin_play_frame(base + dt * 20), PlayFrame::First);
+        assert_eq!(state.play_log.step, 4);
+        state.stop();
+        state.play(Default::default()).unwrap();
+        assert_eq!(state.begin_play_frame(base + dt * 40), PlayFrame::First);
+        assert_eq!(state.play_log.step, 0);
+    }
 
     #[test]
     fn submitting_audio_delivers_each_catch_up_step_in_order() {

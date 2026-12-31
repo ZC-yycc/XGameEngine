@@ -480,3 +480,35 @@ Profiler	分支新增	UI23	阻止在工程中建立归档目录	归档输出路�
 Profiler	分支新增	UI23	打开失败后保留来源视图	归档选择和原视图	失败不丢当前帧	app::stats::archive::tests::profile_archive_open_preserves_originating_view_after_failure	UI23 待接新入口	待 Core 交接后复验
 Profiler	分支新增	UI23	拒绝越界、缺帧与重编号报告	S6 时钟、帧号和测量界限	显式缺测保留原位	app::stats::display::tests::profile_display_rejects_crossed_bounds_incomplete_or_renumbered_samples	UI23 待接新入口	profiler::display::tests::profile_display_rejects_crossed_bounds_incomplete_or_renumbered_samples，待验新入口
 Profiler	分支新增	UI23	缩放后仍能看到选中帧	起止范围和选中序号	到达首尾或重置不越界	app::stats::timeline::tests::profile_range_zoom_keeps_selection_and_resets_at_edges	UI23 待接新入口	profiler::display::tests::profile_range_zoom_keeps_selection_and_resets_at_edges，待验新入口
+Camera Preview	原有	UI16	四种画幅的取景边缘与游戏相机逐像素一致	相机投影、选中对象与游戏图像	更换机位后可撤销，不激活预览机位	app::camera_preview::tests::camera_preview_matches_game_edges_at_all_aspects	UI16 待接新入口	待验新入口
+Camera Preview	原有	UI16	拒绝无效镜头并指出原因	视角、近远裁剪面与重做栈	不自动修参数，不清重做	app::camera_preview::tests::invalid_lens_keeps_authored_parameters_and_redo	UI16 待接新入口	待验新入口
+Camera Preview	分支新增	UI16	只改环境光和灯光时刷新画面	环境、修订号和取景纹理	还原照明后还原取景	app::camera_preview::tests::light_check_lighting_invalidates_camera_picture_without_entity_edit	UI16 待接新入口	待新入口复验仅改变灯光的取景刷新
+Camera Preview	原有	UI16	锁定或切换到关闭的相机	取景目标和实际活动相机	停止后返回选择且不改活动性	app::camera_preview::tests::pinning_or_switching_to_a_disabled_camera_never_activates_it	UI16 待接新入口	待验新入口
+Camera Preview	原有	UI16	三档核对相机画中画与视锥	画面、画幅与机位	只读预览不改工程	app::hierarchy_tests::camera::camera_framing_at_three_widths	UI16 待接新入口	待验新入口
+Inspector	原有	UI16	标示实际用于游戏的相机	活动相机及选择	查看其他相机不改变游戏视角	app::hierarchy_tests::camera::camera_inspector_identifies_the_effective_game_camera	UI16 待接新入口	待验新入口
+Camera Preview	原有	UI16	无效镜头不得显示其他机位的画面	目标编号与取景错误	修复后恢复当前镜头	app::hierarchy_tests::camera::invalid_camera_never_claims_to_show_another_view	UI16 待接新入口	待验新入口
+Camera Preview	原有	UI16	显示选中相机的取景范围	编辑机位和游戏投影	关闭取景后保留两个机位	app::hierarchy_tests::camera::selected_camera_exposes_framing_without_moving_the_editor_or_game	UI16 待接新入口	待验新入口
+Game	分支新增	UI16	改变游戏视图与场景的上下和左右关系	双视口位置及目标	不改变创作对象或模拟状态	app::hierarchy_tests::edges::dock_edges_game_above_and_left_follow_the_dragged_title	UI16 待接新入口	待 UI13 和 UI16 复验拖动、焦点和画面
+Game	分支新增	UI16	在同组、横排和竖排之间移动	视口组织与活动项	可返回同组，不丢焦点归属	app::hierarchy_tests::edges::dock_edges_game_drag_tabs_side_and_vertical_split	UI16 待接新入口	待 UI13 和 UI16 复验拖动、焦点和画面
+Game	分支新增	UI16	三档改变视口组织后核对图像和焦点	游戏纹理、场景输入和游戏焦点	切回不沿用已释放的输入	app::hierarchy_tests::edges::dock_edges_game_pixels_and_focus_after_dragging_titles	UI16 待接新入口	待 UI13 和 UI16 复验拖动、焦点和画面
+Game	原有	UI16	固定工程和窗口复核单视口及双视口耗时	每组预热四帧后等待 GPU 完成的 21 帧	仅做独占对照，退出不写回	app::hierarchy_tests::game::game_view_cost	UI16 待接新入口	待 UI28 独占复验
+Game	原有	UI16	横竖画幅切换后 HUD 命中跟随图像	焦点、画幅与指针	黑边不命中，离开游戏释放输入	app::hierarchy_tests::game::game_window_hud_and_focus_follow_image	UI16 待接新入口	待验新入口
+Game	原有	UI16	修复损坏的输入映射后重试并关闭重开	预览图片、草稿和机位	重试不丢草稿与机位	app::hierarchy_tests::game::game_window_retry_and_reopen_keep_draft_and_camera	UI16 待接新入口	待验新入口
+Play Log	原有	UI16	搜索日志时输入不触发游戏动作	文本焦点与按键边沿	返回后不补发搜索按键	app::hierarchy_tests::game::log_search_does_not_press_game_keys	UI16 待接新入口	待验新入口
+Game	原有	UI16	选择像素倍率并检查安全区	画幅、显示比例和辅助线	显示选项不改渲染尺寸	app::hierarchy_tests::game_display::game_display_controls_offer_fixed_pixels_and_safe_area	UI16 待接新入口	待验新入口
+Game	原有	UI16	三档取景中切换像素倍率与安全区	Ridge 纹理和 HUD 可见范围	辅助线不写入纹理或场景	app::hierarchy_tests::game_display::game_display_ridge_checks_texture_and_guides_at_three_widths	UI16 待接新入口	game_view::tests::，待验新入口
+Game	原有	UI16	放大并平移后只命中可见的游戏控件	完整图像与裁剪范围	隐藏或失去可见区域取消平移，操作不传入场景	app::hierarchy_tests::game_display::game_display_zoom_handles_clipped_controls_without_leaking_to_scene	UI16 待接新入口	game_view::tests::，待验新入口
+Play	原有	UI16	三档释放与重新获取游戏焦点，快捷键暂停和单步	游戏输入、固定步与选中对象	结束试玩返回编辑现场	app::hierarchy_tests::play_controls::play_controls_focus_release_and_shortcuts_at_three_widths	UI16 待接新入口	play::tests::frame_clock_views_share_one_fixed_step_and_one_audio_delivery，待验新入口
+Play	原有	UI16	用步数和碰撞事件复核暂停、单步和停止	试玩世界与编辑工具	停止后恢复选择和编辑工具	app::hierarchy_tests::play_controls::play_controls_follow_steps_contacts_and_stop_without_overwriting_editor_tools	UI16 待接新入口	play::tests::frame_clock_views_share_one_fixed_step_and_one_audio_delivery，待验新入口
+Game	原有	UI16	三档复核游戏菜单与创作工具的归属	玩家画面和编辑器窗口	编辑器不提供玩家菜单	app::hierarchy_tests::preview_boundary::preview_boundary_game_and_menu_at_three_widths	UI16 待接新入口	待验新入口
+Play	原有	UI16	检查工具栏和停止后的创作入口	试玩状态与编辑工具	不引入玩家设置入口	app::hierarchy_tests::preview_boundary::preview_boundary_toolbar_and_stop	UI16 待接新入口	待验新入口
+Window	原有	UI16	检查工作窗口菜单的功能归属	工具清单和游戏菜单	不在编辑器中展示玩家命令	app::hierarchy_tests::preview_boundary::preview_boundary_window_menu	UI16 待接新入口	待验新入口
+Game	原有	UI16	三档同时查看 Scene 与 Game	双视口尺寸和图像	退出不改工程	app::hierarchy_tests::projects::windows::game_window_at_three_widths	UI16 待接新入口	待验新入口
+Game	原有	UI16	编辑状态并排打开两个视图	编辑副本、视口和时钟	不启动试玩、不产生历史	app::hierarchy_tests::projects::windows::game_window_opens_beside_the_edit_view_without_starting_play	UI16 待接新入口	待验新入口
+Play	原有	UI16	工具栏启动、暂停、单步、继续和停止	实时帧和固定步	暂停期间不补算，停止后恢复编辑世界	app::toolbar::tests::toolbar_controls_drive_the_play_clock	UI16 待接新入口	play::tests::frame_clock_views_share_one_fixed_step_and_one_audio_delivery，待验新入口
+Undo	原有	UI02	失败的组件编辑和空检查点保留重做	编辑历史与实体	失败不截断重做分支	history::tests::failed_component_edits_and_empty_checkpoints_preserve_redo	编辑历史	history::tests::failed_component_edits_and_empty_checkpoints_preserve_redo
+Undo	原有	UI02	分组拖动和直接修改不覆盖已保存步骤	快照、保存点与字段修改	能撤销回保存内容	history::tests::grouped_drag_and_direct_writes_cannot_overwrite_a_saved_history_step	编辑历史	history::tests::grouped_drag_and_direct_writes_cannot_overwrite_a_saved_history_step
+Undo	原有	UI02	字段与结构编辑分叉后正确标记修改	修订号、历史深度、保存点	相同深度的新分支仍是草稿	history::tests::saved_step_tracks_field_edits_structural_edits_and_branching	编辑历史	history::tests::saved_step_tracks_field_edits_structural_edits_and_branching
+Save	原有	UI02	同文件保存冲突保护两个草稿	磁盘原文与两个独立会话	保留上一保存点，拒绝覆盖	history::tests::standalone_save_conflict_keeps_both_drafts_and_the_previous_save_point	编辑历史	history::tests::standalone_save_conflict_keeps_both_drafts_and_the_previous_save_point
+Undo	原有	UI02	修剪历史时只保留可到达的保存点	历史容量和修改标记	淘汰的保存点不能被同深度记录冒用	history::tests::trimming_history_keeps_a_reachable_save_point_and_forgets_an_evicted_one	编辑历史	history::tests::trimming_history_keeps_a_reachable_save_point_and_forgets_an_evicted_one
+Play	原有	UI02	追赶固定步时逐步输出有序音频块	模拟步、增益和音频数据	暂停后不提交新音频	play::tests::submitting_audio_delivers_each_catch_up_step_in_order	固定步音频	play::tests::submitting_audio_delivers_each_catch_up_step_in_order

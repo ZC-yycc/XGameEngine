@@ -9,6 +9,7 @@ mod authoring;
 mod build_ops;
 #[cfg(test)]
 mod fixtures;
+mod game_view;
 mod gizmo;
 mod hierarchy;
 mod history;
@@ -107,6 +108,7 @@ pub fn ui_shot(
 }
 
 struct PlaySession {
+    last_frame: Option<std::time::Instant>,
     next_script_scan: Option<std::time::Instant>,
     scene_stepped: bool,
     inspector_pin: Option<EntityId>,

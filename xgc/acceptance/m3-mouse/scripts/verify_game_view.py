@@ -1,5 +1,6 @@
 """Win32 实窗复核 Scene 与 Game 共存、暂停、单步与停止，只操作临时副本。"""
 import argparse
+from itertools import groupby
 from pathlib import Path
 import time
 
@@ -8,6 +9,33 @@ from PIL import ImageGrab, ImageChops
 from verify import XGC, require, sha
 from verify_close import SOURCE, test_window
 from verify_play_log import make_scene
+
+
+def game_target(menu):
+    # 1280×720 实窗里菜单会随内容高度上移。由顶边与首条分隔线找出 Scene、Game 两行。
+    x = menu.width - 390
+    region = menu.crop((x, 0, menu.width - 16, menu.height // 3)).convert("L")
+    rules = [y for y in range(region.height)
+             if all(62 <= v <= 66 for v in region.crop((0, y, region.width, y + 1)).getextrema())]
+    require(len(rules) >= 2, "没有找到 Window 菜单首组")
+    top, bottom = rules[:2]
+    group = region.crop((0, top + 1, region.width, bottom)).point(lambda v: 255 if v > 145 else 0)
+    visible = group.getprojection()[1]
+    spans = [list(rows) for ink, rows in groupby(range(group.height), key=lambda y: visible[y]) if ink]
+    require(len(spans) == 2, "Window 首组必须显示 Scene 和 Game 两行")
+    first, last = spans[1][0], spans[1][-1]
+    left, _, right, _ = group.crop((0, first, group.width, last + 1)).getbbox()
+    require(0 < right - left < group.width // 3, "Game 文字范围不明确")
+    return x + (left + right) // 2, top + 1 + (first + last) // 2
+
+
+def has_color(image, box, color):
+    return any(n >= 10 and rgb == color for n, rgb in image.crop(box).getcolors(100000))
+
+
+def game_visible(image):
+    # 确认分隔线下方已有 Game 标题，再向画幅工具栏投递点击，避免误选 Scene 内的对象。
+    return has_color(image, (287, 382, 427, 424), (25, 93, 161))
 
 
 def main():
@@ -43,13 +71,10 @@ end
                     require(ready(image), f"{name} 没有进入预期状态")
                     return image
 
-        def has_color(image, box, color):
-            return any(n >= 10 and rgb == color for n, rgb in image.crop(box).getcolors(100000))
-
         click(1240, 54)
-        capture("menu", lambda im: has_color(im, (915, 550, 1040, 671), (25, 93, 161)))
-        click(913, 110)
-        edit = capture("edit", lambda im: has_color(im, (287, 382, 427, 424), (25, 93, 161)))
+        menu = capture("menu", lambda im: has_color(im, (915, 550, 1040, 671), (25, 93, 161)))
+        click(*game_target(menu))
+        edit = capture("edit", game_visible)
         click(416, 55)
         capture("playing", lambda im: has_color(im, (450, 42, 480, 69), (244, 183, 86)))
         click(497, 55)

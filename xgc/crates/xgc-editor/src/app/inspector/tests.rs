@@ -610,6 +610,7 @@ fn inspector_container_controls_are_disabled_in_play() {
     // 测试组件只注册在夹具世界里，直接用该世界构造播放副本。
     let runner = xgc_host::ScriptedRunner::with_assets(world, xgc_host::asset_paths(None, &[])).0;
     state.play = Some(crate::PlaySession {
+        last_frame: None,
         next_script_scan: None,
         inspector_pin: None,
         assets: Default::default(),

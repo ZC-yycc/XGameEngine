@@ -9,6 +9,7 @@ use xgc_world::World;
 
 pub(crate) mod flags;
 mod guides;
+pub(crate) mod lens;
 pub(crate) mod picking;
 #[cfg(test)]
 mod tests;

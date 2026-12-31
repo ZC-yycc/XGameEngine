@@ -8,6 +8,7 @@ from PIL import ImageChops, ImageGrab
 
 from verify import XGC, require
 from verify_close import test_window
+from verify_game_view import game_target, game_visible
 from verify_projects import snapshot
 
 
@@ -35,9 +36,9 @@ def main():
             return im
 
         click(1242, 55)
-        capture("menu")
-        click(918, 110)
+        click(*game_target(capture("menu")))
         fit = capture("fit")
+        require(game_visible(fit), "未打开 Game，停止操作画幅工具栏")
         click(650, 403)
         safe = capture("safe")
         # 同一控件内换一个命中点，让后台窗口重新收到移动事件。

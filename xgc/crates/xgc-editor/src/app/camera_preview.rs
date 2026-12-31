@@ -7,9 +7,10 @@ use super::{
     egui, egui_wgpu, theme::*, wgpu, EditorApp, EditorState, EntityId, Orbit, Renderer,
     DEFAULT_UI_VIEWPORT,
 };
+use crate::scene_view::lens::Lens;
 use egui::{pos2, vec2, Align, Layout, Rect, Ui};
-use xgc_render::{camera_projection, Mat4};
-use xgc_world::{Camera, GlobalTransform, World};
+use xgc_render::Mat4;
+use xgc_world::{Camera, SceneEnvironment};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Aspect {
@@ -40,46 +41,6 @@ impl Aspect {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Lens {
-    view: (Mat4, [f32; 3]),
-    near: f32,
-    far: f32,
-}
-
-impl Lens {
-    fn read(world: &World, id: EntityId, [w, h]: [u32; 2]) -> Result<Self, &'static str> {
-        let key = world.key(id).ok_or("Camera removed")?;
-        let camera = world.get::<Camera>(key).ok_or("Camera removed")?;
-        let pose = world
-            .get::<GlobalTransform>(key)
-            .ok_or("Missing world transform")?;
-        if !(camera.fov_y_deg > 0. && camera.fov_y_deg < 180.) {
-            return Err("Vertical FOV must be between 0° and 180°");
-        }
-        if !camera.near.is_finite() || camera.near <= 0. {
-            return Err("Near plane must be positive");
-        }
-        let near = camera.near.max(0.0001);
-        if !camera.far.is_finite() || camera.far <= near {
-            return Err("Far plane must be beyond the near plane");
-        }
-        let view = camera_projection(camera, pose, w, h);
-        if !view.0.iter().all(|x| x.is_finite()) || xgc_render::invert(view.0).is_none() {
-            return Err("Invalid camera projection");
-        }
-        Ok(Self {
-            view,
-            near,
-            far: camera.far,
-        })
-    }
-
-    fn forward(self) -> [f32; 3] {
-        [self.view.0[3], self.view.0[7], self.view.0[11]]
-    }
-}
-
 struct Picture {
     renderer: Renderer,
     texture: wgpu::Texture,
@@ -88,6 +49,7 @@ struct Picture {
     id: EntityId,
     lens: Lens,
     revision: u64,
+    environment: SceneEnvironment,
     error: Option<String>,
 }
 
@@ -220,7 +182,13 @@ impl EditorApp<'_> {
         let revision = world.revision();
         let gpu = &v.context;
         let mut picture = if let Some(mut old) = cached {
-            if old.size == size && old.revision == revision && old.id == id && old.lens == lens {
+            // 环境光与灯光列表可独立变化，不会递增实体修订号。
+            if old.size == size
+                && old.revision == revision
+                && old.id == id
+                && old.lens == lens
+                && &old.environment == world.environment()
+            {
                 self.camera_preview.picture = Some(old);
                 return;
             }
@@ -232,6 +200,7 @@ impl EditorApp<'_> {
             old.id = id;
             old.lens = lens;
             old.revision = revision;
+            old.environment.clone_from(world.environment());
             old
         } else {
             let (texture, handle) = Self::viewport_texture(gpu, painter, size);
@@ -243,6 +212,7 @@ impl EditorApp<'_> {
                 id,
                 lens,
                 revision,
+                environment: world.environment().clone(),
                 error: None,
             }
         };

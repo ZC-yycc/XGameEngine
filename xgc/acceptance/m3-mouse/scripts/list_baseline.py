@@ -220,6 +220,8 @@ def check_samples(cases, samples):
         raise ValueError(f"遗漏日志或脚本诊断操作 {sorted(missing)}")
     if missing := {name for name, entry in cases.items() if entry[0] == "UI23"} - checked:
         raise ValueError(f"遗漏加载、回放或采样操作 {sorted(missing)}")
+    if missing := {name for name, entry in cases.items() if entry[0] in ("UI02", "UI16")} - checked:
+        raise ValueError(f"遗漏历史、试玩或双视口操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

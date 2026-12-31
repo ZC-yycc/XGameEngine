@@ -1,12 +1,11 @@
 //! 游戏分辨率决定投影和 HUD 逻辑坐标。这里仅控制纹理显示、裁剪及检查线。
-use super::{egui, fit_viewport, Game, Rect, Ui, BASE, GOLD, INK, MUTED};
-use egui::{vec2, Pos2, Vec2};
-use xgc_world::{UiElement, UiLayoutTree, World};
+use super::{egui, Game, Rect, Ui, BASE, GOLD, INK, MUTED};
+use crate::game_view::{GameView, Pan, Zoom};
+use egui::{vec2, Pos2};
+use xgc_world::World;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Zoom {
-    Fit(u32),
-    Pixels(u32),
+fn bounds(r: Rect) -> [f32; 4] {
+    [r.left(), r.top(), r.width(), r.height()]
 }
 
 impl Zoom {
@@ -19,27 +18,16 @@ impl Zoom {
     }
 }
 
-impl Default for Zoom {
-    fn default() -> Self {
-        Self::Fit(100)
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Display {
-    zoom: Zoom,
-    offset: Vec2,
-    drag: Option<(Pos2, Vec2)>,
-    safe: bool,
-    layout: UiLayoutTree,
-    clip: Option<Rect>,
+    view: GameView,
+    visible: Option<Rect>,
     legend: Option<Rect>,
 }
 
 impl Game {
     pub(in crate::app) fn visible_image(&self) -> Option<Rect> {
-        let image = self.image?;
-        Some(self.display.clip.map_or(image, |c| image.intersect(c))).filter(|r| r.is_positive())
+        self.image.and(self.display.visible)
     }
 
     pub(super) fn frame_controls(&mut self, ui: &mut Ui) {
@@ -73,7 +61,7 @@ impl Game {
             })
             .response
             .on_hover_text("Render resolution and HUD coordinates");
-        let d = &mut self.display;
+        let d = &mut self.display.view;
         let old_zoom = d.zoom;
         let scale = self.image.map_or(0., |r| {
             r.width() * ui.ctx().pixels_per_point() / self.size[0] as f32
@@ -100,8 +88,7 @@ impl Game {
             .response
             .on_hover_text(zoom_hint);
         if self.size != old_size || old_zoom != d.zoom {
-            d.offset = Vec2::ZERO;
-            d.drag = None;
+            d.reset_pan();
         }
     }
 }
@@ -109,81 +96,50 @@ impl Display {
     pub(super) fn guide_button(&mut self, ui: &mut Ui, compact: bool) {
         let hint = "Safe Area   5% test margin on each edge\nChecks visible HUD text and controls. No device cutout data.";
         let clicked = if compact {
-            super::tool(ui, super::Icon::Image, "", INK, self.safe)
+            super::tool(ui, super::Icon::Image, "", INK, self.view.safe)
         } else {
-            ui.selectable_label(self.safe, "Safe Area")
+            ui.selectable_label(self.view.safe, "Safe Area")
         }
         .on_hover_text(hint)
         .clicked();
         if clicked {
-            self.safe = !self.safe;
+            self.view.safe = !self.view.safe;
         }
     }
 
     pub(super) fn place(&mut self, ui: &Ui, area: Rect, size: [u32; 2]) -> Option<Rect> {
-        // 说明总是放在图像之外。两侧不足时保留一条不可点击的状态行，避免挡住 HUD。
-        let mut area = area;
+        self.visible = None;
         self.legend = None;
-        if self.safe {
-            let fit = fit_viewport(area, size)?;
-            if matches!(self.zoom, Zoom::Fit(_))
-                && fit.left() - area.left() >= 99.
-                && area.height() >= 60.
-            {
-                self.legend = Some(Rect::from_min_size(
-                    fit.left_top() - vec2(97., 0.),
-                    vec2(95., 57.),
-                ));
-            } else if area.height() >= 60. {
-                let strip =
-                    Rect::from_min_max(egui::pos2(area.left(), area.bottom() - 22.), area.max);
-                self.legend = Some(strip);
-                area.max.y = strip.top();
-            }
-        }
-        self.clip = Some(area);
-        let fit = fit_viewport(area, size)?;
-        let factor = match self.zoom {
-            Zoom::Pixels(n) => n,
-            Zoom::Fit(n) => {
-                return Some(Rect::from_center_size(
-                    fit.center(),
-                    fit.size() * (n as f32 / 100.),
-                ))
-            }
-        };
-        let ppp = ui.ctx().pixels_per_point();
-        let scaled = vec2(size[0] as f32, size[1] as f32) * (factor as f32 / ppp);
-        let limit = ((scaled - area.size()) * 0.5).max(Vec2::ZERO);
-        let (start, held, position) = ui.input(|i| {
-            let mouse = &i.pointer;
-            (
-                mouse.button_pressed(egui::PointerButton::Middle),
-                mouse.button_down(egui::PointerButton::Middle),
-                mouse.interact_pos(),
-            )
+        let mut pan = ui.input(|i| Pan {
+            position: i.pointer.interact_pos().map(|p| [p.x, p.y]),
+            pressed: i.pointer.button_pressed(egui::PointerButton::Middle),
+            held: i.pointer.button_down(egui::PointerButton::Middle),
         });
-        if let Some(at) = position {
-            if start && ui.rect_contains_pointer(area) && !ui.memory(|m| m.any_popup_open()) {
-                self.drag = Some((at, self.offset));
-            }
-            if let Some((origin, initial)) = self.drag {
-                self.offset = initial + (at - origin);
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            }
+        pan.pressed =
+            pan.pressed && ui.rect_contains_pointer(area) && !ui.memory(|m| m.any_popup_open());
+        let placement = self.view.place(
+            bounds(area),
+            bounds(ui.clip_rect()),
+            size,
+            ui.ctx().pixels_per_point(),
+            pan,
+        )?;
+        if self.view.panning() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
-        if !held {
-            self.drag = None;
-        }
-        self.offset = self.offset.clamp(-limit, limit);
-        // 纹素边缘必须落在物理像素边缘，奇数宽的面板和系统缩放同样适用。
-        let top = area.center() + self.offset - scaled * 0.5;
-        let top = egui::pos2((top.x * ppp).round() / ppp, (top.y * ppp).round() / ppp);
-        Some(Rect::from_min_size(top, scaled))
+        self.visible = Some(super::hud::rect(placement.visible));
+        self.legend = placement.legend.map(super::hud::rect);
+        Some(super::hud::rect(placement.image))
+    }
+
+    pub(super) fn hide(&mut self) {
+        self.visible = None;
+        self.legend = None;
+        self.view.cancel_pan();
     }
 
     pub(super) fn panning(&self) -> bool {
-        self.drag.is_some()
+        self.view.panning()
     }
 
     pub(super) fn guides(
@@ -194,13 +150,13 @@ impl Display {
         image: Rect,
         clip: Rect,
     ) {
-        if !self.safe {
+        if !self.view.safe {
             return;
         }
         let extent = vec2(size[0] as f32, size[1] as f32);
         let canvas = Rect::from_min_size(Pos2::ZERO, extent);
         let map = egui::emath::RectTransform::from_to(canvas, image);
-        let safe = canvas.shrink2((extent * 0.05).round());
+        let safe = super::hud::rect(GameView::safe_area(size));
         let frame = map.transform_rect(safe);
         let p = painter.with_clip_rect(clip);
         for (a, b) in [
@@ -220,26 +176,13 @@ impl Display {
         }
         p.rect_stroke(frame, 0., (2.5, BASE));
         p.rect_stroke(frame, 0., (1., GOLD));
-        let mut outside = 0;
-        self.layout.resolve(world, [extent.x, extent.y]);
-        for (key, layout) in self.layout.resolved() {
-            if !layout.visible || !world.has::<xgc_world::UiLayout>(key) {
-                continue;
-            }
-            let Some(e) = world.get::<UiElement>(key) else {
-                continue;
-            };
-            if !e.interactable && e.text.is_empty() {
-                continue;
-            }
-            let r = super::hud::rect(layout.rect)
-                .intersect(super::hud::rect(layout.clip))
-                .intersect(canvas);
-            if r.is_positive() && !safe.contains_rect(r) {
-                p.rect_stroke(map.transform_rect(r), 0., (1.5, super::AXES[0]));
-                outside += 1;
-            }
-        }
+        let outside = self.view.inspect_safe_area(world, size, |r| {
+            p.rect_stroke(
+                map.transform_rect(super::hud::rect(r)),
+                0.,
+                (1.5, super::AXES[0]),
+            );
+        });
         let Some(panel) = self.legend else {
             return;
         };
@@ -269,5 +212,58 @@ impl Display {
                 color,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{app::EditorApp, EditorState};
+    use xgc_world::World;
+
+    #[test]
+    fn game_placement_intersects_the_parent_clip_without_rescaling() {
+        let ctx = egui::Context::default();
+        let mut game = Game::default();
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let area = Rect::from_min_size(egui::pos2(10., 20.), vec2(640., 360.));
+                let clip = Rect::from_min_size(egui::pos2(100., 90.), vec2(80., 120.));
+                ui.set_clip_rect(clip);
+                game.image = game.display.place(ui, area, [1280, 720]);
+                assert_eq!(game.image, Some(area));
+                assert_eq!(
+                    game.visible_image(),
+                    Some(clip),
+                    "父区域外仍能接收 Game 输入"
+                );
+            });
+        });
+    }
+
+    #[test]
+    fn game_placement_hidden_tab_releases_a_pan_even_if_no_pointer_up_arrives() {
+        let ctx = egui::Context::default();
+        let mut app = EditorApp::new(EditorState::new(World::new()), Default::default());
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                app.game.display.view.zoom = Zoom::Pixels(2);
+                let area = [10., 10., 640., 360.];
+                let pan = Pan {
+                    position: Some([80., 90.]),
+                    pressed: true,
+                    held: true,
+                };
+                app.game
+                    .display
+                    .view
+                    .place(area, area, [1280, 720], 1., pan)
+                    .unwrap();
+                assert!(app.game.display.panning());
+                app.view_layout(ui);
+                assert!(app.game.image.is_none());
+                assert!(!app.game.display.panning(), "关闭 Game 后平移捕获仍在");
+            });
+        });
     }
 }

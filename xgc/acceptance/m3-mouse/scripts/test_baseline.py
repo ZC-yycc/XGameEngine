@@ -154,6 +154,19 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏加载、回放或采样操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_history_clock_and_view_checks(self):
+        for name in ("failed_component_edits_and_empty_checkpoints_preserve_redo",
+                     "submitting_audio_delivers_each_catch_up_step_in_order",
+                     "toolbar_controls_drive_the_play_clock",
+                     "dock_edges_game_pixels_and_focus_after_dragging_titles",
+                     "light_check_lighting_invalidates_camera_picture_without_entity_edit",
+                     "game_view_cost", "game_window_matches_player_and_restores_edit_state"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏历史、试玩或双视口操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

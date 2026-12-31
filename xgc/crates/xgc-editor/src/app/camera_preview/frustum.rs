@@ -1,24 +1,7 @@
 //! 视锥使用取景纹理的投影矩阵。线段先在编辑机的齐次裁剪空间裁切，
 //! 两端落在屏幕外或一端在眼后时仍能画出可见部分。
-use super::{egui, Lens, Mat4, Preview, Rect, BLUE};
+use super::{egui, Mat4, Preview, Rect, BLUE};
 use xgc_render::transform_point;
-
-impl Lens {
-    fn plane(self, depth: f32) -> [[f32; 3]; 4] {
-        let (matrix, eye) = self.view;
-        // 透视矩阵前两行分别为右、上方向乘以各轴焦距。取倒数得到单位深度的半宽和半高。
-        // 避免远裁剪面很远时反投影 z=1 引起的齐次除零。
-        let axis = |row: usize| {
-            let v = [matrix[row], matrix[row + 4], matrix[row + 8]];
-            let sq = v.iter().map(|x| x * x).sum::<f32>();
-            v.map(|x| x / sq)
-        };
-        let (right, up, forward) = (axis(0), axis(1), self.forward());
-        [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(x, y)| {
-            std::array::from_fn(|i| eye[i] + depth * (forward[i] + right[i] * x + up[i] * y))
-        })
-    }
-}
 
 impl Preview {
     pub(in crate::app) fn frustum(&self, p: &egui::Painter, rect: Rect, view: Mat4) {
