@@ -4,6 +4,7 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub(crate) struct CpuMarkers {
+    pub(crate) upload_bytes: usize,
     enabled: bool,
     points: Vec<(&'static str, Instant)>,
 }
@@ -17,6 +18,11 @@ impl CpuMarkers {
 }
 
 impl Renderer {
+    /// 最近一次视图主绘制写入的刚体实例字节数，排除索引、蒙皮、阴影和其他上传。
+    pub fn last_instance_upload_bytes(&self) -> usize {
+        self.markers.upload_bytes
+    }
+
     /// 清空上次采样并开始本次采样。默认关闭，不读时钟。
     pub fn begin_cpu_markers(&mut self) {
         self.markers.points.clear();

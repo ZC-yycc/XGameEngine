@@ -84,10 +84,11 @@ def measure(root, exe):
         for key, sample in cases.items():
             lines = (root / f"{key}.csv").read_text().splitlines()
             dt, updates = zip(*(map(int, line.split(",")) for line in lines[1:]))
+            uploaded = json.loads((root / f"{key}.uploads").read_text())
             data = dict(case=key, draws=sample["draws"], png_sha256=digest(root / f"{key}.png"),
                         setup_us=int(lines[0].split(",")[0]),
                         workers=json.loads((root / f"{key}.workers").read_text()),
-                        frame_us=dt, update_us=updates,
+                        frame_us=dt, update_us=updates, upload_bytes=uploaded,
                         phase_ns=read_points(root / f"{key}.trace", key, len(dt)), **frame_stats(dt))
             validate(data)
             write(**data)

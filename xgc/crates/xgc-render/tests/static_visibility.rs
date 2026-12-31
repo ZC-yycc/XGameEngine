@@ -159,6 +159,12 @@ fn moving_instances_refresh_camera_and_shadow_buffers_at_fixed_view() {
             )
         };
         let live = draw(&mut renderer);
+        // 第一帧建立绑定，第一次移动建立实例映射。随后纯平移只上传第四列；
+        // 旋转、缩放及其恢复都必须写回整条实例流。
+        assert_eq!(
+            renderer.last_instance_upload_bytes(),
+            keys.len() * if n == 2 { 16 } else { 96 }
+        );
         assert!(live == draw(&mut Renderer::new(MeshCache::new("."))));
         frames.push(live);
     }
@@ -166,6 +172,73 @@ fn moving_instances_refresh_camera_and_shadow_buffers_at_fixed_view() {
     assert!(frames[0].2 != frames[1].2 && frames[1].2 != frames[2].2);
     assert!(frames[2].2 != frames[3].2);
     assert!(frames[0] == frames[4]);
+}
+
+#[test]
+fn position_stream_survives_pipeline_reload_and_binding_size_changes() {
+    let _guard = GPU.lock().unwrap();
+    let Ok(context) = GpuContext::headless() else {
+        return;
+    };
+    let texture = target(&context, 96);
+    let mut world = street(false, false);
+    let mut keys = Vec::new();
+    world.for_each::<MeshRenderer>(|k, _| keys.push(k));
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    let mut extra = None;
+    for (i, bytes) in [96, 96, 16, 96, 16, 96, 96, 96, 96, 16, 0]
+        .into_iter()
+        .enumerate()
+    {
+        if i < 10 {
+            world.get_mut::<GlobalTransform>(keys[1]).unwrap().position[0] = -1.6 + 0.3 * i as f32;
+        }
+        match i {
+            3 => {
+                renderer
+                    .set_surface_shader(
+                        &context,
+                        "identity",
+                        include_str!("../src/surface_default.wgsl"),
+                    )
+                    .unwrap();
+            }
+            5 => {
+                assert!(renderer.clear_surface_shader());
+            }
+            6 => {
+                extra = Some(world.spawn((
+                    GlobalTransform {
+                        position: [0., -1., -4.],
+                        ..GlobalTransform::default()
+                    },
+                    MeshRenderer {
+                        model: "builtin://cube".into(),
+                    },
+                    Material::default(),
+                )));
+            }
+            7 => {
+                assert!(world.despawn(extra.take().unwrap()));
+            }
+            _ => {}
+        }
+        let read = |r: &mut Renderer| {
+            r.render(&context, &texture, &world).unwrap();
+            context.read_texture_rgba8(&texture, 96, 64).unwrap()
+        };
+        let live = read(&mut renderer);
+        assert_eq!(
+            renderer.last_instance_upload_bytes(),
+            (keys.len() + usize::from(extra.is_some())) * bytes,
+            "第 {i} 步上传范围错误"
+        );
+        // 用每次重建的完整列表作参照，不能和同一份增量路径相互证明。
+        assert!(
+            live == read(&mut Renderer::new(MeshCache::new("."))),
+            "第 {i} 步实例内容错误"
+        );
+    }
 }
 
 #[test]

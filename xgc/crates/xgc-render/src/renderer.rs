@@ -148,6 +148,7 @@ struct StaticDrawCache {
     // 记录匹配的非空原型序号和行号，不持有跨帧引用。
     rows: Vec<(u32, u32)>,
     instances: Vec<u8>,
+    positions_only: bool,
     shapes: Vec<rigid::Shape>,
     boxes: Vec<Option<crate::shot::Bounds>>,
     selected: Option<xgc_base::EntityId>,
@@ -360,6 +361,7 @@ impl Renderer {
                 non_transform: world.non_transform_versions::<MeshRenderer>().collect(),
                 rows: Vec::new(),
                 instances: Vec::new(),
+                positions_only: false,
                 shapes: Vec::new(),
                 boxes: Vec::new(),
                 selected,
@@ -527,7 +529,12 @@ impl Renderer {
             Some(super::draw::DrawList::from_sorted_items(cpu_items))
         };
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
+        self.markers.upload_bytes = 0;
         let mut request = InstancedRequest {
+            positions_only: self
+                .static_draw_cache
+                .as_ref()
+                .is_some_and(|cache| cache.positions_only),
             markers: &mut self.markers,
             workers: &self.workers,
             view: scene_view,

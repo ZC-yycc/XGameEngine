@@ -177,15 +177,23 @@ fn rigid_refresh_matches_rebuild_after_motion_and_structural_edits() {
         let cache = renderer.static_draw_cache.as_ref().unwrap();
         assert_eq!(!cache.rows.is_empty(), refreshed);
         if refreshed {
-            use crate::instanced::{pack_instance, INSTANCE_BYTES};
-            for (item, bytes) in list
+            use crate::instanced::stream::{BASIS_BYTES, POSITION_BYTES};
+            let (positions, bases) = cache.instances.split_at(list.len() * POSITION_BYTES);
+            for ((item, position), basis) in list
                 .items
                 .iter()
-                .zip(cache.instances.chunks_exact(INSTANCE_BYTES))
+                .zip(positions.chunks_exact(POSITION_BYTES))
+                .zip(bases.chunks_exact(BASIS_BYTES))
             {
-                let mut expected = [0; INSTANCE_BYTES];
-                pack_instance(&mut expected, item);
-                assert_eq!(bytes, expected);
+                let expected: Vec<_> = item.transform[12..]
+                    .iter()
+                    .chain(&item.transform[..12])
+                    .chain(&item.color)
+                    .chain(&[item.metallic, item.roughness, 0., 0.])
+                    .flat_map(|v| v.to_le_bytes())
+                    .collect();
+                assert_eq!(position, &expected[..POSITION_BYTES]);
+                assert_eq!(basis, &expected[POSITION_BYTES..]);
             }
         }
         let mut reference = Renderer::new(MeshCache::new("."));

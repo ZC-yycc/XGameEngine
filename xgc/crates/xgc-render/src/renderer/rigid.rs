@@ -2,7 +2,7 @@
 
 use super::{MeshRenderer, StaticDrawCache, World};
 use crate::camera::model_matrix;
-use crate::instanced::{pack_instance, INSTANCE_BYTES};
+use crate::instanced::stream::{pack_instance, BASIS_BYTES, INSTANCE_BYTES, POSITION_BYTES};
 use crate::shot::Bounds;
 use crate::visibility::{instance_bounds, Visibility};
 use crate::workers::{RenderWorkers, CHUNK};
@@ -86,18 +86,22 @@ impl StaticDrawCache {
         self.shapes.resize(list.len(), Shape::default());
         self.boxes.resize(list.len(), None);
         self.instances.resize(list.len() * INSTANCE_BYTES, 0);
+        let (positions, bases) = self.instances.split_at_mut(list.len() * POSITION_BYTES);
         // 每块拿到不重叠的输出区间。矩阵仍写回绘制项供阴影和可见性诊断读取。
         let update = |items: &mut [crate::draw::DrawItem],
                       rows: &[(u32, u32)],
                       boxes: &mut [Option<Bounds>],
                       shapes: &mut [Shape],
-                      bytes: &mut [u8]| {
-            for ((((item, &(group, row)), bounds), shape), record) in items
+                      positions: &mut [u8],
+                      bases: &mut [u8]| {
+            let mut changed_basis = false;
+            for (((((item, &(group, row)), bounds), shape), position), record) in items
                 .iter_mut()
                 .zip(rows)
                 .zip(boxes)
                 .zip(shapes)
-                .zip(bytes.chunks_exact_mut(INSTANCE_BYTES))
+                .zip(positions.chunks_exact_mut(POSITION_BYTES))
+                .zip(bases.chunks_exact_mut(BASIS_BYTES))
             {
                 let tr = &transforms[group as usize][row as usize];
                 let rotation = tr.rotation.map(f32::to_bits);
@@ -111,41 +115,48 @@ impl StaticDrawCache {
                         scale,
                         origin: instance_bounds(&local, basis),
                     };
-                    pack_instance(record, item);
+                    pack_instance(position, record, item);
+                    changed_basis = true;
                 } else {
                     item.transform[12..15].copy_from_slice(&tr.position);
-                    for (word, x) in record[48..60].chunks_exact_mut(4).zip(tr.position) {
+                    for (word, x) in position.chunks_exact_mut(4).zip(tr.position) {
                         word.copy_from_slice(&x.to_le_bytes());
                     }
                 }
                 *bounds = shape.translated(tr.position);
             }
+            changed_basis
         };
         markers.mark("mapping");
-        if let Some(pool) = workers.pool_for(list.len()) {
+        let changed_basis = if let Some(pool) = workers.pool_for(list.len()) {
             pool.install(|| {
                 (
                     list.items.par_chunks_mut(CHUNK),
                     self.rows.par_chunks(CHUNK),
                     self.boxes.par_chunks_mut(CHUNK),
                     self.shapes.par_chunks_mut(CHUNK),
-                    self.instances.par_chunks_mut(CHUNK * INSTANCE_BYTES),
+                    positions.par_chunks_mut(CHUNK * POSITION_BYTES),
+                    bases.par_chunks_mut(CHUNK * BASIS_BYTES),
                 )
                     .into_par_iter()
-                    .for_each(|(items, rows, boxes, shapes, bytes)| {
+                    .map(|(items, rows, boxes, shapes, positions, bases)| {
                         workers.mark();
-                        update(items, rows, boxes, shapes, bytes);
-                    });
-            });
+                        update(items, rows, boxes, shapes, positions, bases)
+                    })
+                    // 不可短路，每块都要写完本帧的平移和包围盒。
+                    .reduce(|| false, |a, b| a | b)
+            })
         } else {
             update(
                 &mut list.items,
                 &self.rows,
                 &mut self.boxes,
                 &mut self.shapes,
-                &mut self.instances,
-            );
-        }
+                positions,
+                bases,
+            )
+        };
+        self.positions_only = !changed_basis;
         markers.mark("rigid");
         visibility.regroup(self.boxes.iter().copied());
         markers.mark("clusters");

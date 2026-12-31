@@ -1,7 +1,6 @@
 //! 实例化绘制：按网格分组，一次 draw 覆盖同模型的多个实体。
 
-use crate::workers::{RenderWorkers, CHUNK};
-use rayon::prelude::*;
+use crate::workers::RenderWorkers;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -17,7 +16,9 @@ use super::pipeline::RenderCache;
 use super::texture_bind::TextureBinding;
 
 mod cache;
+pub(crate) mod stream;
 pub(crate) use cache::InstanceCache;
+use stream::{pack_group, InstanceSlot, INSTANCE_BYTES};
 
 // 只有不可变的编译输入和一次性初始化槽可以跨线程共享。
 // 实例字节、分组与绑定组仍由绘制线程独占，直到 set_pipeline 才需要等待编译完成。
@@ -37,7 +38,7 @@ pub struct InstancedPipeline {
     instance_layout: wgpu::BindGroupLayout,
     /// 实例缓冲与绑定组跨帧复用（只增不减）：50k 实例每帧 4.8MB 新建 buffer/bind
     /// 是纯开销，稳态只需 `write_buffer` 覆盖。
-    instance_slots: Vec<(wgpu::Buffer, wgpu::BindGroup, u64)>,
+    instance_slots: Vec<Option<InstanceSlot>>,
     /// 实例字节打包暂存：跨帧复用，避免每帧再分配 4.8MB。
     scratch: Vec<u8>,
     /// 单模型静态场景的实例流已经写入 GPU 后，按世界 / 选择修订复用分组和槽位，
@@ -239,44 +240,6 @@ impl InstanceVariants {
     }
 }
 
-pub(crate) const INSTANCE_BYTES: usize = 96;
-
-pub(crate) fn pack_instance(record: &mut [u8], item: &DrawItem) {
-    let tail = [item.metallic, item.roughness, 0.0, 0.0];
-    let values = item.transform.iter().chain(&item.color).chain(&tail);
-    for (word, value) in record.chunks_exact_mut(4).zip(values) {
-        word.copy_from_slice(&value.to_le_bytes());
-    }
-}
-
-fn pack_group<'a>(
-    scratch: &'a mut Vec<u8>,
-    instances: &[&DrawItem],
-    workers: &RenderWorkers,
-) -> &'a [u8] {
-    // 每个槽的全部 96 字节都会重写，等长更新无需先清零。
-    scratch.resize(instances.len() * INSTANCE_BYTES, 0);
-    let pack = |bytes: &mut [u8], items: &[&DrawItem]| {
-        for (record, item) in bytes.chunks_exact_mut(INSTANCE_BYTES).zip(items) {
-            pack_instance(record, item);
-        }
-    };
-    if let Some(pool) = workers.pool_for(instances.len()) {
-        pool.install(|| {
-            scratch
-                .par_chunks_mut(INSTANCE_BYTES * CHUNK)
-                .zip(instances.par_chunks(CHUNK))
-                .for_each(|(bytes, items)| {
-                    workers.mark();
-                    pack(bytes, items);
-                });
-        });
-    } else {
-        pack(scratch, instances);
-    }
-    scratch
-}
-
 struct Group<'a> {
     /// 分组键：静态组借用 draw list 里的模型路径；形变 / 蒙皮组是 `deform:实体:模型`。
     key: Cow<'a, str>,
@@ -303,6 +266,7 @@ pub(crate) struct InstancedRequest<'a> {
     pub(crate) list: &'a DrawList,
     /// 仅单模型、无形变批次在重写矩阵时已经按绘制顺序完整打包。
     pub(crate) packed: Option<&'a [u8]>,
+    pub(crate) positions_only: bool,
     pub(crate) meshes: &'a mut MeshCache,
     pub(crate) gpu_meshes: &'a mut GpuMeshCache,
     pub(crate) view_proj: Mat4,
@@ -354,6 +318,12 @@ impl RenderCache {
         let static_hit = request.static_cache_key.is_some_and(|key| {
             pipeline.static_key == Some(key) && !pipeline.static_prepared.is_empty()
         });
+        // 缓存被重建、切换采样数或中途跳过主绘制时，GPU 上可能没有上一代的基向量。
+        let positions_only = request.positions_only
+            && request.packed.is_some()
+            && request
+                .static_cache_key
+                .is_some_and(|key| pipeline.static_key == Some(key.wrapping_sub(1)));
         if !static_hit {
             pipeline.static_key = None;
             pipeline.static_prepared.clear();
@@ -505,49 +475,14 @@ impl RenderCache {
                 let bytes = request.packed.unwrap_or_else(|| {
                     pack_group(&mut pipeline.scratch, &group.instances, request.workers)
                 });
-                let need = bytes.len() as u64;
-                let reusable = pipeline
-                    .instance_slots
-                    .get(slot)
-                    .is_some_and(|(_, _, capacity)| *capacity >= need);
-                if reusable {
-                    let (buffer, _, capacity) = &pipeline.instance_slots[slot];
-                    // 容量记账必须与缓冲实际大小一致。若按 `need` 建缓冲却按 2 的幂记容量，
-                    // 同槽位实例数在 13→16 这类幂次余量内增长时 `write_buffer` 直接越界。
-                    debug_assert!(
-                        buffer.size() == *capacity && *capacity >= need,
-                        "实例槽缓冲大小 {size} 与记账容量 {capacity} 不一致（本次写入 {need} B）",
-                        size = buffer.size()
-                    );
-                    context.queue().write_buffer(buffer, 0, bytes);
-                } else {
-                    // 缓冲一次按 2 的幂分配（至少 1 个实例），之后同槽位只写不重建；
-                    // 复用判据的 `capacity` 必须就是缓冲的真实字节数，不能是“预计以后会分配”的值。
-                    let capacity = instance_buffer_capacity(need);
-                    let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("xgc-instanced-models-buffer"),
-                        size: capacity,
-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    });
-                    context.queue().write_buffer(&buffer, 0, bytes);
-                    let bind = context
-                        .device()
-                        .create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("xgc-instanced-models-bind"),
-                            layout: &pipeline.instance_layout,
-                            entries: &[wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: buffer.as_entire_binding(),
-                            }],
-                        });
-                    let entry = (buffer, bind, capacity);
-                    if slot < pipeline.instance_slots.len() {
-                        pipeline.instance_slots[slot] = entry;
-                    } else {
-                        pipeline.instance_slots.push(entry);
-                    }
-                }
+                request.markers.upload_bytes += InstanceSlot::upload(
+                    &mut pipeline.instance_slots,
+                    slot,
+                    context,
+                    &pipeline.instance_layout,
+                    bytes,
+                    positions_only,
+                );
             }
             prepared.push(Prepared {
                 mesh_key: group.key.clone(),
@@ -614,7 +549,10 @@ impl RenderCache {
                         .for_mesh(context.device(), mesh.has_normals),
                 );
                 pass.set_bind_group(0, &camera_bind, &[]);
-                pass.set_bind_group(1, &pipeline.instance_slots[draw.slot].1, &[]);
+                let slot = pipeline.instance_slots[draw.slot]
+                    .as_ref()
+                    .expect("绘制项已上传");
+                pass.set_bind_group(1, &slot.bind, &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, mesh.uv_buffer.slice(..));
                 pass.set_vertex_buffer(2, mesh.normal_buffer.slice(..));

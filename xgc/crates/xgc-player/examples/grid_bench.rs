@@ -233,6 +233,7 @@ fn main() {
         // 诊断单独运行。含首帧和预热，采样期内不格式化也不写盘。
         let trace = std::env::var_os("XGC_GRID_TRACE").is_some();
         let mut points = Vec::with_capacity(if trace { end * 16 } else { 0 });
+        let mut uploaded = Vec::with_capacity(if trace { end } else { 0 });
         let shots = [1024, 0, 512, 4096];
         for frame in 0..end + if mixed { shots.len() * 4 } else { 1 } {
             let now = Instant::now();
@@ -295,6 +296,7 @@ fn main() {
                     points.push((frame, name, at.duration_since(now).as_nanos()));
                 }
                 points.push((frame, "finish", now.elapsed().as_nanos()));
+                uploaded.push(renderer.last_instance_upload_bytes());
             }
             assert_eq!(
                 (stats.draws, stats.culled_instances),
@@ -349,6 +351,11 @@ fn main() {
             }
         }
         if trace {
+            fs::write(
+                path.with_extension("uploads"),
+                serde_json::to_vec(&uploaded).unwrap(),
+            )
+            .unwrap();
             fs::write(
                 path.with_extension("trace"),
                 serde_json::to_vec(&points).unwrap(),
