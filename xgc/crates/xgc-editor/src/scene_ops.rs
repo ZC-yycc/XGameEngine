@@ -58,7 +58,7 @@ impl EditorState {
         choice: LeaveScene,
         focus: Option<&crate::resource_ops::Usage>,
     ) -> Result<(), String> {
-        self.ensure_name_ready()?;
+        self.ensure_can_leave()?;
         if self.is_playing() {
             return Err("Stop Play before switching scenes".into());
         }
@@ -108,6 +108,7 @@ impl EditorState {
         }
         self.leave_view(choice == LeaveScene::Discard || self.current_scene() == Some(scene));
         self.invalidate_previews();
+        self.resource_picker = None;
         self.scene_context = Default::default();
         self.world = world;
         self.file = Some(SceneFile { path, bytes });

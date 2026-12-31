@@ -145,6 +145,7 @@ pub struct EditorState {
     /// 草稿与剪贴板可跨选择存活，只有换掉编辑世界才使它们失效。
     scene_context: authoring::SceneToken,
     rename: Option<(authoring::Rename, String)>,
+    resource_picker: Option<Box<resource_ops::selection::Selection>>,
     /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
     project_context: Arc<()>,
     views: scene_ops::views::Session,
@@ -179,6 +180,7 @@ impl EditorState {
             edit_context: Arc::new(()),
             scene_context: authoring::SceneToken::default(),
             rename: None,
+            resource_picker: None,
             project_context: Arc::new(()),
             views: Default::default(),
             registry: world.registry(),
@@ -643,6 +645,7 @@ impl EditorState {
         if self.path() == Some(path) {
             return self.save();
         }
+        self.ensure_resources_ready()?;
         let bytes = create_snapshot(path, &self.world.world_data())
             .map_err(|err| format!("Save failed. {err}"))?;
         self.file = Some(SceneFile {

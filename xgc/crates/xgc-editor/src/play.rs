@@ -82,7 +82,7 @@ impl EditorState {
     }
 
     pub fn play(&mut self, trust: NativePluginTrust<'_>) -> Result<(), String> {
-        self.ensure_name_ready()?;
+        self.ensure_can_leave()?;
         if self.is_playing() {
             return Ok(());
         }
@@ -212,6 +212,7 @@ impl EditorState {
         self.play_log.check_resources(runner.world(), &assets);
         self.invalidate_previews();
         self.views.interrupt_navigation();
+        self.resource_picker = None;
         self.play = Some(PlaySession {
             last_frame: None,
             next_script_scan: None,
@@ -385,7 +386,9 @@ impl EditorState {
 
     /// 编辑世界、选择和历史一直留在编辑态，退出只丢弃播放副本。
     pub fn stop(&mut self) {
-        self.play = None;
+        if self.play.take().is_some() {
+            self.resource_picker = None;
+        }
     }
 }
 

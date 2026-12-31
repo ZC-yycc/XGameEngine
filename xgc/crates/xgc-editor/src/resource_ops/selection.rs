@@ -2,11 +2,14 @@
 use super::{
     AssetEntry, AssetKind, Binding, EditorState, EntityId, Library, Preview, References, Script,
 };
-use crate::authoring::{ObjectDraft, SceneToken};
+use crate::{authoring::ObjectDraft, WorldSource};
+use std::sync::Arc;
+
+mod picker;
 
 /// 实体修订可能因撤销回退，重开后也可能有完全相同的编号、值和修订。
 pub struct FieldTarget {
-    scene: SceneToken,
+    world: WorldSource,
     pub(crate) entity: EntityId,
     pub(crate) slot: Binding,
     revision: Option<u64>,
@@ -26,7 +29,7 @@ impl FieldTarget {
             None
         };
         Self {
-            scene: state.scene_context.clone(),
+            world: WorldSource::capture(state),
             entity,
             slot,
             revision: world.entity_revision(entity),
@@ -37,7 +40,7 @@ impl FieldTarget {
 
     pub fn current(&self, state: &EditorState) -> bool {
         let world = state.world();
-        self.scene.check(state).is_ok()
+        self.world.current(state)
             && self.raw.is_some()
             && self.revision == world.entity_revision(self.entity)
             && self.raw.as_deref() == self.slot.current(state, self.entity)
@@ -170,13 +173,18 @@ impl Target {
     }
 }
 
+/// 每次打开分配独立身份，迟到的操作不能应用到另一份预览。
+#[derive(Clone)]
+pub struct Picker(Arc<()>);
+
 pub struct Selection {
-    pub(crate) target: Target,
+    owner: Picker,
+    world: WorldSource,
+    target: Target,
     candidate: Option<Candidate>,
-    pub(crate) query: String,
-    pub(crate) report: References,
+    query: String,
+    report: References,
     revision: u64,
-    play_scene: Option<u64>,
 }
 
 pub enum Change {
@@ -185,34 +193,20 @@ pub enum Change {
 }
 
 impl Selection {
-    pub fn open(
-        state: &EditorState,
-        library: &Library,
-        assets: &[AssetEntry],
-        target: Target,
-        path: Option<String>,
-    ) -> Self {
-        let mut selection = Self {
-            target,
-            candidate: None,
-            query: String::new(),
-            report: References::default(),
-            revision: state.world().revision(),
-            play_scene: state.play_scene_generation(),
-        };
-        selection.refresh_report(state, library, assets);
-        if let Some(path) = path.filter(|p| library.resolve(selection.slot(), p).is_some()) {
-            selection.choose(state, library, path);
-        }
-        selection
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    pub fn report(&self) -> &References {
+        &self.report
     }
 
     pub fn slot(&self) -> Binding {
         self.target.slot()
-    }
-
-    pub fn play_changed(&self, state: &EditorState) -> bool {
-        self.play_scene != state.play_scene_generation()
     }
 
     pub fn stale(&self, state: &EditorState) -> bool {
@@ -229,8 +223,8 @@ impl Selection {
             .collect()
     }
 
-    pub fn model_input(&mut self) -> Option<(&mut String, &str)> {
-        let Target::Create(draft) = &mut self.target else {
+    pub fn model_input(&self) -> Option<(&str, &str)> {
+        let Target::Create(draft) = &self.target else {
             return None;
         };
         let hint = self
@@ -238,7 +232,7 @@ impl Selection {
             .as_ref()
             .map(|c| crate::authoring::model_name(c.path()))
             .unwrap_or_default();
-        Some((&mut draft.name, hint))
+        Some((&draft.name, hint))
     }
 
     pub fn original(&self) -> Option<&str> {
@@ -257,14 +251,6 @@ impl Selection {
         self.candidate().map(|c| &c.preview)
     }
 
-    pub fn choose(&mut self, state: &EditorState, library: &Library, path: String) {
-        self.candidate = Some(Candidate::read(state, library, self.slot(), path));
-    }
-
-    pub fn find_broken(&mut self) {
-        self.candidate = None;
-    }
-
     fn refresh_report(&mut self, state: &EditorState, library: &Library, assets: &[AssetEntry]) {
         if !matches!(self.target, Target::Create(_)) {
             self.report = state.resource_references(self.slot(), library, assets);
@@ -272,18 +258,11 @@ impl Selection {
         }
     }
 
-    pub fn refresh(&mut self, state: &EditorState, library: &Library, assets: &[AssetEntry]) {
-        self.refresh_report(state, library, assets);
-        if let Some(previous) = self.candidate.take() {
-            self.choose(state, library, previous.path);
-        }
-    }
-
     pub fn blocked(&self, state: &EditorState) -> Option<String> {
         match &self.target {
             Target::References(_) => None,
             Target::Bind(field) => field.check(state).err(),
-            Target::Create(draft) => draft.check(state).err(),
+            Target::Create(draft) => draft.check(state).err().map(str::to_owned),
         }
     }
 
@@ -293,18 +272,18 @@ impl Selection {
         })
     }
 
-    pub fn clear(&self, state: &mut EditorState) -> Result<Change, String> {
+    fn clear(&self, state: &mut EditorState) -> Result<Change, String> {
         let field = self.target.field().ok_or("Select a field to clear")?;
         field.clear(state)?;
         Ok(Change::Bound(field.entity, field.slot))
     }
 
-    pub fn apply(&self, state: &mut EditorState, library: &Library) -> Result<Change, String> {
-        let candidate = self.candidate().ok_or("Choose a file first")?;
-        match &self.target {
+    fn apply(&mut self, state: &mut EditorState, library: &Library) -> Result<Change, String> {
+        let candidate = self.candidate.as_ref().ok_or("Choose a file first")?;
+        match &mut self.target {
             Target::References(_) => Err("References are read-only".into()),
             Target::Create(draft) => draft
-                .create_model(state, library, candidate)
+                .submit(state, Some((library, candidate)))
                 .map(Change::Created),
             Target::Bind(field) => {
                 field.check(state)?;
@@ -322,7 +301,9 @@ impl Selection {
 
 /// 双击必须发生在同一世界、同一字段上。等待期间切换目标或场景就放弃首次点击。
 pub struct ReferenceClick {
-    pub(crate) field: FieldTarget,
+    field: FieldTarget,
+    edit: Arc<()>,
+    picker: Option<Picker>,
     revision: u64,
     pub(crate) deadline: f64,
 }
@@ -331,19 +312,50 @@ impl ReferenceClick {
     pub fn begin(state: &EditorState, entity: EntityId, slot: Binding, deadline: f64) -> Self {
         Self {
             field: FieldTarget::capture(state, slot, entity),
+            edit: state.edit_context.clone(),
+            picker: state.resource_selection().map(Selection::picker),
             revision: state.world().revision(),
             deadline,
         }
     }
 
     pub fn current(&self, state: &EditorState) -> bool {
-        self.revision == state.world().revision() && self.field.check(state).is_ok()
+        self.deadline.is_finite()
+            && Arc::ptr_eq(&self.edit, &state.edit_context)
+            && self.revision == state.world().revision()
+            && self.field.check(state).is_ok()
+            && match &self.picker {
+                Some(picker) => picker.selection(state).is_ok(),
+                None => state.resource_selection().is_none(),
+            }
     }
 
     pub fn pairs(&self, state: &EditorState, entity: EntityId, slot: Binding, now: f64) -> bool {
-        now <= self.deadline
+        now.is_finite()
+            && now <= self.deadline
             && self.field.entity == entity
             && self.field.slot == slot
             && self.current(state)
+    }
+
+    /// 截止时刻仍归双击。只有等待结束且首次点击仍属于该字段，才允许单击打开选择器。
+    pub fn open(
+        self,
+        state: &mut EditorState,
+        library: &Library,
+        assets: &[AssetEntry],
+        now: f64,
+    ) -> Result<Picker, &'static str> {
+        if !self.current(state) || !now.is_finite() || now <= self.deadline {
+            return Err("Select the resource field again.");
+        }
+        let path = self.field.raw.clone();
+        Picker::open(
+            state,
+            library,
+            assets,
+            Target::Bind(self.field),
+            path.as_deref(),
+        )
     }
 }

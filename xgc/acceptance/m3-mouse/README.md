@@ -273,14 +273,17 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 
 ## 层级空白处创建
 
-准备好 XGame 后从仓库根目录运行创建交互与[嵌套引用回归](../../crates/xgc-world/tests/prefab_field_revert.rs)。GPU 用例从只读打开的 XGame 另存独立工程，在副本的 sandbox 操作。
+从仓库根目录运行[创建与取消](../../crates/xgc-editor/src/authoring/tests/creation.rs)和[嵌套引用回归](../../crates/xgc-world/tests/prefab_field_revert.rs)。Windows 上将 `XGC_COMPONENT_PROJECT` 设为当前构建准备好的 XGame 绝对路径。测试只读打开输入，在临时工程副本中操作。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-$env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world --test prefab_field_revert scene_branch_
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::creation:: -- --include-ignored
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib authoring::tests::creation:: -- --include-ignored --nocapture
 ```
+
+Windows 共 16 项。沙盒无命中时取消空对象创建，查询、世界和工程文件保持不变。连续读取五次模型预览，确认后定位 Box，撤销一次，重做并保存。重开后核对编号、名称和资源 GUID。当前样例创建 #39，只改变副本的 `project.xgc` 和 `scenes/sandbox.json`，输入的 51 个文件字节及修改时间不变。重复提交不得多领编号。
+
+以下为 UI17 恢复新入口后的实窗与画面验收。
 
 | 核对范围 | 通过条件 |
 |---|---|
@@ -690,7 +693,9 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 
 先从仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib resource_ops::tests::`。[无窗口回归](../../crates/xgc-editor/src/resource_ops/tests.rs)直接检查字段、脚本列表、资源标识、预览内容、清单和历史。重开同一场景后再用旧选择器提交或移除应失败。浏览器重建索引不能改变已预览的 GUID，只有显式刷新候选或重选才接受新身份。刷新不能把脚本写入已移位的槽位。
 
-设置 `XGC_SAVE_PROJECT` 为本次准备好的 XGame 副本绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。资源窗口、引用定位、材质和模型实窗脚本都读取这份副本，脚本和音频实窗另用各自三档测试产出的工程。实窗需要 Pillow 与 100% 缩放，目标目录须不存在。
+另核对 18 项资源测试中的延迟单击、隐藏后找回和跨试玩拒绝。首次点击后先换选再返回也不得打开旧字段。双击截止时刻归双击，过期单击只打开仍有效的原字段。隐藏后按原候选和查询返回，改绑前核对 Inspector 实际目标。模型输入的替换、取消、重试和清单保护见[创建回归](#层级空白处创建)。
+
+以下为 UI19 恢复后的实窗验收。设置 `XGC_SAVE_PROJECT` 为本次准备好的 XGame 副本绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。资源窗口、引用定位、材质和模型实窗脚本都读取这份副本，脚本和音频实窗另用各自三档测试产出的工程。实窗需要 Pillow 与 100% 缩放，目标目录须不存在。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resource_window_

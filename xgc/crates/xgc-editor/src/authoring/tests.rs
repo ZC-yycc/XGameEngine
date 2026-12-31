@@ -1,5 +1,6 @@
 //! 检查工程字节、实体、引用和历史边界，不初始化窗口或输入设备。
 use super::*;
+mod creation;
 mod naming;
 use crate::{
     fixtures::{membership, model_project, static_project},
@@ -91,21 +92,25 @@ fn model_commit_rechecks_preview_before_claim_and_persists_guid() {
     let file = tmp.0.join(path);
     let data = fs::read(&file).unwrap();
     let library = Library::collect(&tmp.0, &state.assets(), &[]);
-    let preview = Candidate::read(&state, &library, Binding::Model, path.into());
-    let mut draft = ObjectDraft::begin(&state);
+    use crate::resource_ops::selection::{Change, Picker};
+    let draft = Picker::model(&mut state, &library, Some(path)).unwrap();
     let manifest = tmp.0.join("project.xgc");
     let disk = fs::read(&manifest).unwrap();
     fs::write(&file, b"invalid").unwrap();
-    assert!(draft.create_model(&mut state, &library, &preview).is_err());
+    assert!(draft.apply(&mut state, &library).is_err());
     assert_eq!(fs::read(&manifest).unwrap(), disk);
     assert!(!state.can_undo() && !state.is_dirty());
     fs::write(&file, data).unwrap();
-    draft.name = "桥头 Kit".into();
-    let named = draft.create_model(&mut state, &library, &preview).unwrap();
+    draft.edit_name(&mut state, "桥头 Kit").unwrap();
+    let Change::Created(named) = draft.apply(&mut state, &library).unwrap() else {
+        panic!()
+    };
     assert_eq!(name(&state, named), Some("桥头 Kit"));
     assert!(state.undo().unwrap() && !state.can_undo());
-    draft.name.clear();
-    let root = draft.create_model(&mut state, &library, &preview).unwrap();
+    let next = Picker::model(&mut state, &library, Some(path)).unwrap();
+    let Change::Created(root) = next.apply(&mut state, &library).unwrap() else {
+        panic!()
+    };
     assert!(state.undo().unwrap() && !state.can_undo());
     assert!(state.redo().unwrap());
     state.save().unwrap();

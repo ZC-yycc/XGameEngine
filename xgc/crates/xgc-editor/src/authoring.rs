@@ -177,44 +177,53 @@ pub fn model_name(path: &str) -> &str {
 }
 
 pub struct ObjectDraft {
-    scene: SceneToken,
+    scene: Option<SceneToken>,
     pub(crate) name: String,
 }
 
 impl ObjectDraft {
     pub fn begin(state: &EditorState) -> Self {
         Self {
-            scene: state.scene_context.clone(),
+            scene: (!state.is_playing()).then(|| state.scene_context.clone()),
             name: String::new(),
         }
     }
 
-    pub fn check(&self, state: &EditorState) -> Result<(), String> {
+    pub fn check(&self, state: &EditorState) -> Result<(), &'static str> {
         if state.is_playing() {
-            return Err("Read-only during Play".into());
+            return Err("Read-only during Play");
         }
-        self.scene.check(state).map_err(str::to_owned)
+        self.scene
+            .as_ref()
+            .ok_or("Start a new object draft.")?
+            .check(state)?;
+        state.ensure_name_ready()
     }
 
-    pub fn create_empty(&self, state: &mut EditorState) -> Result<EntityId, String> {
-        self.check(state)?;
-        state.spawn_entity(self.name.trim())
+    pub fn create_empty(&mut self, state: &mut EditorState) -> Result<EntityId, String> {
+        self.submit(state, None)
     }
 
-    pub fn create_model(
-        &self,
+    /// 仅在创建成功后收回这次提交资格。无效名称与预览仍可修改，不提前领号。
+    pub(crate) fn submit(
+        &mut self,
         state: &mut EditorState,
-        library: &Library,
-        candidate: &Candidate,
+        model: Option<(&Library, &Candidate)>,
     ) -> Result<EntityId, String> {
         self.check(state)?;
-        let name = if self.name.trim().is_empty() {
-            model_name(candidate.path())
+        let mut name = self.name.trim();
+        let reference = if let Some((library, candidate)) = model {
+            if name.is_empty() {
+                name = model_name(candidate.path());
+            }
+            Some(candidate.verified(state, library, Binding::Model)?)
         } else {
-            self.name.trim()
+            None
         };
-        let reference = candidate.verified(state, library, Binding::Model)?;
-        state.spawn_object(name, Some(reference))
+        let object = state.spawn_object(name, reference)?;
+        self.scene = None;
+        state.reveal_object(Some(object));
+        Ok(object)
     }
 }
 
