@@ -7,8 +7,8 @@ use xgc_base::EntityId;
 use xgc_host::prefab::{PrefabApply, PrefabChange};
 use xgc_reflect::FieldPath;
 use xgc_world::{
-    AnimationLayers, AnimationState, Animator, Component, Parent, Transform, TransitionKey,
-    TransitionTest, WorldData,
+    AnimationLayers, AnimationState, Animator, Component, LodGroup, Parent, PrefabFieldOverride,
+    Transform, TransitionKey, TransitionTest, Value, WorldData,
 };
 
 pub(super) struct Review {
@@ -26,7 +26,9 @@ fn message(error: String) -> String {
     if error.is_ascii() {
         return error;
     }
-    if error.contains("动画图") {
+    if error.contains("LOD 层级") {
+        lod_issue(&error).into()
+    } else if error.contains("动画图") {
         graph_issue(&error).into()
     } else if error.contains("动画事件") {
         "Check variant event names and times. Each binding needs one match.".into()
@@ -41,6 +43,71 @@ fn message(error: String) -> String {
         "Could not reserve source IDs. Refresh the project and preview again.".into()
     } else {
         "Cannot apply this instance. Check its source, member links and file permissions.".into()
+    }
+}
+
+fn lod_issue(reason: &str) -> &'static str {
+    if reason.contains("多个LOD 层级") {
+        "Multiple LOD levels match. Check duplicate models or distances and preview again."
+    } else {
+        "Check the original LOD model and distance, then preview again."
+    }
+}
+
+fn lod_distance(meters: f32) -> String {
+    if meters <= 0. {
+        format!("Unlimited ({meters} m)")
+    } else {
+        format!("{meters} m")
+    }
+}
+
+fn lod_bindings(ui: &mut Ui, plan: &PrefabApply) {
+    let mut entries = plan
+        .variant_overrides()
+        .iter()
+        .filter(|e| e.component == LodGroup::ID)
+        .peekable();
+    if entries.peek().is_none() {
+        return;
+    }
+    ui.strong("LOD bindings");
+    for entry in entries {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(MUTED, format!("#{}", entry.source_id));
+            if entry.field_path == "levels" {
+                ui.colored_label(GOLD, "Replace entire LOD list");
+                return;
+            }
+            let path = FieldPath::parse(&entry.field_path).ok();
+            let Some((model, distance)) = path
+                .as_ref()
+                .and_then(|p| PrefabFieldOverride::lod_binding(p).ok())
+            else {
+                ui.colored_label(GOLD, &entry.field_path);
+                return;
+            };
+            let label = |ui: &mut Ui, text: String| {
+                ui.add(egui::Label::new(text).wrap().selectable(true))
+                    .on_hover_text(&entry.field_path);
+            };
+            if let Some(model) = model {
+                label(ui, format!("Model  {model}"));
+            }
+            if let Some(meters) = distance {
+                label(ui, format!("Distance  {}", lod_distance(meters)));
+            }
+            let next = match &entry.value {
+                Value::String(m) => format!("→  {m}"),
+                Value::F64(n) => format!("→  {}", lod_distance(*n as f32)),
+                _ => "Replace level".to_owned(),
+            };
+            ui.add(
+                egui::Label::new(RichText::new(next).color(AXES[1]))
+                    .wrap()
+                    .selectable(true),
+            );
+        });
     }
 }
 
@@ -142,7 +209,9 @@ impl EditorApp<'_> {
                         .selectable(true)
                         .wrap(),
                 );
-                ui.label(if reason.contains("动画图") {
+                ui.label(if reason.contains("LOD 层级") {
+                    lod_issue(reason)
+                } else if reason.contains("动画图") {
                     graph_issue(reason)
                 } else if reason.contains("多个动画事件") {
                     "Multiple events match. Resolve duplicate names or times and preview again."
@@ -281,6 +350,7 @@ impl Review {
         if plan.source().starts_with("guid://") {
             ui.colored_label(MUTED, plan.source());
         }
+        lod_bindings(ui, plan);
         let mut events = plan
             .variant_overrides()
             .iter()

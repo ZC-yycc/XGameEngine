@@ -6,6 +6,7 @@ mod events;
 mod field_revert;
 mod graph;
 mod overrides;
+mod tables;
 
 pub use apply::{detach_prefab_sources, plan_prefab_apply, PrefabApplyPlan};
 pub use branch::SceneBranch;

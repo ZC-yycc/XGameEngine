@@ -9,8 +9,7 @@ use xgc_store::{
     StoreError,
 };
 use xgc_world::{
-    AnimationLayers, AnimationState, Animator, GlobalTransform, Parent, PrefabFieldOverride, World,
-    WorldData,
+    AnimationLayers, AnimationState, GlobalTransform, Parent, PrefabFieldOverride, World, WorldData,
 };
 
 use super::ProjectPrefabs;
@@ -68,8 +67,10 @@ pub(super) fn definition(
         changed.insert(address.clone());
         let (entity, component, name) = address;
         let before = parent_fields.get(address).ok_or("结构增量缺少字段")?;
-        if *component == Animator::ID && name == "events" {
-            projected.extend(PrefabFieldOverride::event_changes(*entity, before, value)?);
+        if let Some(changes) =
+            PrefabFieldOverride::table_changes(*entity, *component, name, before, value)?
+        {
+            projected.extend(changes);
             continue;
         }
         let graph = (*component == AnimationState::ID && name == "machine")

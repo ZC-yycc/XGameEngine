@@ -242,6 +242,8 @@ mod apply;
 mod events;
 #[path = "prefab_variants/graph.rs"]
 mod graph;
+#[path = "prefab_variants/lod.rs"]
+mod lod;
 
 #[test]
 fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths() {

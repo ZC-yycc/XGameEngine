@@ -52,6 +52,21 @@ python -B -X utf8 xgc/acceptance/m3-apply/graph.py outputs/VariantGraphCheck
 - 两层变体另验插入新状态、同起止点的两种条件、层与层内状态同时换序、带引号和方括号的参数、遮罩、驱动变化及撤销重做。缺目标、重名和缺参数时比较文件与草稿。
 - JSON-RPC 与 MCP 从独立港口工程副本写回并交换顺序。核对文件逐字节相同及只读体检。整包运行 60 步，新实例以 Idle 起播，剪辑时刻 0.8125 和 2.4375 秒的事件应在第 16 和 46 步交给脚本。
 
+## 变体 LOD
+
+在仓库根目录沿用[变体动画事件](#变体动画事件)的环境变量。运行[变体继承检查](../../crates/xgc-editor/tests/prefab_variants/lod.rs)、[写回窗口](../../crates/xgc-editor/src/app/hierarchy_tests/apply/lod.rs)和[独立播放器回放](lod.py)。最后一行使用新目录，需要可用的 GPU。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --test prefab_variants
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hierarchy_tests::apply:: prefab_event_ prefab_graph_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-cli -p xgc-player
+python -B -X utf8 xgc/acceptance/m3-apply/lod.py outputs/VariantLodCheck
+```
+
+- 三档核对 `lod-binding` 中立方体的 3.25 米，`lod-model` 中 24 米换为平面。确认前无写入。取消改模型后试换序，`lod-order` 须标明整表替换。基底重复模型时 `lod-blocked` 禁止写入并指向依赖文件。撤销后交换基底顺序，`lod-stale` 提示刷新，核对 `lod-retry` 后写回。重开检查模型与距离仍配对。
+- 两层变体检查近似距离、无限距离、插入新档、两列同改、重名、缺项、旧下标拒绝、撤销重做及恢复继承。冲突时核对文件和草稿。
+- 两种协议从独立港口工程副本写回，检查重复模型与重复距离，换序后重开，比较文件原文。另取副本只保留相机和动态生成的根，独立播放器回放 8 步。第 2 步相距 2.5 米，第 8 步相距 5 米。分别与关闭 LOD 后固定立方体和固定球体的同帧 PNG 逐字节对照，且须区别于另一个模型。
+
 ## 2026-12-26 变体结构和嵌套实例
 
 格式与写回步骤见[预制体格式与挂载](../../docs/reference.md#预制体格式与挂载)。交付范围是变体的结构编辑和嵌套资产生命周期。实窗合成和 present 另行验收。

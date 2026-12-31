@@ -8,8 +8,8 @@ use xgc_reflect::{ComponentId, FieldPath, FieldSchema, Registry, Value};
 
 use super::{apply::asset_parents, rebuild_globals};
 use crate::{
-    AnimationLayers, AnimationState, Animator, Component, GlobalTransform, Parent, PrefabInstance,
-    Script, World, WorldData,
+    AnimationLayers, AnimationState, Component, GlobalTransform, Parent, PrefabInstance, Script,
+    World, WorldData,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,9 +44,6 @@ pub fn apply_prefab_overrides(
         .map(|entry| {
             let path = FieldPath::parse(&entry.field_path)?;
             let mapped = match (entry.component, path.root()) {
-                (Animator::ID, "events") if !path.is_root() => {
-                    Some(super::events::resolve(&world, entry.source_id, &path))
-                }
                 (AnimationState::ID, "machine") | (AnimationLayers::ID, "layers")
                     if !path.is_root() =>
                 {
@@ -55,6 +52,7 @@ pub fn apply_prefab_overrides(
                             .map_err(|e| format!("动画图定位失败：{e}")),
                     )
                 }
+                _ if !path.is_root() => entry.table_address(&world, &path),
                 _ => None,
             };
             let (target, address) = if let Some(result) = mapped {

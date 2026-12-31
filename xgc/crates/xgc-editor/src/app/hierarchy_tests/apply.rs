@@ -7,6 +7,7 @@ use xgc_world::{Name, Parent, PrefabInstance};
 
 mod events;
 mod graph;
+mod lod;
 
 const ASSET: &str = "Prefabs/Pillar.prefab.json";
 const META: &str = "Prefabs/Pillar.prefab.json.meta";
