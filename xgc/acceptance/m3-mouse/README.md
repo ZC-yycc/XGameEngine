@@ -83,6 +83,8 @@ Windows 实窗从 `xgc` 运行 [verify_contacts.py](scripts/verify_contacts.py) 
 
 ## 场景着色检查
 
+当前分支执行[双视口离屏对照](#场景显隐与拾取锁)和 `xgc-render` 的 `shading` 测试。下面的窗口操作和 `scene_shading_` 过滤器留待 UI17。
+
 按[手柄复验](#场景变换手柄)设置工程和截图目录。运行双视口测试和[材质读回](../../crates/xgc-render/tests/shading.rs)。三档均选 Fox，核对 `modes` 菜单、角轴旁模式名与 `base`、`normal`、`metal`、`rough`、`uv` 五张图。各通道要能相互区分，Game 必须逐像素不变。最后 `lit` 与 `original` 的 Scene 纹理、选择、世界和撤销状态相同。另在开启 TAA、泛光和曝光的平面上核对四通道值、UV 两色及改写金属度后的新读数。
 
 ```powershell
@@ -187,7 +189,24 @@ Pop-Location
 
 ## 场景显隐与拾取锁
 
-在仓库根目录用真实 GPU 串行运行。源码工程只读，换场和发射器隔离用例另建临时场景。
+当前分支从仓库根执行。按[同机互斥](../../../tools/README.md#同机验证互斥)取得 `Window` 锁，将 `XGC_SAVE_PROJECT` 指向当前构建的只读 XGame 工程副本。确认下列三次调用依次通过 8、1、1 项，拒绝无设备跳过。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib scene_view::isolation::tests::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored --exact --nocapture scene_view::isolation::pixels::scene_isolation_picking_and_shading_leave_game_pixels_unchanged
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --test shading -- --nocapture
+```
+
+[离屏检查](../../crates/xgc-editor/src/scene_view/isolation/pixels.rs)先单独绘制 Game，再核对每帧双视口。RTX 2060、Vulkan 实测如下。切换五种诊断通道后逐对比较 RGB，任意两种至少相差 582,470 像素。恢复 Lit、退出隔离或取消隐藏时，Scene 与各自基准完全相同。锁定或隐藏 16 后射线命中 12，解除后再次命中 16。工程副本的 51 个文件内容保持不变。
+
+| 离屏尺寸 | 隐藏 16 改变像素 | 隔离 13、16 改变像素 | 多选取景改变像素 | Game 改变像素 |
+|---|---:|---:|---:|---:|
+| 1280×720 | 20,481 | 559,083 | 93,215 | 0 |
+| 1440×900 | 31,910 | 790,785 | 152,087 | 0 |
+| 1920×1080 | 45,981 | 1,257,284 | 210,110 | 0 |
+
+UI17 接回窗口后另验以下交互和截图。源码工程只读，换场和发射器隔离用例另建临时场景。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'

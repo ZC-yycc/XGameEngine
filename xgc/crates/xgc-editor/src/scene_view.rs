@@ -11,6 +11,7 @@ use xgc_world::World;
 pub(crate) mod first_frame;
 pub mod flags;
 mod guides;
+mod isolation;
 pub mod lens;
 pub mod picking;
 #[cfg(test)]

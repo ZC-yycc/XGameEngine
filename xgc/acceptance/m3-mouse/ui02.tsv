@@ -649,12 +649,12 @@ Occlusion	原有	UI17	三档大批量遮挡检查须精确定位实体	剔除批
 Occlusion	原有	UI17	场景旁开启检查并移动停靠位置	检查窗口与场景视图	保留工作状态	app::hierarchy_tests::projects::occlusion::occlusion_window_opens_alongside_scene_and_survives_docking	UI17 待接新入口	待验新入口
 Occlusion	原有	UI17	三档对照两个视图并检索遮挡对象	机位、实体与剔除结果	不改场景	app::hierarchy_tests::projects::occlusion::occlusion_window_two_views_at_three_widths	UI17 待接新入口	待验新入口
 Hierarchy	原有	UI17	五万行分别取样空查询、名称片段和组件过滤	层级列表与三组布局样本	不写入工程，不计发布预算	app::hierarchy_tests::search::hierarchy_search_layout_sample	UI17 待接新入口	待验新入口
-Scene	原有	UI17	切换着色通道只改变编辑镜头的实际像素	材质通道、编辑与游戏图像	还原游戏原图	app::hierarchy_tests::shading::scene_shading_modes_change_real_pixels_in_the_editor_camera_only	UI17 待接新入口	待验新入口
-Hierarchy	分支新增	UI17	三档隔离对比编辑与游戏机位	隔离根、编辑图像与游戏图像	退出隔离恢复显示	app::hierarchy_tests::visibility::isolation::scene_isolation_compare_game_and_scene_at_three_widths	UI17 待接新入口	待验新入口
-Hierarchy	分支新增	UI17	上下文锁定只应用于互相独立的根	根选择与拾取锁	子级不重复操作	app::hierarchy_tests::visibility::isolation::scene_isolation_context_lock_uses_independent_roots_only	UI17 待接新入口	待验新入口
-Hierarchy	分支新增	UI17	隔离模式下将多个对象纳入取景	选择集合、观察机位	不改游戏相机	app::hierarchy_tests::visibility::isolation::scene_isolation_frame_button_applies_to_multiple_objects	UI17 待接新入口	待验新入口
-Hierarchy	分支新增	UI17	隔离跟随分支，恢复隐藏与拾取标志	层级、显隐和拾取锁	结束隔离回到之前状态	app::hierarchy_tests::visibility::isolation::scene_isolation_tracks_branches_and_restores_visibility_and_picking	UI17 待接新入口	待验新入口
-Hierarchy	原有	UI17	三档比较双相机，拾取可穿过已锁对象	场景显隐、拾取与游戏图像	恢复可见与可选	app::hierarchy_tests::visibility::scene_flags_compare_both_cameras_and_pick_through_at_three_widths	UI17 待接新入口	待验新入口
+Scene	原有	UI17	切换着色通道只改变编辑镜头的实际像素	材质通道、编辑与游戏图像	还原游戏原图	app::hierarchy_tests::shading::scene_shading_modes_change_real_pixels_in_the_editor_camera_only	双视口 RGB 对照，UI17 待接界面	scene_view::isolation::pixels::scene_isolation_picking_and_shading_leave_game_pixels_unchanged，待验菜单、模式名与三档实窗
+Hierarchy	分支新增	UI17	三档隔离对比编辑与游戏机位	隔离根、编辑图像与游戏图像	退出隔离恢复显示	app::hierarchy_tests::visibility::isolation::scene_isolation_compare_game_and_scene_at_three_widths	双视口隔离和恢复，UI17 待接界面	scene_view::isolation::pixels::scene_isolation_picking_and_shading_leave_game_pixels_unchanged，待验右键隔离、退出与三档实窗
+Hierarchy	分支新增	UI17	上下文锁定只应用于互相独立的根	根选择与拾取锁	子级不重复操作	app::hierarchy_tests::visibility::isolation::scene_isolation_context_lock_uses_independent_roots_only	选区根拾取锁，UI17 待接界面	scene_view::isolation::tests::lock_and_unlock_only_touch_independent_roots，待验上下文菜单与继承提示
+Hierarchy	分支新增	UI17	隔离模式下将多个对象纳入取景	选择集合、观察机位	不改游戏相机	app::hierarchy_tests::visibility::isolation::scene_isolation_frame_button_applies_to_multiple_objects	分支合并取景与双视口回读，UI17 待接界面	scene_view::isolation::tests::frame_selection_in_isolation_includes_both_branches_and_leaves_game_camera_alone，待验多选取景按钮与松键
+Hierarchy	分支新增	UI17	隔离跟随分支，恢复隐藏与拾取标志	层级、显隐和拾取锁	结束隔离回到之前状态	app::hierarchy_tests::visibility::isolation::scene_isolation_tracks_branches_and_restores_visibility_and_picking	隔离范围与分支开关，UI17 待接界面	scene_view::isolation::tests::isolation_keeps_the_original_hidden_branches_and_locks，待验快捷键、退出和实际显示
+Hierarchy	原有	UI17	三档比较双相机，拾取可穿过已锁对象	场景显隐、拾取与游戏图像	恢复可见与可选	app::hierarchy_tests::visibility::scene_flags_compare_both_cameras_and_pick_through_at_three_widths	双视口与穿透拾取，UI17 待接界面	scene_view::isolation::pixels::scene_isolation_picking_and_shading_leave_game_pixels_unchanged，待验三档层级开关、鼠标和行标签
 Hierarchy	原有	UI17	粒子属性预览只作用于编辑视图	粒子预览和游戏机位	结束预览保留原场景	app::hierarchy_tests::visibility::scene_flags_inspector_particle_preview_is_local_to_scene	UI17 待接新入口	待验新入口
 HUD	原有	UI17	缩小预览后边缘手柄不压文字	屏幕手柄和文本矩形	仅绘制辅助线	app::hud::handles::tests::edge_grips_leave_the_text_area_clear_at_preview_scale	UI17 待接新入口	待验新入口
 HUD	原有	UI17	命中遵守嵌套裁剪、隐藏与绘制顺序	布局树、目标和父级裁剪	空区不误选	app::hud::handles::tests::hit_respects_nested_clips_and_draw_order	画布编辑事务	hud_ops::tests::hit_respects_nested_clips_and_draw_order，待验新入口

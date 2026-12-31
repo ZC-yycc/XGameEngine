@@ -84,6 +84,16 @@ impl View {
         }
     }
 
+    pub(crate) fn apply_scene_focus(
+        &mut self,
+        state: &EditorState,
+        renderer: &mut xgc_render::Renderer,
+        size: [u32; 2],
+    ) -> Result<(), xgc_render::GpuError> {
+        self.orbit
+            .apply_focus(state, renderer, size, || &self.outline.rows)
+    }
+
     pub fn object_query(&self) -> &str {
         &self.objects
     }
@@ -95,6 +105,15 @@ impl View {
     }
     pub fn toggle_flag(&mut self, id: EntityId, column: Column) {
         self.flags.toggle(id, column, &self.outline.rows);
+    }
+    pub fn reset_flags(&mut self, col: Column) {
+        self.flags.reset(col);
+    }
+    pub(crate) fn isolate(&mut self, roots: Vec<EntityId>) {
+        self.flags.isolate(roots, &self.outline.rows);
+    }
+    pub(crate) fn lock_roots(&mut self, roots: &[EntityId], locked: bool) {
+        self.flags.lock_roots(roots, locked, &self.outline.rows);
     }
     pub fn fold(&mut self, id: EntityId) {
         self.outline.fold(id);
@@ -112,14 +131,27 @@ impl EditorState {
             .unwrap_or_else(|| Box::new(View::new(self.world())))
     }
 
-    /// 仅在创作时借出当前场景的视图，试玩世界不能覆盖它。
-    pub fn scene_view(&mut self) -> Option<&mut View> {
+    fn take_synced_view(&mut self) -> Option<Box<View>> {
         if self.is_playing() {
             return None;
         }
         let mut view = self.take_view();
         view.sync(self);
+        Some(view)
+    }
+
+    /// 仅在创作时借出当前场景的视图，试玩世界不能覆盖它。
+    pub fn scene_view(&mut self) -> Option<&mut View> {
+        let view = self.take_synced_view()?;
         Some(self.views.active.insert(view).as_mut())
+    }
+
+    /// 视图与只读编辑世界必须来自同一次同步。观察机位和射线共用这份完整层级。
+    pub fn with_scene_view<T>(&mut self, f: impl FnOnce(&Self, &mut View) -> T) -> Option<T> {
+        let mut view = self.take_synced_view()?;
+        let result = f(self, &mut view);
+        self.views.active = Some(view);
+        Some(result)
     }
 
     pub fn scene_view_changed_on_disk(&self) -> bool {
