@@ -133,16 +133,7 @@ impl World {
                 continue;
             }
             let columns = &mut self.archetypes[index].columns;
-            let mut locals = None;
-            let mut globals = None;
-            // 一次遍历取得互不重叠的列，无需逐行查表或临时移出组件。
-            for (&id, column) in columns.iter_mut() {
-                if id == Transform::ID {
-                    locals = column.as_any().downcast_ref::<Vec<Transform>>();
-                } else if id == GlobalTransform::ID {
-                    globals = column.as_any_mut().downcast_mut::<Vec<GlobalTransform>>();
-                }
-            }
+            let (locals, globals) = columns.root_transforms();
             let Some(globals) = globals else { continue };
             if let Some(locals) = locals {
                 for (global, local) in globals.iter_mut().zip(locals) {

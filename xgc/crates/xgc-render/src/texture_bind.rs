@@ -3,10 +3,14 @@
 //! 所有模型都走同一条采样路径（没贴图就采样白纹理），这样着色器只有一条分支，
 //! 也不会因为"有的批次有贴图、有的没有"而多一套管线。
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::gpu::GpuContext;
 use super::texture_data::TextureData;
+
+mod mip;
+#[cfg(test)]
+mod tests;
 
 /// 基色贴图绑定资源。布局 / 采样器 / 白纹理视图都是 `Send + Sync` 的 wgpu 句柄，
 /// 用 `Arc` 包一层后可 `Clone` 交给预取 worker 在后台线程上建绑定组（见 `group_on`）。
@@ -16,6 +20,7 @@ pub struct TextureBinding {
     layout: Arc<wgpu::BindGroupLayout>,
     sampler: Arc<wgpu::Sampler>,
     white_view: Arc<wgpu::TextureView>,
+    mip_pipeline: Arc<OnceLock<wgpu::RenderPipeline>>,
 }
 
 impl TextureBinding {
@@ -54,15 +59,17 @@ impl TextureBinding {
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white_view = create_view(
+        let white_view = upload(
             context.device(),
             context.queue(),
             TextureData::white().as_ref(),
-        );
+        )
+        .create_view(&Default::default());
         Self {
             layout: Arc::new(layout),
             sampler: Arc::new(sampler),
             white_view: Arc::new(white_view),
+            mip_pipeline: Arc::default(),
         }
     }
 
@@ -88,7 +95,9 @@ impl TextureBinding {
     ) -> wgpu::BindGroup {
         match data {
             Some(data) => {
-                let view = create_view(device, queue, data);
+                let texture = upload(device, queue, data);
+                self.generate_mips(device, queue, &texture);
+                let view = texture.create_view(&Default::default());
                 create_group(device, self.layout.as_ref(), self.sampler.as_ref(), &view)
             }
             None => create_group(
@@ -101,11 +110,12 @@ impl TextureBinding {
     }
 }
 
-fn create_view(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    data: &TextureData,
-) -> wgpu::TextureView {
+fn upload(device: &wgpu::Device, queue: &wgpu::Queue, data: &TextureData) -> wgpu::Texture {
+    let levels = data.width.max(data.height).ilog2() + 1;
+    let mut usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    if levels > 1 {
+        usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
+    }
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("xgc-albedo-texture"),
         size: wgpu::Extent3d {
@@ -113,12 +123,12 @@ fn create_view(
             height: data.height,
             depth_or_array_layers: 1,
         },
-        mip_level_count: 1,
+        mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         // albedo 贴图是 sRGB 编码：采样后直接得到线性值，与 .mat 基色同一空间。
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage,
         view_formats: &[],
     });
     queue.write_texture(
@@ -140,7 +150,7 @@ fn create_view(
             depth_or_array_layers: 1,
         },
     );
-    texture.create_view(&wgpu::TextureViewDescriptor::default())
+    texture
 }
 
 fn create_group(

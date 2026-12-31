@@ -1,7 +1,7 @@
 //! 按原型跟踪列的可写借用。世界修订号不覆盖类型化写入，整世界失效又会把
 //! 只移动相机误当成重写所有可绘制实体。列的移出、恢复和批量写也必须经过同一入口。
 
-use super::{Column, Component, ComponentId, World};
+use super::{Column, Component, ComponentId, GlobalTransform, Transform, World};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,6 +12,7 @@ type Map = HashMap<ComponentId, Box<dyn Column>>;
 pub(super) struct Columns {
     data: Map,
     stamp: OnceLock<u64>,
+    non_transform: OnceLock<u64>,
 }
 
 impl Columns {
@@ -19,16 +20,52 @@ impl Columns {
         Self {
             data,
             stamp: OnceLock::new(),
+            non_transform: OnceLock::new(),
         }
     }
 
     pub(super) fn stamp(&self) -> u64 {
-        // 只在写后第一次观察时取号。不同世界和还原出的原型不能碰巧同号。
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        *self
-            .stamp
-            .get_or_init(|| NEXT.fetch_add(1, Ordering::Relaxed))
+        version(&self.stamp)
     }
+
+    /// 只返回已核对类型的切片。移动、增删行和未分类的写入仍经 DerefMut 同时失效。
+    pub(super) fn component_slice_mut<T: Component>(&mut self) -> Option<&mut [T]> {
+        self.stamp.take();
+        if T::ID != Transform::ID && T::ID != GlobalTransform::ID {
+            self.non_transform.take();
+        }
+        let column = self.data.get_mut(&T::ID)?;
+        Some(column.as_any_mut().downcast_mut::<Vec<T>>()?.as_mut_slice())
+    }
+
+    pub(super) fn root_transforms(
+        &mut self,
+    ) -> (Option<&[Transform]>, Option<&mut [GlobalTransform]>) {
+        self.stamp.take();
+        let mut locals = None;
+        let mut globals = None;
+        // 同时借两列，禁止从这个入口更改其他列或原型内的行序。
+        for (&id, column) in &mut self.data {
+            if id == Transform::ID {
+                locals = column
+                    .as_any()
+                    .downcast_ref::<Vec<Transform>>()
+                    .map(Vec::as_slice);
+            } else if id == GlobalTransform::ID {
+                globals = column
+                    .as_any_mut()
+                    .downcast_mut::<Vec<GlobalTransform>>()
+                    .map(Vec::as_mut_slice);
+            }
+        }
+        (locals, globals)
+    }
+}
+
+fn version(stamp: &OnceLock<u64>) -> u64 {
+    // 只在写后第一次观察时取号。不同世界和还原出的原型不能碰巧同号。
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    *stamp.get_or_init(|| NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 impl Deref for Columns {
@@ -42,6 +79,7 @@ impl Deref for Columns {
 impl DerefMut for Columns {
     fn deref_mut(&mut self) -> &mut Map {
         self.stamp.take();
+        self.non_transform.take();
         &mut self.data
     }
 }
@@ -61,5 +99,14 @@ impl World {
             .iter()
             .filter(|arch| !arch.entities.is_empty() && arch.columns.contains_key(&T::ID))
             .map(|arch| arch.columns.stamp())
+    }
+
+    /// 和 archetype_versions 的顺序一致。相同表示行和非变换列可复用，
+    /// 仍须重读全局变换。无法证明只写变换的批量操作会保守失效。
+    pub fn non_transform_versions<T: Component>(&self) -> impl Iterator<Item = u64> + '_ {
+        self.archetypes
+            .iter()
+            .filter(|arch| !arch.entities.is_empty() && arch.columns.contains_key(&T::ID))
+            .map(|arch| version(&arch.columns.non_transform))
     }
 }

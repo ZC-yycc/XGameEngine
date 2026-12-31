@@ -578,9 +578,9 @@ impl World {
         }
         let meta = self.meta(key)?;
         let arch = self.archetypes.get_mut(meta.archetype as usize)?;
-        let column = arch.columns.get_mut(&T::ID)?;
-        let values = column.as_any_mut().downcast_mut::<Vec<T>>()?;
-        values.get_mut(meta.row as usize)
+        arch.columns
+            .component_slice_mut::<T>()?
+            .get_mut(meta.row as usize)
     }
 
     pub fn has<T: Component>(&self, key: EntityKey) -> bool {
@@ -634,10 +634,7 @@ impl World {
             let Archetype {
                 entities, columns, ..
             } = arch;
-            let Some(column) = columns.get_mut(&T::ID) else {
-                continue;
-            };
-            let Some(values) = column.as_any_mut().downcast_mut::<Vec<T>>() else {
+            let Some(values) = columns.component_slice_mut::<T>() else {
                 continue;
             };
             for (key, value) in entities.iter().copied().zip(values.iter_mut()) {

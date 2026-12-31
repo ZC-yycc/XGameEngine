@@ -143,3 +143,79 @@ fn scene_flags_never_poison_the_static_batch_or_keep_a_hidden_shadow_caster() {
         assert_eq!(renderer.static_draw_cache.is_some(), show);
     }
 }
+
+#[test]
+fn rigid_refresh_matches_rebuild_after_motion_and_structural_edits() {
+    use xgc_world::Transform;
+    let mut world = World::new();
+    let mut keys = Vec::new();
+    for i in 0..8_601 {
+        let local = Transform {
+            position: [i as f32, 0.0, 0.0],
+            ..Transform::default()
+        };
+        let global = GlobalTransform::default();
+        let mesh = MeshRenderer {
+            model: if i % 37 == 0 {
+                String::new()
+            } else {
+                "builtin://cube".into()
+            },
+        };
+        let key = if i % 2 == 0 {
+            world.spawn((local, global, mesh))
+        } else {
+            world.spawn((local, global, mesh, Material::default()))
+        };
+        keys.push(key);
+    }
+    assert!(world.try_write_root_globals());
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    renderer.set_parallel_threads(4).unwrap();
+    let verify = |renderer: &mut Renderer, world: &World, refreshed| {
+        let list = renderer.prepared_list(world, [0.0; 3], None, None).unwrap();
+        let cache = renderer.static_draw_cache.as_ref().unwrap();
+        assert_eq!(!cache.rows.is_empty(), refreshed);
+        let mut reference = Renderer::new(MeshCache::new("."));
+        let expected = reference
+            .prepared_list(world, [0.0; 3], None, None)
+            .unwrap();
+        assert!(list == expected);
+        assert_eq!(
+            renderer.visibility.scene_bounds(),
+            reference.visibility.scene_bounds()
+        );
+        assert!(cache.bounds.is_none());
+        let generation = renderer.static_generation;
+        let again = renderer.prepared_list(world, [2.0; 3], None, None).unwrap();
+        assert!(Arc::ptr_eq(&list, &again));
+        assert_eq!(generation, renderer.static_generation);
+    };
+    verify(&mut renderer, &world, false);
+    for i in [17, 8199] {
+        let generation = renderer.static_generation;
+        renderer.static_draw_cache.as_mut().unwrap().bounds = Some(crate::shot::Bounds::EMPTY);
+        let tr = world.get_mut::<Transform>(keys[i]).unwrap();
+        tr.position = [0.0, i as f32, -100.0];
+        tr.rotation = [0.0, 0.6, 0.0, 0.8];
+        tr.scale = [2.0, -3.0, 0.5];
+        assert!(world.try_write_root_globals());
+        verify(&mut renderer, &world, true);
+        assert_ne!(generation, renderer.static_generation);
+    }
+    world.get_mut::<Material>(keys[3]).unwrap().base_color[1] = 0.125;
+    verify(&mut renderer, &world, false);
+    renderer.set_parallel_threads(1).unwrap();
+    world.for_each_mut::<GlobalTransform>(|_, tr| tr.position[2] += 1.0);
+    verify(&mut renderer, &world, true);
+    assert!(world.despawn(keys[5]));
+    verify(&mut renderer, &world, false);
+    world.get_mut::<MeshRenderer>(keys[0]).unwrap().model = "builtin://cube".into();
+    verify(&mut renderer, &world, false);
+    let snapshot = renderer
+        .prepared_list(&world, [0.0; 3], None, None)
+        .unwrap();
+    world.get_mut::<GlobalTransform>(keys[0]).unwrap().position[1] = 1234.0;
+    verify(&mut renderer, &world, false);
+    assert_ne!(snapshot.items[0].transform[13], 1234.0);
+}

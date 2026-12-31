@@ -31,6 +31,7 @@ mod hdr;
 mod picking;
 pub use picking::{view_segment, PickHit};
 mod residency;
+mod rigid;
 mod scene_target;
 mod settings;
 mod shadow_prep;
@@ -137,6 +138,10 @@ pub struct Renderer {
 
 struct StaticDrawCache {
     versions: Vec<u64>,
+    non_transform: Vec<u64>,
+    rows: Vec<usize>,
+    instances: Vec<u8>,
+    boxes: Vec<Option<crate::shot::Bounds>>,
     selected: Option<xgc_base::EntityId>,
     list: Arc<DrawList>,
     bounds: Option<crate::shot::Bounds>,
@@ -279,13 +284,20 @@ impl Renderer {
         let hidden = hidden.filter(|ids| !ids.is_empty());
         // 静态缓存的键不含编辑器显隐。过滤后的列表不能复用完整批次，也不能回流到游戏。
         let cacheable = hidden.is_none() && static_draw_world(world);
-        if let Some(cache) = &self.static_draw_cache {
-            if cacheable
-                && cache.selected == selected
-                && world
-                    .archetype_versions::<MeshRenderer>()
-                    .eq(cache.versions.iter().copied())
+        if let Some(cache) = self
+            .static_draw_cache
+            .as_mut()
+            .filter(|cache| cacheable && cache.selected == selected)
+        {
+            if world
+                .archetype_versions::<MeshRenderer>()
+                .eq(cache.versions.iter().copied())
             {
+                return Ok(Arc::clone(&cache.list));
+            }
+            if cache.refresh_transforms(world, &self.workers, &mut self.visibility) {
+                // 物体即使仍在同一批次，也可能跨过视锥或改变阴影范围。
+                self.static_generation = self.static_generation.wrapping_add(1);
                 return Ok(Arc::clone(&cache.list));
             }
         }
@@ -330,6 +342,10 @@ impl Renderer {
             self.static_generation = self.static_generation.wrapping_add(1);
             self.static_draw_cache = Some(StaticDrawCache {
                 versions: world.archetype_versions::<MeshRenderer>().collect(),
+                non_transform: world.non_transform_versions::<MeshRenderer>().collect(),
+                rows: Vec::new(),
+                instances: Vec::new(),
+                boxes: Vec::new(),
                 selected,
                 list: Arc::clone(&list),
                 bounds: None,
@@ -499,6 +515,11 @@ impl Renderer {
             sample_count,
             format,
             list: cpu_list,
+            packed: self
+                .static_draw_cache
+                .as_ref()
+                .filter(|cache| !cache.instances.is_empty())
+                .map(|cache| cache.instances.as_slice()),
             meshes: &mut self.meshes,
             gpu_meshes: &mut self.gpu_meshes,
             view_proj,

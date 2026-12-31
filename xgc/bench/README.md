@@ -176,6 +176,19 @@ python -B -X utf8 bench/engines/parallel.py xgc-limit 75000d --threads 1 8 16 --
 
 [脚本](engines/parallel.py)逐进程设置 `XGC_THREADS` 并校验程序哈希、设备、定相位 PNG、绘制次数和每帧实际工作的绘制线程数。计数为零表示没有向池派发工作，含单线程、小场景和两档静态场景预热后的缓存命中。输出在 `bench/engines/results/<批名>/`。`samples.jsonl` 保留原始微秒数与参与线程数，`summary.csv` 的 `paired_fps_pct` 先对同一轮的 FPS 求相对单线程的百分比，再跨轮取中位数。使用独立播放器时见[启动方式](../docs/user-guide.md#6-独立游戏与播放器xgc-player)。
 
+### 十万动态物体的帧时
+
+在 `xgc/` 依次构建各版本的 [Release 实窗程序](../crates/xgc-player/examples/grid_bench.rs)，每次将程序复制到本树临时目录并用不同文件名保存。按[同机互斥](../../tools/README.md#同机验证互斥)将构建与正式测量分开。下例的首项是新输出目录，末项是候选程序，中间可以加任意数量的实测版本。
+
+```powershell
+cargo +1.95.0 build --locked --release -p xgc-player --example grid_bench
+python -B -X utf8 bench/engines/stability.py ../tmp/grid-compare ../tmp/base.exe ../tmp/head.exe --threads 8
+```
+
+[采集脚本](engines/stability.py)按 10 万动态、5 万动态、10 万静态依次采样。动态档逐个更新所有实体的位置，走正常层级、游戏相机与实窗提交。各版本五轮独立进程，每轮倒转先后顺序，预热 24 帧后测 100 帧。候选最后另起进程测 6,000 帧。每次检查设备、程序、实际线程数、绘制次数、定相位图像覆盖量与 PNG 摘要。保留 `samples.jsonl` 的全部帧时，计时范围同[三引擎实窗负载](#三引擎实窗负载对照)。
+
+10 万动态档每轮及长测分别要求平均吞吐 ≥ 60 FPS，最近秩 P95 ≤ 1/60 秒。直接用整数微秒判定，同时报告 P99、最慢帧、超过 1/60 秒的帧数和比例。上屏延迟、带阴影场景和带动画角色各自验收。基色纹理另用 `cargo +1.95.0 test --locked --release -p xgc-render --lib texture_bind::tests -- --nocapture --test-threads=1` 读回像素。独占时运行 `cargo +1.95.0 test --locked --release -p xgc-render --lib measure_mip_upload -- --ignored --nocapture` 测生成多级纹理的额外开销。
+
 ### 独立物体的层级与实窗
 
 在 `xgc/` 按[同机互斥](../../tools/README.md#同机验证互斥)先构建，再独占采集。以下是单版本复跑入口。两版比较时从各自的 Release 构建保留独立程序，使用相同探针与输入，按[测量与判定](../acceptance/README.md#测量与判定)交替五对。每轮另启进程，偶数轮先跑候选。不要用测试过程中重新编译的程序替换原件。

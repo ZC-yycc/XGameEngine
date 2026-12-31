@@ -114,6 +114,52 @@ fn street(caster: bool, dynamic: bool) -> World {
 }
 
 #[test]
+fn moving_instances_refresh_camera_and_shadow_buffers_at_fixed_view() {
+    let _serial = GPU.lock().unwrap();
+    let Ok(context) = GpuContext::headless() else {
+        return;
+    };
+    let texture = target(&context, 64);
+    let mut world = street(true, false);
+    world.set_environment(SceneEnvironment {
+        ambient: [0.1; 3],
+        lights: vec![SceneLight {
+            casts_shadow: true,
+            shadow_resolution: 512,
+            ..SceneLight::directional("sun", [0.6, 0.0, -1.0], [1.0; 3], 1.0)
+        }],
+    });
+    let mut keys = Vec::new();
+    world.for_each::<MeshRenderer>(|key, _| keys.push(key));
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    let mut frames = Vec::new();
+    for x in [100.0, -1.5, 0.0, 100.0] {
+        // 一个实体进出视锥，另一个在视锥外移动，只有影子落入画面。
+        world.get_mut::<GlobalTransform>(keys[2]).unwrap().position[0] = x;
+        world
+            .get_mut::<GlobalTransform>(*keys.last().unwrap())
+            .unwrap()
+            .position[1] = if x == 0.0 { 1.0 } else { 0.0 };
+        let draw = |renderer: &mut Renderer| {
+            let stats = renderer.render(&context, &texture, &world).unwrap();
+            assert_eq!(stats.directional_shadow_draw_calls, 4);
+            let pixels = context.read_texture_rgba8(&texture, 64, 64).unwrap();
+            (
+                stats.culled_instances,
+                stats.culled_shadow_instances,
+                pixels,
+            )
+        };
+        let live = draw(&mut renderer);
+        assert!(live == draw(&mut Renderer::new(MeshCache::new("."))));
+        frames.push(live);
+    }
+    assert!(frames[0].0 > frames[1].0);
+    assert!(frames[0].2 != frames[1].2 && frames[1].2 != frames[2].2);
+    assert!(frames[0] == frames[3]);
+}
+
+#[test]
 fn changing_sun_keeps_offscreen_casters_and_equal_depth_order() {
     let _serial = GPU.lock().unwrap();
     let Ok(context) = GpuContext::headless() else {

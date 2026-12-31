@@ -24,28 +24,13 @@ struct Cluster {
 }
 
 impl Cluster {
-    fn build(list: &DrawList, mesh: &Mesh) -> Vec<Self> {
-        if mesh.positions.iter().flatten().any(|v| !v.is_finite()) {
-            return Vec::new();
-        }
-        let Some(local) = Bounds::from_mesh(mesh) else {
-            return Vec::new();
-        };
-        let mut groups: Vec<Cluster> = Vec::new();
-        for (index, item) in list.items.iter().enumerate() {
-            let model = item.transform;
-            if !model.iter().all(|x| x.is_finite())
-                || model[3] != 0.0
-                || model[7] != 0.0
-                || model[11] != 0.0
-                || model[15] != 1.0
-            {
-                return Vec::new();
-            }
-            let bounds = local.transformed(model);
-            if !bounds.min.iter().chain(&bounds.max).all(|x| x.is_finite()) {
-                return Vec::new();
-            }
+    fn build(groups: &mut Vec<Self>, boxes: impl Iterator<Item = Option<Bounds>>) {
+        groups.clear();
+        for (index, bounds) in boxes.enumerate() {
+            let Some(bounds) = bounds else {
+                groups.clear();
+                return;
+            };
             if let Some(last) = groups.last_mut() {
                 if last.slots.end - last.slots.start < GROUP_SIZE
                     && (0..3).all(|a| {
@@ -66,8 +51,45 @@ impl Cluster {
                 slots: index as u32..index as u32 + 1,
             });
         }
-        groups
     }
+}
+
+pub(super) fn instance_bounds(local: &Bounds, model: Mat4) -> Option<Bounds> {
+    if !model.iter().all(|x| x.is_finite())
+        || model[3] != 0.0
+        || model[7] != 0.0
+        || model[11] != 0.0
+        || model[15] != 1.0
+    {
+        return None;
+    }
+    let bounds = affine_bounds(local, model);
+    bounds
+        .min
+        .iter()
+        .chain(&bounds.max)
+        .all(|x| x.is_finite())
+        .then_some(bounds)
+}
+
+/// 通过有限、仿射检查后，齐次 w 恒为 1。每个输出轴独立选择各项
+/// 的最小和最大乘积，沿用 transform_point 的加法次序，避免中心法的舍入漂移。
+fn affine_bounds(local: &Bounds, model: Mat4) -> Bounds {
+    let mut result = Bounds::EMPTY;
+    for axis in 0..3 {
+        let mut lo = 0.0;
+        let mut hi = 0.0;
+        for column in 0..3 {
+            let factor = model[column * 4 + axis];
+            let a = factor * local.min[column];
+            let b = factor * local.max[column];
+            lo += a.min(b);
+            hi += a.max(b);
+        }
+        result.min[axis] = lo + model[12 + axis];
+        result.max[axis] = hi + model[12 + axis];
+    }
+    result
 }
 
 // WebGPU 齐次裁剪的六个半空间。只有最大支撑点也严格落在平面外才丢整组。
@@ -250,6 +272,7 @@ impl Indices {
 #[derive(Default)]
 pub(super) struct Visibility {
     capture: Option<VisibilityCapture>,
+    local: Option<Bounds>,
     groups: Vec<Cluster>,
     direct: Indices,
     main: Indices,
@@ -259,10 +282,26 @@ pub(super) struct Visibility {
 
 impl Visibility {
     pub fn rebuild(&mut self, list: &DrawList, mesh: Option<&Mesh>) {
-        self.groups.clear();
-        if let Some(mesh) = mesh.filter(|mesh| mesh.morph.is_none()) {
-            self.groups = Cluster::build(list, mesh);
-        }
+        self.local = mesh
+            .filter(|mesh| {
+                mesh.morph.is_none() && mesh.positions.iter().flatten().all(|v| v.is_finite())
+            })
+            .and_then(Bounds::from_mesh);
+        let local = self.local;
+        self.regroup(
+            list.items
+                .iter()
+                .map(|item| instance_bounds(&local?, item.transform)),
+        );
+    }
+
+    pub fn local_bounds(&self) -> Option<Bounds> {
+        self.local
+    }
+
+    /// 变换更新可以并行算每行的盒子，合组仍按持久 ID 顺序，边界与完整重建相同。
+    pub fn regroup(&mut self, boxes: impl Iterator<Item = Option<Bounds>>) {
+        Cluster::build(&mut self.groups, boxes);
         self.main.matrix = None;
         for layer in &mut self.sun {
             layer.matrix = None
@@ -346,6 +385,23 @@ impl Visibility {
 mod tests {
     use super::*;
     use crate::camera::{look_at_rh, mul, orthographic_rh, perspective_rh_zo, transform_point};
+
+    #[test]
+    fn affine_extrema_match_all_eight_corners() {
+        let local = Bounds {
+            min: [-2.5, -1.0, 1.25],
+            max: [0.75, 8.0, 4.0],
+        };
+        for i in -256..256 {
+            let f = i as f32 / 31.0;
+            let model = crate::camera::model_matrix(&xgc_world::GlobalTransform {
+                position: [f, -f * 3000.0, -1e-5],
+                rotation: [0.0, f.sin(), 0.0, f.cos()],
+                scale: [f, -0.75, 2.5],
+            });
+            assert_eq!(affine_bounds(&local, model), local.transformed(model));
+        }
+    }
 
     #[test]
     fn whole_scene_bounds_include_distant_clusters_and_reject_invalid_transforms() {

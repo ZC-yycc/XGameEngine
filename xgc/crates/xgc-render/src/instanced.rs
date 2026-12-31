@@ -229,6 +229,44 @@ impl InstanceVariants {
     }
 }
 
+pub(crate) const INSTANCE_BYTES: usize = 96;
+
+pub(crate) fn pack_instance(record: &mut [u8], item: &DrawItem) {
+    let tail = [item.metallic, item.roughness, 0.0, 0.0];
+    let values = item.transform.iter().chain(&item.color).chain(&tail);
+    for (word, value) in record.chunks_exact_mut(4).zip(values) {
+        word.copy_from_slice(&value.to_le_bytes());
+    }
+}
+
+fn pack_group<'a>(
+    scratch: &'a mut Vec<u8>,
+    instances: &[&DrawItem],
+    workers: &RenderWorkers,
+) -> &'a [u8] {
+    // 每个槽的全部 96 字节都会重写，等长更新无需先清零。
+    scratch.resize(instances.len() * INSTANCE_BYTES, 0);
+    let pack = |bytes: &mut [u8], items: &[&DrawItem]| {
+        for (record, item) in bytes.chunks_exact_mut(INSTANCE_BYTES).zip(items) {
+            pack_instance(record, item);
+        }
+    };
+    if let Some(pool) = workers.pool_for(instances.len()) {
+        pool.install(|| {
+            scratch
+                .par_chunks_mut(INSTANCE_BYTES * CHUNK)
+                .zip(instances.par_chunks(CHUNK))
+                .for_each(|(bytes, items)| {
+                    workers.mark();
+                    pack(bytes, items);
+                });
+        });
+    } else {
+        pack(scratch, instances);
+    }
+    scratch
+}
+
 struct Group<'a> {
     /// 分组键：静态组借用 draw list 里的模型路径；形变 / 蒙皮组是 `deform:实体:模型`。
     key: Cow<'a, str>,
@@ -252,6 +290,8 @@ pub(crate) struct InstancedRequest<'a> {
     pub(crate) sample_count: u32,
     pub(crate) format: wgpu::TextureFormat,
     pub(crate) list: &'a DrawList,
+    /// 仅单模型、无形变批次在重写矩阵时已经按绘制顺序完整打包。
+    pub(crate) packed: Option<&'a [u8]>,
     pub(crate) meshes: &'a mut MeshCache,
     pub(crate) gpu_meshes: &'a mut GpuMeshCache,
     pub(crate) view_proj: Mat4,
@@ -310,6 +350,17 @@ impl RenderCache {
 
         let buckets = if static_hit {
             Vec::new()
+        } else if let Some(bytes) = request.packed {
+            debug_assert!(list.single_model() && !list.has_pose());
+            debug_assert_eq!(bytes.len(), list.len() * INSTANCE_BYTES);
+            let model = list.items[0].model.as_ref();
+            vec![Group {
+                key: Cow::Borrowed(model),
+                source: model,
+                pose: None,
+                morph_weights: None,
+                instances: Vec::new(),
+            }]
         } else {
             let mut groups: HashMap<Cow<'a, str>, usize> = HashMap::new();
             let mut buckets: Vec<Group<'a>> = Vec::new();
@@ -338,6 +389,18 @@ impl RenderCache {
                 };
                 let morph_active = super::morph::has_displacement(effective.as_deref());
                 let deform = item.pose.is_some() || morph_active;
+                // 第一个模型已确认不含形变目标。单模型无姿态时整张列表就是一组，
+                // 直接按槽位取得引用，避免每帧重新比较每一行的路径。
+                if buckets.is_empty() && reusable && list.single_model() && !list.has_pose() {
+                    buckets.push(Group {
+                        key: Cow::Borrowed(model),
+                        source: model,
+                        pose: None,
+                        morph_weights: None,
+                        instances: list.items.iter().collect(),
+                    });
+                    break;
+                }
                 let key: Cow<'a, str> = if deform {
                     Cow::Owned(format!("deform:{}:{}", item.entity.raw(), model))
                 } else {
@@ -355,11 +418,7 @@ impl RenderCache {
                             pose: item.pose.clone(),
                             morph_weights: effective
                                 .filter(|weights| super::morph::has_displacement(Some(weights))),
-                            instances: if !deform && reusable && list.single_model() {
-                                Vec::with_capacity(list.len())
-                            } else {
-                                Vec::new()
-                            },
+                            instances: Vec::new(),
                         });
                         index
                     }
@@ -431,41 +490,10 @@ impl RenderCache {
                 }
             }
             {
-                let count = group.instances.len();
-                // 每实例 96B 一次写进复用暂存（原先 24 次 `extend_from_slice`），
-                // 然后只写缓冲不重建；槽位按分组序稳定复用。
-                pipeline.scratch.clear();
-                pipeline.scratch.resize(count * 96, 0);
-                let pack = |bytes: &mut [u8], instances: &[&DrawItem]| {
-                    for (record, item) in bytes.chunks_exact_mut(96).zip(instances) {
-                        let tail = [item.metallic, item.roughness, 0.0, 0.0];
-                        let values = item
-                            .transform
-                            .iter()
-                            .chain(item.color.iter())
-                            .chain(tail.iter());
-                        for (word, value) in record.chunks_exact_mut(4).zip(values) {
-                            word.copy_from_slice(&value.to_le_bytes());
-                        }
-                    }
-                };
-                let workers = request.workers;
-                if let Some(pool) = workers.pool_for(count) {
-                    // 每块只写自己的连续槽位，所有工作结束后再由渲染线程一次提交。
-                    pool.install(|| {
-                        pipeline
-                            .scratch
-                            .par_chunks_mut(96 * CHUNK)
-                            .zip(group.instances.par_chunks(CHUNK))
-                            .for_each(|(bytes, items)| {
-                                workers.mark();
-                                pack(bytes, items);
-                            });
-                    });
-                } else {
-                    pack(&mut pipeline.scratch, &group.instances);
-                }
-                let need = pipeline.scratch.len() as u64;
+                let bytes = request.packed.unwrap_or_else(|| {
+                    pack_group(&mut pipeline.scratch, &group.instances, request.workers)
+                });
+                let need = bytes.len() as u64;
                 let reusable = pipeline
                     .instance_slots
                     .get(slot)
@@ -479,7 +507,7 @@ impl RenderCache {
                         "实例槽缓冲大小 {size} 与记账容量 {capacity} 不一致（本次写入 {need} B）",
                         size = buffer.size()
                     );
-                    context.queue().write_buffer(buffer, 0, &pipeline.scratch);
+                    context.queue().write_buffer(buffer, 0, bytes);
                 } else {
                     // 缓冲一次按 2 的幂分配（至少 1 个实例），之后同槽位只写不重建；
                     // 复用判据的 `capacity` 必须就是缓冲的真实字节数，不能是“预计以后会分配”的值。
@@ -490,7 +518,7 @@ impl RenderCache {
                         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     });
-                    context.queue().write_buffer(&buffer, 0, &pipeline.scratch);
+                    context.queue().write_buffer(&buffer, 0, bytes);
                     let bind = context
                         .device()
                         .create_bind_group(&wgpu::BindGroupDescriptor {
@@ -512,7 +540,7 @@ impl RenderCache {
             prepared.push(Prepared {
                 mesh_key: group.key.clone(),
                 slot,
-                count: group.instances.len() as u32,
+                count: request.packed.map_or(group.instances.len(), |_| list.len()) as u32,
             });
         }
         if !static_hit {
