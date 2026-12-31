@@ -2,7 +2,7 @@
 use super::{theme::*, EditorApp, EntityId, MeshRenderer};
 use crate::hierarchy::outline::Outline;
 use eframe::egui::{self, pos2, vec2};
-use xgc_world::{Camera, Name, PrefabInstance, UiElement, World};
+use xgc_world::{Camera, PrefabInstance, UiElement, World};
 
 mod create;
 pub(super) use create::NewObject;
@@ -24,11 +24,11 @@ fn scroll_style(ui: &mut egui::Ui) {
 
 #[derive(Default)]
 pub(super) struct Tree {
-    rename: Option<naming::Rename>,
+    rename: Option<naming::NameEditor>,
     root_closed: bool,
     removal: Option<crate::hierarchy::Removal>,
     pub(super) flags: crate::scene_view::flags::SceneFlags,
-    clipboard: Option<xgc_world::SceneBranch>,
+    clipboard: Option<crate::authoring::Clipboard>,
     instances: instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
     outline: Outline,
@@ -271,7 +271,12 @@ impl EditorApp<'_> {
                 let Some(key) = self.state.world().key(id) else {
                     continue;
                 };
-                if let Some(draft) = self.tree.rename.as_mut().filter(|draft| draft.id == id) {
+                if let Some(draft) = self
+                    .tree
+                    .rename
+                    .as_mut()
+                    .filter(|draft| draft.rename.id == id)
+                {
                     draft.inline(ui, stride);
                     continue;
                 }

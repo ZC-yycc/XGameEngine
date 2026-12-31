@@ -8,9 +8,8 @@ use crate::{
     AssetEntry, AssetKind,
 };
 
-#[derive(Default)]
 pub(in crate::app) struct NewObject {
-    name: String,
+    object: crate::authoring::ObjectDraft,
     focused: bool,
     error: Option<String>,
 }
@@ -18,7 +17,11 @@ pub(in crate::app) struct NewObject {
 impl EditorApp<'_> {
     pub(in crate::app) fn new_object(&mut self) {
         if self.prompt.is_none() && !self.state.is_playing() {
-            self.prompt = Some(Prompt::NewObject(NewObject::default()));
+            self.prompt = Some(Prompt::NewObject(NewObject {
+                object: crate::authoring::ObjectDraft::begin(&self.state),
+                focused: false,
+                error: None,
+            }));
         }
     }
 
@@ -34,13 +37,13 @@ impl EditorApp<'_> {
                     icon(ui, Icon::New, BLUE);
                     ui.label(egui::RichText::new("New Empty Object").size(18.).strong());
                 });
-                let enter = line_input(ui, &mut draft.name, "Object name", !draft.focused);
+                let enter = line_input(ui, &mut draft.object.name, "Object name", !draft.focused);
                 draft.focused = true;
                 if let Some(error) = &draft.error {
                     warning(ui, error);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ready = !draft.name.trim().is_empty();
+                    let ready = !draft.object.name.trim().is_empty();
                     apply = ui
                         .add_enabled_ui(ready, |ui| {
                             tool(ui, Icon::New, "Create Object", BLUE, true)
@@ -55,7 +58,7 @@ impl EditorApp<'_> {
             return;
         }
         if apply {
-            match self.state.spawn_entity(draft.name.trim()) {
+            match draft.object.create_empty(&mut self.state) {
                 Ok(id) => {
                     self.reveal_object(id);
                     return;
@@ -72,7 +75,7 @@ impl EditorApp<'_> {
         }
         let ids = self.tree.branch(&self.state, id);
         self.tree.clipboard = None;
-        self.status = Some(match self.state.world().copy_branch(&ids) {
+        self.status = Some(match self.state.copy_branch(&ids) {
             Ok(branch) => {
                 self.tree.clipboard = Some(branch);
                 format!("Copied object #{id}")

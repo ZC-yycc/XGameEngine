@@ -1,6 +1,6 @@
 //! 用真实指针拖动层级，核对跨父级移动的世界姿态、预制体关系和撤销边界。
 use super::{egui, text, unsaved::click, EditorState, EntityId, HierarchyUi, Parent, World};
-use crate::app::first_frame_tests::static_project;
+use crate::fixtures::static_project;
 use crate::hierarchy::tests::{pose, same};
 use xgc_world::{GlobalTransform, PrefabInstance, Transform};
 

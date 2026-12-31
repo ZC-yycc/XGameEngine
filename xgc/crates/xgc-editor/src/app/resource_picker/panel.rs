@@ -43,7 +43,7 @@ impl BindingSnapshot {
 
 impl Picker {
     pub(in crate::app) fn named(&self) -> bool {
-        matches!(&self.target,Target::Create{name} if !name.is_empty())
+        matches!(&self.target,Target::Create(draft) if !draft.name.is_empty())
     }
 
     fn blocked(&self, state: &EditorState) -> Option<String> {
@@ -137,7 +137,7 @@ impl Picker {
                         }
                     });
             }
-            Target::Create { .. } => {
+            Target::Create(_) => {
                 ui.strong("Add Model");
             }
             Target::Bind(id) => {
@@ -171,7 +171,7 @@ impl Picker {
             return refresh.then_some(Action::Refresh);
         }
         let mut action = None;
-        let creating = matches!(self.target, Target::Create { .. });
+        let creating = matches!(self.target, Target::Create(_));
         let binding = self.target.entity().is_some();
         let slot = self.slot;
         let target = self.binding.as_ref().and_then(|b| b.raw.as_deref());
@@ -283,12 +283,15 @@ impl Picker {
             .id_salt("viewer")
             .auto_shrink([false, false])
             .show(&mut details, |ui| {
-                if let Target::Create { name } = &mut self.target {
+                if let Target::Create(draft) = &mut self.target {
                     ui.label("Object name");
                     enter = super::super::scene_prompt::line_input(
                         ui,
-                        name,
-                        self.path.as_deref().map(model_name).unwrap_or_default(),
+                        &mut draft.name,
+                        self.path
+                            .as_deref()
+                            .map(crate::authoring::model_name)
+                            .unwrap_or_default(),
                         false,
                     );
                 }
@@ -319,7 +322,7 @@ impl Picker {
 
     fn submit(&self, ui: &mut Ui, ready: bool, action: &mut Option<Action>) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let creating = matches!(self.target, Target::Create { .. });
+            let creating = matches!(self.target, Target::Create(_));
             let label = if creating {
                 "Create Object".to_owned()
             } else {

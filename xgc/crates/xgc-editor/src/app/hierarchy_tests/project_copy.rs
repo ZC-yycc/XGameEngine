@@ -1,6 +1,6 @@
 //! 从真实项目栏进入，证明同名工程可区分、另存后写入的根与历史同时切换。
 use super::{egui, key, text, unsaved::click, visible_text, EditorState, HierarchyUi};
-use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use crate::{fixtures::static_project, scratch::Scratch};
 use std::{fs, path::Path};
 
 fn workspace(root: &Path) -> HierarchyUi<'static> {

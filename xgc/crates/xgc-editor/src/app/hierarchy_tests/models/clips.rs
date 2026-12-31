@@ -1,6 +1,6 @@
 //! 用真实选择器和 Fox 三段剪辑验证预览范围、独立时钟、换模型与撤销。
 use super::{
-    click, egui, fixture, model, text, visible_text, workspace, EditorApp, EditorState, FOX,
+    click, egui, model, model_project, text, visible_text, workspace, EditorApp, EditorState, FOX,
     SPINNER,
 };
 use crate::app::hierarchy_tests::gpu::{frames_at, pointer, press};
@@ -8,7 +8,7 @@ use std::{path::PathBuf, time::Instant};
 
 #[test]
 fn model_clips_list_clock_and_reset_without_editing() {
-    let tmp = fixture();
+    let tmp = model_project();
     let mut ui = workspace(&tmp);
     let before = ui.app.state.world().world_data();
     click(&mut ui, "Built-in cube");
@@ -48,7 +48,7 @@ fn model_clips_list_clock_and_reset_without_editing() {
 fn model_clips_scrub_and_pick_at_three_widths() {
     let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
     for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
-        let tmp = fixture();
+        let tmp = model_project();
         let mut state = EditorState::open(&tmp.0).unwrap();
         state.select(Some(SPINNER));
         let mut app = EditorApp::new(state, Default::default());

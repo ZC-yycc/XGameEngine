@@ -5,7 +5,159 @@ use xgc_world::{
     Transform, World,
 };
 
-use crate::EditorState;
+use crate::{
+    resource_ops::{Binding, Library, Preview},
+    EditorState,
+};
+use std::sync::Arc;
+use xgc_reflect::{Component, Value};
+
+#[cfg(test)]
+mod tests;
+
+/// 重新加载相同文件时，路径、实体编号和内容都可能相同。仅接受原编辑世界的草稿。
+#[derive(Clone, Default)]
+pub(super) struct SceneToken(Arc<()>);
+
+impl SceneToken {
+    fn check(&self, state: &EditorState) -> Result<(), &'static str> {
+        if !Arc::ptr_eq(&self.0, &state.scene_context.0) {
+            return Err("Scene changed. Start again.");
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct Clipboard {
+    scene: SceneToken,
+    branch: SceneBranch,
+}
+
+fn validate_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty() {
+        return Err("Enter a non-empty name");
+    }
+    if name.chars().any(char::is_control) {
+        return Err("Remove control characters");
+    }
+    Ok(())
+}
+
+pub(crate) struct Rename {
+    scene: SceneToken,
+    pub(crate) id: EntityId,
+    before: Option<String>,
+    pub(crate) text: String,
+}
+
+impl Rename {
+    pub(crate) fn begin(state: &EditorState, id: EntityId) -> Option<Self> {
+        if state.is_playing() {
+            return None;
+        }
+        let key = state.world().key(id)?;
+        let before = state
+            .world()
+            .get::<Name>(key)
+            .map(|name| name.value.clone());
+        Some(Self {
+            scene: state.scene_context.clone(),
+            id,
+            text: before.clone().unwrap_or_default(),
+            before,
+        })
+    }
+
+    pub(crate) fn apply(&self, state: &mut crate::EditorState) -> Result<(), &'static str> {
+        if state.is_playing() {
+            return Err("Stop Play before renaming");
+        }
+        self.scene.check(state)?;
+        validate_name(&self.text)?;
+        let key = state
+            .world()
+            .key(self.id)
+            .ok_or("Object no longer exists")?;
+        let current = state
+            .world()
+            .get::<Name>(key)
+            .map(|name| name.value.as_str());
+        if current != self.before.as_deref() {
+            return Err("Name changed. Cancel and retry.");
+        }
+        if current == Some(&self.text) {
+            return Ok(());
+        }
+        // 新增名称与初始值必须是同一条命令。撤销后原来没有 Name 的对象仍然无名。
+        let command = if current.is_some() {
+            Command::SetField {
+                entity: self.id,
+                component: Name::ID,
+                field: "value".into(),
+                value: Value::String(self.text.clone()),
+            }
+        } else {
+            Command::AddComponent {
+                entity: self.id,
+                component: ComponentData::from_component(&Name {
+                    value: self.text.clone(),
+                }),
+            }
+        };
+        let plan = state.world().plan(vec![command]);
+        state
+            .apply_edit_plan(&plan)
+            .map_err(|_| "Cannot apply this name")
+    }
+}
+
+pub(crate) fn model_name(path: &str) -> &str {
+    std::path::Path::new(path)
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Model")
+}
+
+pub(crate) struct ObjectDraft {
+    scene: SceneToken,
+    pub(crate) name: String,
+}
+
+impl ObjectDraft {
+    pub(crate) fn begin(state: &EditorState) -> Self {
+        Self {
+            scene: state.scene_context.clone(),
+            name: String::new(),
+        }
+    }
+
+    pub(crate) fn create_empty(&self, state: &mut EditorState) -> Result<EntityId, String> {
+        self.scene.check(state)?;
+        state.spawn_entity(self.name.trim())
+    }
+
+    pub(crate) fn create_model(
+        &self,
+        state: &mut EditorState,
+        library: &Library,
+        path: &str,
+        preview: &Preview,
+    ) -> Result<EntityId, String> {
+        self.scene.check(state)?;
+        let name = if self.name.trim().is_empty() {
+            model_name(path)
+        } else {
+            self.name.trim()
+        };
+        let reference = state.validated_reference(
+            Binding::Model,
+            path,
+            library.reference(path)?,
+            Some(preview),
+        )?;
+        state.spawn_object(name, Some(reference))
+    }
+}
 
 impl EditorState {
     /// 新建实体（Name + Transform），返回持久 ID。
@@ -13,11 +165,8 @@ impl EditorState {
         self.spawn_object(name, None)
     }
 
-    pub(crate) fn spawn_object(
-        &mut self,
-        name: &str,
-        model: Option<String>,
-    ) -> Result<EntityId, String> {
+    fn spawn_object(&mut self, name: &str, model: Option<String>) -> Result<EntityId, String> {
+        validate_name(name)?;
         self.spawn_batch(|world, id| {
             let mut data = EntityData::new(id);
             data.components
@@ -34,8 +183,29 @@ impl EditorState {
         })
     }
 
-    pub(crate) fn paste_branch(&mut self, branch: &SceneBranch) -> Result<EntityId, String> {
-        self.spawn_batch(|world, first| Ok((world.plan_paste(branch, first)?, first)))
+    pub(crate) fn copy_branch(&self, ids: &[EntityId]) -> Result<Clipboard, String> {
+        if self.is_playing() {
+            return Err("Stop Play before copying objects".into());
+        }
+        Ok(Clipboard {
+            scene: self.scene_context.clone(),
+            branch: self
+                .world
+                .copy_branch(ids)
+                .map_err(|_| "Cannot copy this branch")?,
+        })
+    }
+
+    pub(crate) fn paste_branch(&mut self, clipboard: &Clipboard) -> Result<EntityId, String> {
+        clipboard.scene.check(self)?;
+        self.spawn_batch(|world, first| {
+            Ok((
+                world
+                    .plan_paste(&clipboard.branch, first)
+                    .map_err(|_| "Cannot paste this branch. Copy it again.")?,
+                first,
+            ))
+        })
     }
 
     pub(super) fn spawn_batch(

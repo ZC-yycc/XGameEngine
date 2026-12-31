@@ -47,7 +47,7 @@ pub(super) fn button(anchor: [f32; 2]) -> (UiElement, UiLayout, UiInteraction) {
 #[ignore = "需要 GPU、XGC_PLAYER、XGC_WINDOWS_OUTPUT，独立播放器逐帧对照"]
 fn game_window_matches_player_and_restores_edit_state() {
     let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
-    let project = super::super::first_frame_tests::static_project();
+    let project = crate::fixtures::static_project();
     let tmp = crate::scratch::Scratch::new();
     let mut world = World::new();
     let camera = Transform {

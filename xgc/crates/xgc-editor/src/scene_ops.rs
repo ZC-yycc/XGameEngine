@@ -118,6 +118,8 @@ impl EditorState {
         if choice == LeaveScene::Save {
             self.save()?;
         }
+        self.invalidate_previews();
+        self.scene_context = Default::default();
         self.world = world;
         self.file = Some(SceneFile { path, bytes });
         self.scene = Some(scene.to_string());

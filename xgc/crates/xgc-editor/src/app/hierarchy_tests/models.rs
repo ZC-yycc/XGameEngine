@@ -3,38 +3,18 @@ use super::{
     egui, materials::drag, text, unsaved::click, visible_text, EditorApp, EditorState, EntityId,
     HierarchyUi,
 };
-use crate::{app::first_frame_tests::static_project, scratch::Scratch};
-use std::{fs, path::Path};
+use crate::{
+    fixtures::{model_project, SPINNER},
+    scratch::Scratch,
+};
+use std::fs;
 use xgc_world::{Material, MeshRenderer};
 
 mod clips;
 mod references;
 
-const SPINNER: EntityId = EntityId::from_raw(16);
 const BOX: &str = "guid://43b41a2008432f77ca7fbca93854f890";
 const FOX: &str = "guid://247e6655b676415d6c77cb91ceb3281b";
-
-pub(super) fn fixture() -> Scratch {
-    let tmp = static_project();
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
-    let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
-    data.entities.retain(|e| e.id == SPINNER);
-    xgc_store::save_world(&tmp.0.join("showcase.json"), &data).unwrap();
-    let assets = tmp.0.join("Resources");
-    fs::create_dir_all(&assets).unwrap();
-    for file in [
-        "Box.glb",
-        "Box.glb.meta",
-        "Fox.gltf",
-        "Fox.gltf.meta",
-        "Fox.bin",
-        "Texture.png",
-    ] {
-        fs::copy(src.join("Resources").join(file), assets.join(file)).unwrap();
-    }
-    fs::write(assets.join("bad.mat"), "()").unwrap();
-    tmp
-}
 
 fn workspace(tmp: &Scratch) -> HierarchyUi<'static> {
     let mut state = EditorState::open(&tmp.0).unwrap();
@@ -53,7 +33,7 @@ fn model(state: &EditorState) -> &str {
 
 #[test]
 fn bind_and_reopen_without_editing_material_or_model_files() {
-    let tmp = fixture();
+    let tmp = model_project();
     let mut ui = workspace(&tmp);
     let original = ui.app.state.world().world_data();
     let w = ui.app.state.world();
@@ -100,7 +80,7 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
 
 #[test]
 fn drag_only_accepts_decodable_models_and_preserves_undo() {
-    let tmp = fixture();
+    let tmp = model_project();
     let mut ui = workspace(&tmp);
     drag(&mut ui, "bad.mat", "Built-in cube");
     assert!(ui.app.status.as_deref().unwrap_or("").contains(".glb"));
@@ -117,7 +97,7 @@ fn drag_only_accepts_decodable_models_and_preserves_undo() {
 #[test]
 fn preview_rechecks_gltf_buffer_texture_and_metadata() {
     for name in ["Fox.bin", "Texture.png", "Fox.gltf.meta"] {
-        let tmp = fixture();
+        let tmp = model_project();
         let mut ui = workspace(&tmp);
         click(&mut ui, "Built-in cube");
         click(&mut ui, "Fox.gltf");
@@ -133,7 +113,7 @@ fn preview_rechecks_gltf_buffer_texture_and_metadata() {
 
 #[test]
 fn find_missing_model_from_browser_without_writing() {
-    let tmp = fixture();
+    let tmp = model_project();
     let scene = tmp.0.join("showcase.json");
     let original = fs::read_to_string(&scene).unwrap();
     fs::write(&scene, original.replace("builtin://cube", "missing.glb")).unwrap();
@@ -184,7 +164,7 @@ fn set_reference(data: &mut xgc_world::WorldData, reference: &str) {
 
 #[test]
 fn short_paths_obey_search_order_and_share_references_with_guid_and_project_path() {
-    let tmp = fixture();
+    let tmp = model_project();
     let path = tmp.0.join("project.xgc");
     let mut manifest = xgc_store::load_project(&path).unwrap();
     manifest.search_paths = vec!["Library".into(), "Resources".into()];
@@ -242,7 +222,7 @@ fn short_paths_obey_search_order_and_share_references_with_guid_and_project_path
 
 #[test]
 fn gltf_rejects_unavailable_or_outside_dependencies_and_duplicate_identity() {
-    let tmp = fixture();
+    let tmp = model_project();
     let dir = tmp.0.join("Resources");
     let path = dir.join("Fox.gltf");
     let fox = fs::read_to_string(&path).unwrap();
@@ -261,7 +241,7 @@ fn gltf_rejects_unavailable_or_outside_dependencies_and_duplicate_identity() {
 
 #[test]
 fn use_unnumbered_model_and_reject_change_after_preview() {
-    let tmp = fixture();
+    let tmp = model_project();
     let path = tmp.0.join("Resources/local.glb");
     let src = tmp.0.join("Resources/Box.glb");
     fs::copy(&src, &path).unwrap();
@@ -442,7 +422,7 @@ fn missing_world_transform_is_explained_and_repaired_in_one_undoable_step() {
     use xgc_reflect::Component;
     use xgc_world::{GlobalTransform, Transform};
 
-    let tmp = fixture();
+    let tmp = model_project();
     let scene = tmp.0.join("showcase.json");
     let mut data = xgc_store::load_world(&scene).unwrap();
     data.entities[0]

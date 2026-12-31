@@ -1,6 +1,6 @@
 //! 从可见按钮开始制作两关，不修改清单或场景文档。
 use super::{egui, text, unsaved::click, visible_text, EditorState, HierarchyUi};
-use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use crate::{fixtures::static_project, scratch::Scratch};
 use std::{fs, path::Path};
 use xgc_store::load_project;
 

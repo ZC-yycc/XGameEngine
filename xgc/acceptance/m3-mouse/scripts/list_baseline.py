@@ -155,7 +155,8 @@ def check_samples(cases, samples):
         if test not in cases or cases[test][0] != row["任务编号"]:
             raise ValueError(f"与原操作抽查不一致 {test}")
     # 这几组按原模块完整核对，不能用同编号其他操作凑数。纯计时样本留到独占采集。
-    groups = ("app::hierarchy_tests::parenting::", "app::hierarchy_tests::marquee::",
+    groups = ("app::hierarchy_tests::creation::", "app::hierarchy_tests::naming::",
+              "app::hierarchy_tests::removal::", "app::hierarchy_tests::parenting::", "app::hierarchy_tests::marquee::",
               "app::hierarchy_tests::search::", "app::editor_city_tests::marquee_")
     required = {name for name in cases if name.startswith(groups)
                 and name != "app::hierarchy_tests::search::hierarchy_search_layout_sample"}

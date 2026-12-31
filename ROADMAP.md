@@ -52,12 +52,12 @@
 
 [执行计划与 Goal 启动指令](xgc/acceptance/m3-mouse/编辑器框架重构.md) / [任务顺序](Docs/差距分析.md#编辑器-ui-框架重构) / [进度读法](xgc/acceptance/m3-mouse/编辑器框架重构.md#进度与交接)
 
-当前任务为 UI02，工作分支 `codex/xgc-ui-rebuild`。继续核对创建、改名和删除，宿主、S5 与框选依赖等待 Core 交接。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)同步已验主线。
+当前任务为 UI02，工作分支 `codex/xgc-ui-rebuild`。继续核对资源选择与绑定，宿主、S5、框选和多分支复制等待 Core 交接。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)同步已验主线。
 
 #### 基线、拆除与反射
 
 - [ ] [UI01 冻结行为和性能基线](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui01-冻结行为和性能基线) 🟨 已验待合入 [原程序、工作量与缺测项](xgc/acceptance/m3-mouse/evidence/ui01.json) · M3 前台实窗 9/9、S5 小档、S6 功能通过。UI28 批量性能及显示延迟[待健康环境复验](xgc/acceptance/s5/README.md#恢复采集)。
-- [ ] [UI02 锁定回归并拆除旧框架](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定回归并拆除旧框架) 🟨 [原库测试索引](xgc/acceptance/m3-mouse/scripts/list_baseline.py) 914 项 · [原操作抽查](xgc/acceptance/m3-mouse/evidence/ui02.tsv) 92/92。[变换手势](xgc/acceptance/m3-mouse/README.md#变换手势事务)、[场景机位和拾取](xgc/acceptance/m3-mouse/README.md#观察机位与网格)、[层级选择和改父级](xgc/acceptance/m3-mouse/README.md#多选与改父级)已通过无窗口回归。其余能力与负例、跨模块交接和拆除未完成。
+- [ ] [UI02 锁定回归并拆除旧框架](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定回归并拆除旧框架) 🟨 [原库测试索引](xgc/acceptance/m3-mouse/scripts/list_baseline.py) 914 项 · [原操作抽查](xgc/acceptance/m3-mouse/evidence/ui02.tsv) 122/122。[变换手势](xgc/acceptance/m3-mouse/README.md#变换手势事务)、[场景机位和拾取](xgc/acceptance/m3-mouse/README.md#观察机位与网格)、[层级选择和改父级](xgc/acceptance/m3-mouse/README.md#多选与改父级)、[对象创建、改名与删除](xgc/acceptance/m3-mouse/README.md#对象编辑事务)已通过无窗口回归。其余能力与负例、跨模块交接和拆除未完成。
 - [ ] [UI03 复用反射类型与方法](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui03-复用反射类型与方法)
 - [ ] [UI04 控件树与实例反射](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui04-控件树与实例反射)
 

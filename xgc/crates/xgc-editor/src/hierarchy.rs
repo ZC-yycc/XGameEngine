@@ -77,8 +77,8 @@ pub(crate) fn members<'a>(
     })
 }
 
-#[derive(PartialEq)]
 pub(crate) struct Removal {
+    context: std::sync::Arc<()>,
     selection: Vec<EntityId>,
     revision: u64,
     epoch: u64,
@@ -88,6 +88,7 @@ pub(crate) struct Removal {
 impl Removal {
     pub(crate) fn current(&self, state: &EditorState) -> bool {
         !state.is_playing()
+            && std::sync::Arc::ptr_eq(&self.context, &state.edit_context)
             && state.selection() == self.selection
             && self.revision == state.world().revision()
             && self.epoch == state.world().hierarchy_epoch()
@@ -95,7 +96,17 @@ impl Removal {
 }
 
 impl EditorState {
-    pub(crate) fn review_removal(&self) -> Result<Removal, String> {
+    /// 独立叶子直接删除，多对象（含隐藏后代）必须由创作者确认完整清单。
+    pub(crate) fn request_removal(&mut self) -> Result<Option<Removal>, String> {
+        let review = self.review_removal()?;
+        if review.entries.len() == 1 {
+            self.apply_removal(&review)?;
+            return Ok(None);
+        }
+        Ok(Some(review))
+    }
+
+    fn review_removal(&self) -> Result<Removal, String> {
         if self.is_playing() {
             return Err("Stop Play before deleting entities".into());
         }
@@ -119,6 +130,7 @@ impl EditorState {
             return Err("No objects to delete".into());
         }
         Ok(Removal {
+            context: self.edit_context.clone(),
             selection,
             revision: world.revision(),
             epoch: world.hierarchy_epoch(),
@@ -128,7 +140,7 @@ impl EditorState {
 
     /// 由后代到根提交一次计划。撤销、重做和保存点只记录一次。
     pub(crate) fn apply_removal(&mut self, review: &Removal) -> Result<(), String> {
-        if !review.current(self) || self.review_removal()? != *review {
+        if !review.current(self) || self.review_removal()?.entries != review.entries {
             return Err("Selection or branch changed. Review the deletion again.".into());
         }
         let commands = review

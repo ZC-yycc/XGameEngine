@@ -1,22 +1,18 @@
 //! 重命名草稿绑定原实体，不能在提交时再读取当前选择作为目标。
-use super::{egui, EditorApp, EntityId, Name};
-use crate::app::theme::*;
-use xgc_reflect::{Component, Value};
-use xgc_world::{Command, ComponentData};
+use super::{egui, EditorApp, EntityId};
+use crate::{app::theme::*, authoring::Rename};
 
-pub(super) struct Rename {
-    pub(super) id: EntityId,
-    before: Option<String>,
-    text: String,
+pub(super) struct NameEditor {
+    pub(super) rename: Rename,
     focus: bool,
     select_all: bool,
     submit: bool,
     error: Option<&'static str>,
 }
 
-impl Rename {
+impl NameEditor {
     fn widget(&self) -> egui::Id {
-        egui::Id::new(("object-name", self.id))
+        egui::Id::new(("object-name", self.rename.id))
     }
 
     pub(super) fn inline(&mut self, ui: &mut egui::Ui, stride: f32) {
@@ -33,12 +29,12 @@ impl Rename {
                 let mut state = egui::text_edit::TextEditState::default();
                 state.cursor.set_char_range(Some(CCursorRange::two(
                     CCursor::new(0),
-                    CCursor::new(self.text.chars().count()),
+                    CCursor::new(self.rename.text.chars().count()),
                 )));
                 state.store(ui.ctx(), id);
             }
         }
-        let field = egui::TextEdit::singleline(&mut self.text)
+        let field = egui::TextEdit::singleline(&mut self.rename.text)
             .id(id)
             .hint_text("Object name")
             .desired_width(f32::INFINITY)
@@ -46,52 +42,6 @@ impl Rename {
         if field.response.changed() {
             self.error = None;
         }
-    }
-
-    fn apply(&self, state: &mut crate::EditorState) -> Result<(), &'static str> {
-        if state.is_playing() {
-            return Err("Stop Play before renaming");
-        }
-        if self.text.trim().is_empty() {
-            return Err("Enter a non-empty name");
-        }
-        if self.text.chars().any(char::is_control) {
-            return Err("Remove control characters");
-        }
-        let key = state
-            .world()
-            .key(self.id)
-            .ok_or("Object no longer exists")?;
-        let current = state
-            .world()
-            .get::<Name>(key)
-            .map(|name| name.value.as_str());
-        if current != self.before.as_deref() {
-            return Err("Name changed. Cancel and retry.");
-        }
-        if current == Some(&self.text) {
-            return Ok(());
-        }
-        // 新增名称与初始值必须是同一条命令。撤销后原来没有 Name 的对象仍然无名。
-        let command = if current.is_some() {
-            Command::SetField {
-                entity: self.id,
-                component: Name::ID,
-                field: "value".into(),
-                value: Value::String(self.text.clone()),
-            }
-        } else {
-            Command::AddComponent {
-                entity: self.id,
-                component: ComponentData::from_component(&Name {
-                    value: self.text.clone(),
-                }),
-            }
-        };
-        let plan = state.world().plan(vec![command]);
-        state
-            .apply_edit_plan(&plan)
-            .map_err(|_| "Cannot apply this name")
     }
 }
 
@@ -121,7 +71,8 @@ impl EditorApp<'_> {
             draft.focus = true;
             self.tree.root_closed = false;
             // 搜索后仍可回到原行，不能借找回草稿把另一个对象变为写入目标。
-            if self.tree.outline.matches().is_some() && self.tree.outline.index(draft.id).is_none()
+            if self.tree.outline.matches().is_some()
+                && self.tree.outline.index(draft.rename.id).is_none()
             {
                 self.object_query.clear();
                 self.tree.outline.leave_search();
@@ -143,15 +94,11 @@ impl EditorApp<'_> {
         if self.state.is_playing() || !self.name_ready() {
             return;
         }
-        let world = self.state.world();
-        let Some(key) = world.key(id) else {
+        let Some(rename) = Rename::begin(&self.state, id) else {
             return;
         };
-        let before = world.get::<Name>(key).map(|name| name.value.clone());
-        self.tree.rename = Some(Rename {
-            id,
-            text: before.clone().unwrap_or_default(),
-            before,
+        self.tree.rename = Some(NameEditor {
+            rename,
             focus: true,
             select_all: true,
             submit: false,
@@ -165,14 +112,14 @@ impl EditorApp<'_> {
             .rename
             .as_ref()
             .filter(|draft| draft.focus)
-            .map(|draft| draft.id)
+            .map(|draft| draft.rename.id)
     }
 
     pub(super) fn name_controls(&mut self, ui: &mut egui::Ui) {
         let Some(mut draft) = self.tree.rename.take() else {
             return;
         };
-        let id = draft.id;
+        let id = draft.rename.id;
         let edit = draft.widget();
         let focused = ui.memory(|m| m.has_focus(edit));
         let mut cancel = false;
@@ -183,11 +130,11 @@ impl EditorApp<'_> {
             ui.spacing_mut().item_spacing.x = 4.;
             reveal = ui
                 .link(format!("Rename #{id}"))
-                .on_hover_text(format!("Show draft: {}", draft.text))
+                .on_hover_text(format!("Show draft: {}", draft.rename.text))
                 .clicked();
             submit |= ui
                 .button("Apply Name")
-                .on_hover_text(format!("Enter  {}", draft.text))
+                .on_hover_text(format!("Enter  {}", draft.rename.text))
                 .clicked();
             cancel |= ui.button("Cancel").on_hover_text("Esc").clicked();
         });
@@ -212,12 +159,12 @@ impl EditorApp<'_> {
             return;
         }
         let mut draft = self.tree.rename.take().unwrap();
-        let id = draft.id;
+        let id = draft.rename.id;
         draft.submit = false;
         ui.memory_mut(|m| m.surrender_focus(draft.widget()));
         ui.ctx().request_repaint();
 
-        match draft.apply(&mut self.state) {
+        match draft.rename.apply(&mut self.state) {
             Ok(()) => {
                 if self.state.selected() == Some(id) {
                     self.reveal_object(id);

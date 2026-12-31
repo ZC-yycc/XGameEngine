@@ -75,7 +75,7 @@ fn personal_tools_navigation_and_session_actions_are_visible() {
 
 #[test]
 fn personal_tools_save_reset_revert_and_retry_are_local() {
-    use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+    use crate::{fixtures::static_project, scratch::Scratch};
     use std::fs;
     let project = static_project();
     let manifest = project.0.join("project.xgc");

@@ -4,7 +4,7 @@ use super::{
     unsaved::{click, request_close},
     visible_text, EditorState, EntityId, HierarchyUi, Name, World,
 };
-use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use crate::{fixtures::static_project, scratch::Scratch};
 
 fn open() -> (Scratch, HierarchyUi<'static>) {
     let tmp = static_project();
@@ -313,4 +313,17 @@ fn hierarchy_naming_esc_works_inside_maximize_and_the_bottom_tabs() {
         assert_eq!(ui.app.windows.maximized(), location == "Maximize");
         assert_eq!(name(&ui, 22).as_deref(), Some("Pillar"));
     }
+}
+
+#[test]
+fn object_review_cannot_rename_same_id_in_reopened_scene() {
+    let (tmp, mut ui) = open();
+    click(&mut ui, "#13");
+    tap(&mut ui, egui::Key::F2);
+    input(&mut ui, "Stale draft");
+    let before = name(&ui, 13);
+    ui.app.state = EditorState::open(&tmp.0).unwrap();
+    click(&mut ui, "Apply Name");
+    assert_eq!(name(&ui, 13), before);
+    assert!(!ui.app.state.can_undo());
 }

@@ -2,7 +2,7 @@
 use super::{
     egui, materials::drag, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi,
 };
-use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use crate::{fixtures::static_project, scratch::Scratch};
 use std::{fs, path::Path};
 use xgc_reflect::{Component, Value};
 use xgc_world::Script;

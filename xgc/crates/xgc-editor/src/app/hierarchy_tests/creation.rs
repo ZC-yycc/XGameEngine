@@ -3,12 +3,11 @@ use super::{
     apply::pillar,
     egui,
     instances::{menu, secondary},
-    key,
-    models::fixture,
-    text,
+    key, text,
     unsaved::click,
     EditorState, EntityId, HierarchyUi,
 };
+use crate::fixtures::model_project;
 use std::fs;
 use xgc_world::{GlobalTransform, MeshRenderer, Name, Parent, PrefabInstance};
 
@@ -24,7 +23,7 @@ fn blank(ui: &mut HierarchyUi<'_>) -> egui::FullOutput {
 
 #[test]
 fn cancel_and_create_from_empty_search() {
-    let tmp = fixture();
+    let tmp = model_project();
     let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
     ui.app.object_query = "missing".into();
     let before = ui.app.state.world().world_data();
@@ -91,7 +90,7 @@ fn paste_hidden_descendants_in_one_edit_and_keep_asset_ids() {
 
 #[test]
 fn add_model_rechecks_file_before_claiming_id_and_saves_guid() {
-    let tmp = fixture();
+    let tmp = model_project();
     let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
     let path = tmp.0.join("Resources/Box.glb");
     let bytes = fs::read(&path).unwrap();
@@ -183,7 +182,7 @@ fn play_blocks_clipboard_and_new_object() {
 
 #[test]
 fn drop_previews_until_confirmation_and_keeps_the_typed_name() {
-    let tmp = fixture();
+    let tmp = model_project();
     let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
     ui.app.content_open = Some(true);
     ui.frame(vec![]);
@@ -275,7 +274,7 @@ fn creation_at_three_widths() {
 
 #[test]
 fn resource_window_create_draft_survives_replacement_close_scene_and_hide() {
-    let tmp = fixture();
+    let tmp = model_project();
     let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
     ui.app.add_model(Some("Resources/Box.glb".into()));
     click(&mut ui, "Box");
@@ -300,4 +299,20 @@ fn resource_window_create_draft_survives_replacement_close_scene_and_hide() {
     assert_eq!(world.get::<Name>(k).unwrap().value, "桥头 Kit");
     assert!(ui.app.state.undo().unwrap());
     assert!(!ui.app.state.can_undo());
+}
+
+#[test]
+fn object_review_cannot_paste_into_reopened_scene() {
+    let tmp = model_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    ui.app.copy_object(EntityId::from_raw(16));
+    assert_eq!(ui.app.status.as_deref(), Some("Copied object #16"));
+    ui.app.state = EditorState::open(&tmp.0).unwrap();
+    let before = ui.app.state.world().world_data();
+    let manifest = tmp.0.join("project.xgc");
+    let disk = fs::read(&manifest).unwrap();
+    ui.app.paste_object();
+    assert!(!ui.app.state.can_undo());
+    assert_eq!(ui.app.state.world().world_data(), before);
+    assert_eq!(fs::read(&manifest).unwrap(), disk);
 }

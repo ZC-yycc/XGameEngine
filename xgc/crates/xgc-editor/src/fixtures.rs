@@ -1,0 +1,111 @@
+//! 无窗口操作与交互回归使用相同的隔离工程，避免依赖编辑器窗口初始化。
+use crate::scratch::Scratch;
+use std::{fs, path::Path};
+use xgc_base::EntityId;
+use xgc_store::{save_project, save_world, ProjectContent, ProjectManifest, SceneCatalog};
+use xgc_world::{Camera, GlobalTransform, MeshRenderer, Transform, World};
+
+pub(crate) const SCENE: &str = "showcase.json";
+pub(crate) const CHILDREN: [(u64, [f32; 3]); 4] = [
+    (14, [-5., 1.55, 0.]),
+    (15, [-5., 2.35, 0.]),
+    (23, [-9., 1.7, 0.]),
+    (24, [-9., 2.9, 0.]),
+];
+
+pub(crate) fn showcase() -> &'static Path {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../projects/XGame/scenes/showcase.json"
+    ))
+}
+
+pub(super) fn static_project() -> Scratch {
+    let scratch = Scratch::new();
+    let root = &scratch.0;
+    let mut data = xgc_store::load_world(showcase()).unwrap();
+    data.entities
+        .retain(|e| matches!(e.id.raw(), 13..=15 | 22..=24));
+    let mut world = World::new();
+    world.restore_world_data(&data).unwrap();
+    // 不依赖项目清单、外部模型或 DLL。特意留下过期全局值，即使示例日后重存也能回归。
+    for (raw, _) in CHILDREN {
+        let key = world.key(EntityId::from_raw(raw)).unwrap();
+        *world.get_mut::<GlobalTransform>(key).unwrap() = GlobalTransform::default();
+    }
+    for raw in 22..=24 {
+        let key = world.key(EntityId::from_raw(raw)).unwrap();
+        world.get_mut::<MeshRenderer>(key).unwrap().model = "builtin://cube".into();
+    }
+    let camera = Transform {
+        position: [-7., 1.5, 6.],
+        ..Default::default()
+    };
+    world.spawn((
+        Camera::default(),
+        camera,
+        GlobalTransform::from_local(&camera),
+    ));
+    save_world(&root.join(SCENE), &world.world_data()).unwrap();
+    save_world(&root.join("empty.json"), &World::new().world_data()).unwrap();
+    save_project(
+        &root.join("project.xgc"),
+        &ProjectManifest {
+            format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
+            name: "首帧".into(),
+            next_entity_id: world.next_entity_id().raw(),
+            scene_catalog: SceneCatalog::from_world_paths(SCENE, [SCENE, "empty.json"]),
+            content: ProjectContent {
+                models: "Resources".into(),
+                textures: "Resources".into(),
+                audio: "Resources".into(),
+                shaders: None,
+                prefabs: "Prefabs".into(),
+                scripts: "Scripts".into(),
+            },
+            native_plugins: vec![],
+            search_paths: vec![],
+            input: None,
+            render: Default::default(),
+            quality: Default::default(),
+            layers: Default::default(),
+        },
+    )
+    .unwrap();
+    scratch
+}
+
+pub(crate) const SPINNER: EntityId = EntityId::from_raw(16);
+
+pub(super) fn model_project() -> Scratch {
+    let tmp = static_project();
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
+    data.entities.retain(|e| e.id == SPINNER);
+    xgc_store::save_world(&tmp.0.join("showcase.json"), &data).unwrap();
+    let assets = tmp.0.join("Resources");
+    fs::create_dir_all(&assets).unwrap();
+    for file in [
+        "Box.glb",
+        "Box.glb.meta",
+        "Fox.gltf",
+        "Fox.gltf.meta",
+        "Fox.bin",
+        "Texture.png",
+    ] {
+        fs::copy(src.join("Resources").join(file), assets.join(file)).unwrap();
+    }
+    fs::write(assets.join("bad.mat"), "()").unwrap();
+    tmp
+}
+
+pub(crate) fn membership(state: &crate::EditorState, branch: &[u64], exists: bool) {
+    let w = state.world();
+    for &n in branch {
+        assert_eq!(w.key(EntityId::from_raw(n)).is_some(), exists, "#{n}");
+    }
+    w.for_each::<xgc_world::Parent>(|_, p| {
+        assert!(w.key(p.entity).is_some(), "悬空父级 #{}", p.entity)
+    });
+}

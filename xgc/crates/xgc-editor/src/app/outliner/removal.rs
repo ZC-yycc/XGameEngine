@@ -3,11 +3,9 @@ use super::{egui, EditorApp, GOLD, MUTED};
 
 impl EditorApp<'_> {
     pub(in crate::app) fn request_removal(&mut self) -> Result<String, String> {
-        let review = self.state.review_removal()?;
-        if review.entries.len() == 1 {
-            self.state.apply_removal(&review)?;
+        let Some(review) = self.state.request_removal()? else {
             return Ok("Deleted".into());
-        }
+        };
         self.tree.removal = Some(review);
         self.show_tree();
         Ok("Review deletion in Hierarchy".into())

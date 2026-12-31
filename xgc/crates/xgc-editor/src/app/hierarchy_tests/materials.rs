@@ -1,6 +1,6 @@
 //! 用实际 Ground 和材质文件驱动工程属性面板，每个用例只编辑临时工程。
 use super::{egui, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi};
-use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use crate::{fixtures::static_project, scratch::Scratch};
 use std::{fs, path::Path};
 use xgc_world::Material;
 

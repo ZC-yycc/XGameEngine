@@ -1,6 +1,6 @@
 //! 显隐和拾取列必须避开行选择，测试只用可见行和真实分隔线定位。
 use super::{egui, text, unsaved::click, EditorState, EntityId, HierarchyUi};
-use crate::app::first_frame_tests::static_project;
+use crate::fixtures::static_project;
 
 fn point(out: &egui::FullOutput, ctx: &egui::Context, label: &str, picking: bool) -> egui::Pos2 {
     let p = egui::containers::panel::PanelState::load(ctx, egui::Id::new("xgc-hierarchy")).unwrap();

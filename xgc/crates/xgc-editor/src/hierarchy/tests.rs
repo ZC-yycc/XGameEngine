@@ -380,3 +380,77 @@ fn hierarchy_reparent_uses_local_fields_for_stale_poses_and_detaches_orphans() {
     assert!(state.undo().unwrap());
     assert_eq!(state.world().world_data(), old);
 }
+
+#[test]
+fn object_review_cannot_resume_after_reselection() {
+    let (mut state, _) = fixture();
+    state.select(Some(id(0)));
+    let before = state.world().world_data();
+    let review = state.review_removal().unwrap();
+    state.select(None);
+    state.select(Some(id(0)));
+    assert!(state.apply_removal(&review).is_err());
+    assert_eq!(state.world().world_data(), before);
+    assert!(!state.can_undo());
+}
+
+#[test]
+fn object_review_cannot_delete_an_identical_scene() {
+    let (mut source, _) = fixture();
+    source.select(Some(id(0)));
+    let review = source.review_removal().unwrap();
+    let (mut other, _) = fixture();
+    other.select(Some(id(0)));
+    let before = other.world().world_data();
+    assert!(other.apply_removal(&review).is_err());
+    assert_eq!(other.world().world_data(), before);
+    assert!(!other.can_undo());
+}
+
+#[test]
+fn hierarchy_removal_rejects_existing_cycle_without_erasing_neighbors() {
+    let mut world = World::new();
+    let a = world.spawn((Parent::default(),));
+    let id = world.entity(a).unwrap();
+    let b = world.spawn((Parent { entity: id },));
+    let second = world.entity(b).unwrap();
+    world.get_mut::<Parent>(a).unwrap().entity = second;
+    world.spawn(());
+    let mut state = EditorState::new(world);
+    state.select(Some(id));
+    let before = state.world().world_data();
+    let problem = state.delete_selected().unwrap_err();
+    assert!(problem.contains("cycle"), "{problem}");
+    assert_eq!(state.world().world_data(), before);
+    assert!(!state.can_undo());
+}
+
+#[test]
+fn removal_reviews_overlapping_roots_once_and_commits_or_cancels() {
+    let (mut state, _) = fixture();
+    let before = state.world().world_data();
+    state.select_many(vec![id(0), id(1)]);
+    let review = state.request_removal().unwrap().unwrap();
+    assert_eq!(
+        review
+            .entries
+            .iter()
+            .map(|&(entity, _)| entity)
+            .collect::<Vec<_>>(),
+        [id(0), id(1), id(2), id(3)]
+    );
+    drop(review);
+    assert!(!state.is_dirty() && !state.can_undo());
+    assert_eq!(state.world().world_data(), before);
+    let review = state.request_removal().unwrap().unwrap();
+    state.apply_removal(&review).unwrap();
+    assert_eq!(state.world().len(), 1);
+    assert!(state.world().key(id(4)).is_some());
+    assert!(state.undo().unwrap() && !state.can_undo());
+    assert_eq!(state.world().world_data(), before);
+    state.select(Some(id(4)));
+    assert!(state.request_removal().unwrap().is_none());
+    assert!(state.world().key(id(4)).is_none());
+    assert!(state.undo().unwrap());
+    assert_eq!(state.world().world_data(), before);
+}

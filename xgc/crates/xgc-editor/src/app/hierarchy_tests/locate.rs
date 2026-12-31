@@ -3,7 +3,7 @@ use super::{
     audio::workspace, egui, text, unsaved::click, visible_text, EditorApp, EditorState, EntityId,
     HierarchyUi,
 };
-use crate::{app::first_frame_tests::static_project, AssetKind};
+use crate::{fixtures::static_project, AssetKind};
 use std::{fs, path::PathBuf};
 
 const BEEP: &str = "guid://9b1f53440712e1c691708b1f952e9208";

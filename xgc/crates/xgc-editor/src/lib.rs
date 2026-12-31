@@ -5,6 +5,8 @@
 mod app;
 mod assets_ops;
 mod authoring;
+#[cfg(test)]
+mod fixtures;
 mod gizmo;
 mod hierarchy;
 mod history;
@@ -117,6 +119,8 @@ pub struct EditorState {
     world: World,
     /// 仅标识本次编辑上下文。修订号随撤销回退，无法区分不同历史分支或重开的场景。
     edit_context: Arc<()>,
+    /// 草稿与剪贴板可跨选择存活，只有换掉编辑世界才使它们失效。
+    scene_context: authoring::SceneToken,
     /// 单世界没有项目声明，只有独立组件目录。
     registry: Registry,
     file: Option<SceneFile>,
@@ -146,6 +150,7 @@ impl EditorState {
     pub fn new(world: World) -> Self {
         Self {
             edit_context: Arc::new(()),
+            scene_context: authoring::SceneToken::default(),
             registry: world.registry(),
             world,
             file: None,

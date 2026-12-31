@@ -19,6 +19,10 @@ class BaselineSamples(unittest.TestCase):
     def test_rejects_replacement_in_the_same_task(self):
         for name in ("marquee_uses_the_release_point_before_later_hover",
                      "hierarchy_reparent_at_three_widths",
+                     "selection_clipboard_duplicate_preserves_an_external_parent",
+                     "add_model_rechecks_file_before_claiming_id_and_saves_guid",
+                     "hierarchy_naming_enter_keeps_final_text_event_in_the_same_frame",
+                     "hierarchy_removal_review_scroll_reaches_the_last_hidden_child",
                      "keyboard_search_never_commits_a_context_row_or_a_partial_id",
                      "marquee_s6_full_and_half_city"):
             with self.subTest(name=name):

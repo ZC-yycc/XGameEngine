@@ -151,7 +151,7 @@ impl ResourceField<'_> {
 enum Target {
     References,
     Bind(EntityId),
-    Create { name: String },
+    Create(crate::authoring::ObjectDraft),
 }
 
 impl Target {
@@ -281,9 +281,7 @@ impl EditorApp<'_> {
         }
         self.open_picker(
             Binding::Model,
-            Target::Create {
-                name: String::new(),
-            },
+            Target::Create(crate::authoring::ObjectDraft::begin(&self.state)),
             path.or_else(|| Some("builtin://cube".into())),
         );
     }
@@ -320,7 +318,7 @@ impl EditorApp<'_> {
             preview: None,
             query: String::new(),
             groups: Default::default(),
-            report: if matches!(target, Target::Create { .. }) {
+            report: if matches!(target, Target::Create(_)) {
                 References::default()
             } else {
                 self.state.resource_references(slot, library, assets)
@@ -427,7 +425,7 @@ impl EditorApp<'_> {
                 self.reset_asset_renderer();
                 self.ensure_resources();
                 if let (Some(lib), Some(files)) = (&self.resources, &self.assets) {
-                    if !matches!(picker.target, Target::Create { .. }) {
+                    if !matches!(picker.target, Target::Create(_)) {
                         picker.report = self.state.resource_references(picker.slot, lib, files);
                         picker.revision = self.state.world().revision();
                     }
@@ -458,23 +456,12 @@ impl EditorApp<'_> {
                 return;
             }
             Some(Action::Create) => {
-                let (Target::Create { name }, Some(path), Some(Ok(preview))) =
+                let (Target::Create(draft), Some(path), Some(Ok(preview))) =
                     (&picker.target, &picker.path, &picker.preview)
                 else {
                     return;
                 };
-                let name = if name.trim().is_empty() {
-                    model_name(path)
-                } else {
-                    name.trim()
-                };
-                let result = library
-                    .reference(path)
-                    .and_then(|r| {
-                        self.state
-                            .validated_reference(Binding::Model, path, r, Some(preview))
-                    })
-                    .and_then(|reference| self.state.spawn_object(name, Some(reference)));
+                let result = draft.create_model(&mut self.state, library, path, preview);
                 match result {
                     Ok(id) => {
                         self.windows.close(Tab::Resources);
@@ -519,13 +506,6 @@ impl EditorApp<'_> {
         }
         self.windows.picker = Some(picker);
     }
-}
-
-fn model_name(path: &str) -> &str {
-    std::path::Path::new(path)
-        .file_stem()
-        .and_then(|n| n.to_str())
-        .unwrap_or("Model")
 }
 
 impl Picker {

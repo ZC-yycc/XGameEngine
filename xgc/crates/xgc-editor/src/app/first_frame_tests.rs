@@ -1,27 +1,13 @@
 //! 首帧只允许重建层级的派生值。用实际场景验证磁盘边界，用静态子集隔离玩法与遮挡。
 
 use super::{project, EditorApp, EditorState, EntityId, Renderer};
+use crate::fixtures::{showcase, static_project, CHILDREN, SCENE};
 use crate::scratch::Scratch;
 use serde_json::json;
-use std::{fs, path::Path};
+use std::fs;
 use xgc_agent::Agent;
-use xgc_store::{save_project, save_world, ProjectContent, ProjectManifest, SceneCatalog};
-use xgc_world::{Camera, GlobalTransform, MeshRenderer, Transform, World};
-
-const SCENE: &str = "showcase.json";
-const CHILDREN: [(u64, [f32; 3]); 4] = [
-    (14, [-5., 1.55, 0.]),
-    (15, [-5., 2.35, 0.]),
-    (23, [-9., 1.7, 0.]),
-    (24, [-9., 2.9, 0.]),
-];
-
-fn showcase() -> &'static Path {
-    Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../projects/XGame/scenes/showcase.json"
-    ))
-}
+use xgc_store::save_world;
+use xgc_world::{Camera, GlobalTransform, World};
 
 fn assert_children(world: &World, dx: f32) {
     for (raw, [x, y, z]) in CHILDREN {
@@ -117,62 +103,6 @@ fn agent_file_load_matches_editor_and_keeps_snapshot_restore_exact() {
     assert!(response.contains("\"result\""), "{response}");
     assert_eq!(agent.world().world_data(), exact.world_data());
     assert_eq!(fs::read(&path).unwrap(), original);
-}
-
-pub(super) fn static_project() -> Scratch {
-    let scratch = Scratch::new();
-    let root = &scratch.0;
-    let mut data = xgc_store::load_world(showcase()).unwrap();
-    data.entities
-        .retain(|e| matches!(e.id.raw(), 13..=15 | 22..=24));
-    let mut world = World::new();
-    world.restore_world_data(&data).unwrap();
-    // 不依赖项目清单、外部模型或 DLL。特意留下过期全局值，即使示例日后重存也能回归。
-    for (raw, _) in CHILDREN {
-        let key = world.key(EntityId::from_raw(raw)).unwrap();
-        *world.get_mut::<GlobalTransform>(key).unwrap() = GlobalTransform::default();
-    }
-    for raw in 22..=24 {
-        let key = world.key(EntityId::from_raw(raw)).unwrap();
-        world.get_mut::<MeshRenderer>(key).unwrap().model = "builtin://cube".into();
-    }
-    let camera = Transform {
-        position: [-7., 1.5, 6.],
-        ..Default::default()
-    };
-    world.spawn((
-        Camera::default(),
-        camera,
-        GlobalTransform::from_local(&camera),
-    ));
-    save_world(&root.join(SCENE), &world.world_data()).unwrap();
-    save_world(&root.join("empty.json"), &World::new().world_data()).unwrap();
-    save_project(
-        &root.join("project.xgc"),
-        &ProjectManifest {
-            format_version: xgc_store::PROJECT_FORMAT_VERSION,
-            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
-            name: "首帧".into(),
-            next_entity_id: world.next_entity_id().raw(),
-            scene_catalog: SceneCatalog::from_world_paths(SCENE, [SCENE, "empty.json"]),
-            content: ProjectContent {
-                models: "Resources".into(),
-                textures: "Resources".into(),
-                audio: "Resources".into(),
-                shaders: None,
-                prefabs: "Prefabs".into(),
-                scripts: "Scripts".into(),
-            },
-            native_plugins: vec![],
-            search_paths: vec![],
-            input: None,
-            render: Default::default(),
-            quality: Default::default(),
-            layers: Default::default(),
-        },
-    )
-    .unwrap();
-    scratch
 }
 
 #[test]

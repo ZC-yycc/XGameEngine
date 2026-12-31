@@ -3,7 +3,7 @@ use super::{
     egui, key, projects::panels::arrange, text, unsaved::click, visible_text, EditorState,
     EntityId, HierarchyUi, Parent,
 };
-use crate::app::first_frame_tests::static_project;
+use crate::fixtures::static_project;
 use xgc_world::{GlobalTransform, Transform, Velocity};
 
 fn id(n: u64) -> EntityId {

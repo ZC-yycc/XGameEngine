@@ -3,33 +3,7 @@ use super::{
     egui, key, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi, Parent,
     World,
 };
-use crate::app::first_frame_tests::static_project;
-
-fn membership(state: &EditorState, branch: &[u64], exists: bool) {
-    let w = state.world();
-    for &n in branch {
-        assert_eq!(w.key(EntityId::from_raw(n)).is_some(), exists, "#{n}");
-    }
-    w.for_each::<Parent>(|_, p| assert!(w.key(p.entity).is_some(), "悬空父级 #{}", p.entity));
-}
-
-#[test]
-fn hierarchy_removal_plain_parent_and_prefab_round_trip_with_one_undo() {
-    for branch in [[13, 14, 15], [22, 23, 24]] {
-        let tmp = static_project();
-        let mut state = EditorState::open(&tmp.0).unwrap();
-        let snapshot = state.world().world_data();
-        state.select(Some(EntityId::from_raw(branch[0])));
-        state.delete_selected().unwrap();
-        membership(&state, &branch, false);
-        assert!(state.selected().is_none() && state.is_dirty());
-        assert!(state.undo().unwrap() && !state.can_undo());
-        assert_eq!(state.world().world_data(), snapshot);
-        assert!(state.redo().unwrap());
-        state.save().unwrap();
-        membership(&EditorState::open(&tmp.0).unwrap(), &branch, false);
-    }
-}
+use crate::fixtures::{membership, static_project};
 
 #[test]
 fn hierarchy_removal_preview_includes_filtered_descendants_and_cancel_keeps_bytes() {
@@ -106,23 +80,6 @@ fn hierarchy_removal_closed_tree_reopens_and_esc_abandons_review() {
     assert!(!ui.app.state.can_undo());
 }
 
-#[test]
-fn hierarchy_removal_rejects_existing_cycle_without_erasing_neighbors() {
-    let mut world = World::new();
-    let a = world.spawn((Parent::default(),));
-    let id = world.entity(a).unwrap();
-    let b = world.spawn((Parent { entity: id },));
-    let second = world.entity(b).unwrap();
-    world.get_mut::<Parent>(a).unwrap().entity = second;
-    world.spawn(());
-    let mut state = EditorState::new(world);
-    state.select(Some(id));
-    let before = state.world().world_data();
-    let problem = state.delete_selected().unwrap_err();
-    assert!(problem.contains("cycle"), "{problem}");
-    assert_eq!(state.world().world_data(), before);
-    assert!(!state.can_undo());
-}
 #[test]
 #[ignore = "需要 GPU 和已准备的 XGC_SAVE_PROJECT，只修改内存，截图写入 XGC_WINDOWS_OUTPUT"]
 fn hierarchy_removal_at_three_widths() {

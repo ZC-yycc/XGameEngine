@@ -1,6 +1,6 @@
 //! 从场景页签和窗口关闭事件进入，检查每个选择对磁盘、草稿和历史的实际影响。
 use super::{egui, key, text, visible_text, EditorState, EntityId, HierarchyUi};
-use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use crate::{fixtures::static_project, scratch::Scratch};
 use std::fs;
 
 fn draft() -> (Scratch, HierarchyUi<'static>) {

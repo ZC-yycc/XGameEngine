@@ -2,7 +2,10 @@
 use super::super::gpu::{frames_at, press};
 use super::*;
 use crate::resource_ops::Binding;
-use std::{path::PathBuf, time::Instant};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 use xgc_reflect::{Component, Value};
 use xgc_store::{NestedPrefab, PrefabDefinition, PrefabOp};
 
@@ -14,7 +17,7 @@ fn references(ui: &mut HierarchyUi<'_>, file: &str) {
 
 #[test]
 fn reference_group_variant_base_mount_and_override_are_distinct() {
-    let tmp = fixture();
+    let tmp = model_project();
     let base = "Resources/base.prefab.json";
     let layer = "Resources/layer.prefab.json";
     let mut data = xgc_store::load_world(&tmp.0.join("showcase.json")).unwrap();
