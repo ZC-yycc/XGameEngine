@@ -8,6 +8,7 @@ use xgc_world::{GlobalTransform, Transform};
 mod particles;
 mod physics;
 mod prefab;
+mod prefab_graph;
 mod resources;
 mod selection;
 mod slots;

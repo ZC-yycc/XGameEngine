@@ -487,6 +487,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world --test prefab_fi
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored mixed_prefab_ prefab_slot_
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --out outputs/PrefabFieldCheck
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --models --out outputs/PrefabSlotCheck
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --graph --out outputs/PrefabGraphCheck
 ```
 
 - 三档对照 `prefab-review`、`prefab-names`、`prefab-restored`。选择 #22–24，位置只标根摆放差异，返回后统一名称，再按来源还原两个子对象。检查层级名称与覆盖标记，撤销两次回到打开时的世界。
@@ -1106,12 +1107,14 @@ cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --
 
 ## 多选动画图字段
 
-沿用[状态图检查](#检查状态图)环境，运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture graph_field_`。按[多选操作](../../docs/user-guide.md#同时调整多个对象的动画图)复核。
+沿用[状态图检查](#检查状态图)环境，运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture graph_field_ prefab_graph_`。按[多选操作](../../docs/user-guide.md#同时调整多个对象的动画图)复核。
 
 - 用独立 Fox 副本，倒排第二个对象的状态和转场，插入额外层。三档对照 `graph-field-mixed`、`graph-field-applied`。采用 #26 的阈值后暂停单步，分别检查基础层与 upper 的实际状态。停止、撤销、重做、保存重开再单步。
 - 对照 `graph-field-guard`、`graph-field-draft`。隐藏新增状态的草稿，确认同一组件的时钟和嵌套字段不可批改，返回草稿后仍能应用或取消。确认附加层草稿不挡基础层参数。
 - 对照 `graph-field-blocked`、`graph-field-review`。给 #26 增加同源同目标同条件转场，检查定位和取消不写入。另测缺少参数、层名或状态名重复、特殊字符映射键、按键微调、超范围权重拒绝与重置。向 speed 输入 `1e45` 后检查原值及历史不变，再输入 `0.25`，确认整组更新且一次撤销复原。
 - 在原比例和缩小后的画布上点击平行转场、自循环的 #4，改变条件并应用。另测在 #4 松手，同一帧移出窗口或移到 #5。只有第 4 条改变，撤销恢复。三档对照 `graph-field-fifth`，反向点 #5 修改并应用，检查 #4 完整保留。
+- [预制体动画图](../../crates/xgc-editor/src/app/hierarchy_tests/models/graph_fields/prefab.rs)对照三档 `source-options`、`source-review`、`source-blocked`、`source-restored`。让两份 Fox 的状态、转场及层与来源顺序不同。确认前给第二个来源加重复转场，检查整组拒绝。修复刷新后只恢复 upper 层门槛，检查单步状态、撤销、重做与重开。
+- 在[按实例还原共有字段](#按实例还原共有字段)运行 `--graph`。框选三个成员，依次点 **Speed**、**Compare Prefabs**、**Revert Field**，保存后核对完整动画图。另测[同起止条件不同的转场、转义键、越界权重和来源重排](../../crates/xgc-editor/src/app/hierarchy_tests/mixed/prefab_graph.rs)。
 
 ## 录制变换剪辑
 

@@ -44,6 +44,31 @@ impl FieldPath {
         format!("[{quoted}]")
     }
 
+    /// 逐段重新定位列表项。映射键可能包含方括号或转义字符，不能在原字符串上替换下标。
+    pub fn map_indices(
+        &self,
+        mut locate: impl FnMut(&str, usize) -> Result<usize, String>,
+    ) -> Result<String, String> {
+        let mut path = self.root.clone();
+        let mut container = self.root.as_str();
+        for step in &self.steps {
+            match step {
+                Step::Field(field) => {
+                    path.push('.');
+                    path.push_str(field);
+                    container = field;
+                }
+                Step::Key(key) => path.push_str(&Self::key_segment(key)),
+                Step::Index(index) => {
+                    path.push('[');
+                    path.push_str(&locate(container, *index)?.to_string());
+                    path.push(']');
+                }
+            }
+        }
+        Ok(path)
+    }
+
     pub fn root(&self) -> &str {
         &self.root
     }

@@ -539,6 +539,7 @@ fn graph_field_inspect_missing_layer_parameter_goes_to_the_matching_layer() {
 }
 
 mod picking;
+mod prefab;
 
 #[test]
 fn graph_field_oversized_parameter_cannot_clamp_the_group() {

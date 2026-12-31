@@ -49,6 +49,7 @@ impl Resources {
         let mut clips = Vec::new();
         for (&id, member) in ids.iter().zip(sources) {
             let raw = member
+                .field
                 .current
                 .as_string()
                 .ok_or("Expected a resource reference")?;

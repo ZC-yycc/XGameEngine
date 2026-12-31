@@ -119,6 +119,54 @@ pub enum TransitionCondition {
     Below { parameter: String, value: f32 },
 }
 
+/// 同起止状态可以有多条边。阈值和时长是待编辑的数据，不参与转场身份。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TransitionKey {
+    pub from: Option<String>,
+    pub to: String,
+    pub test: Option<TransitionTest>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TransitionTest {
+    AtLeast(String),
+    Below(String),
+}
+
+impl TransitionTest {
+    pub fn parameter(&self) -> &str {
+        match self {
+            Self::AtLeast(s) | Self::Below(s) => s,
+        }
+    }
+}
+
+impl TransitionDef {
+    pub fn key(&self) -> TransitionKey {
+        TransitionKey {
+            from: self.from.clone(),
+            to: self.to.clone(),
+            test: self.when.as_ref().map(|c| match c {
+                TransitionCondition::AtLeast { parameter, .. } => {
+                    TransitionTest::AtLeast(parameter.clone())
+                }
+                TransitionCondition::Below { parameter, .. } => {
+                    TransitionTest::Below(parameter.clone())
+                }
+            }),
+        }
+    }
+}
+
+/// 图编辑和从来源恢复都不能依赖运行时在采样时钳制非法数值。
+pub fn animation_field_bounds(leaf: &str) -> Option<(f64, Option<f64>)> {
+    match leaf {
+        "weight" => Some((0., Some(1.))),
+        "fade_time" | "duration" => Some((0., None)),
+        _ => None,
+    }
+}
+
 impl TransitionCondition {
     /// 参数表里缺的键按 0.0 处理。
     pub fn matches(&self, parameters: &BTreeMap<String, f32>) -> bool {

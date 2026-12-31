@@ -14,8 +14,16 @@ struct SourceMember<'a> {
     sources: BTreeMap<EntityId, &'a EntityData>,
 }
 
+/// 两端路径均从本次内容解析，顺序变化时编辑器必须重新让作者核对。
+#[derive(PartialEq, Debug)]
+pub struct PrefabFieldMatch {
+    pub local: String,
+    pub source: String,
+    pub current: Value,
+}
+
 impl World {
-    /// 从来源实体读同一路径，只为有实际变化的字段生成 SetField。
+    /// 从来源实体读取对应字段，只为有实际变化的字段生成 SetField。
     pub fn plan_prefab_field_revert(
         &self,
         prefab: &WorldData,
@@ -25,6 +33,7 @@ impl World {
         registry: &Registry,
     ) -> Result<Plan, String> {
         self.plan_prefab_field_reverts(&[(entity, prefab)], component, field, registry)
+            .map(|(plan, _)| plan)
     }
 
     /// 每个成员按自己的来源和引用映射取值，父子同时还原时只传播一次。
@@ -34,18 +43,26 @@ impl World {
         component: ComponentId,
         field: &str,
         registry: &Registry,
-    ) -> Result<Plan, String> {
+    ) -> Result<(Plan, BTreeMap<EntityId, PrefabFieldMatch>), String> {
         let path = FieldPath::parse(field)?;
         let target = writable_prefab_field(registry, component, &path)?;
-        let mut seen = BTreeSet::new();
+        let mut fields = BTreeMap::new();
         let mut edits = Vec::new();
         for &(entity, prefab) in targets {
-            if !seen.insert(entity) {
+            let entry = fields.entry(entity);
+            let std::collections::btree_map::Entry::Vacant(slot) = entry else {
                 return Err(format!("重复选择实例成员 {entity}"));
-            }
-            if let Some(value) =
-                self.prefab_field_change(prefab, entity, component, field, &path, target)?
-            {
+            };
+            let (member, next) = self.prefab_field_change(
+                prefab,
+                (targets[0].0, entity),
+                component,
+                field,
+                &path,
+                target,
+            )?;
+            slot.insert(member);
+            if let Some(value) = next {
                 edits.push((entity, value));
             }
         }
@@ -57,7 +74,7 @@ impl World {
                 let command = Command::SetField {
                     entity,
                     component,
-                    field: field.to_owned(),
+                    field: fields[&entity].local.clone(),
                     value,
                 };
                 let switch = command.material_switch();
@@ -79,7 +96,7 @@ impl World {
         if !plan.is_valid() {
             return Err(format!("字段 Revert 计划无效：{:?}", plan.diagnostics));
         }
-        Ok(plan)
+        Ok((plan, fields))
     }
 
     fn source_member<'a>(
@@ -145,19 +162,30 @@ impl World {
     fn prefab_field_change(
         &self,
         prefab: &WorldData,
-        entity: EntityId,
+        (anchor, entity): (EntityId, EntityId),
         component: ComponentId,
         field: &str,
         path: &FieldPath,
         target: &xgc_reflect::FieldSchema,
-    ) -> Result<Option<Value>, String> {
+    ) -> Result<(PrefabFieldMatch, Option<Value>), String> {
         let SourceMember {
             row: source,
             current,
             sources,
         } = self.source_member(prefab, entity)?;
         let source_id = source.id;
-        // 用真实组件工厂补齐磁盘省略的字段，随后在两边用同一个 FieldPath 寻址。
+        // 两侧分别定位。同名层、状态或转场在不同实体上的下标可能不同。
+        let (local, origin) = if !path.is_root()
+            && matches!(
+                component,
+                crate::AnimationState::ID | crate::AnimationLayers::ID
+            ) {
+            super::graph::paths(self, anchor, entity, source, component, path)
+                .map_err(|e| format!("实例 {entity} 与来源 {source_id} 不能对位：{e}"))?
+        } else {
+            (field.to_owned(), field.to_owned())
+        };
+        // 用真实组件工厂补齐磁盘省略的字段。
         let source_root = self
             .snapshot_from_data(source)?
             .get(component, path.root())
@@ -165,13 +193,26 @@ impl World {
         let local_root = self
             .get_field(entity, component, path.root())
             .ok_or_else(|| format!("实例实体 {entity} 缺少组件 {component} 的字段 {field}"))?;
-        let mut value = path
+        let mut value = FieldPath::parse(&origin)?
             .read(&source_root)
             .map_err(|err| format!("预制体来源 {source_id} 的字段 {field}：{err}"))?
             .clone();
-        let before = path
+        let before = FieldPath::parse(&local)?
             .read(&local_root)
             .map_err(|err| format!("实例实体 {entity} 的字段 {field}：{err}"))?;
+        if matches!(
+            component,
+            crate::AnimationState::ID | crate::AnimationLayers::ID
+        ) {
+            if let Value::F64(number) = &value {
+                if !number.is_finite()
+                    || crate::animation_field_bounds(&target.name)
+                        .is_some_and(|(lo, hi)| *number < lo || hi.is_some_and(|v| *number > v))
+                {
+                    return Err(format!("来源 {source_id} 的 {origin} 数值超出动画图范围"));
+                }
+            }
+        }
         if !target.fits(&value) {
             return Err(format!(
                 "字段 {field} 期望 {}，来源为 {}",
@@ -186,7 +227,14 @@ impl World {
                 .and_then(|_| current.get(&id).copied())
                 .ok_or_else(|| format!("字段引用的来源实体 {id} 在当前实例中无法对位"))
         })?;
-        Ok((before != &value).then_some(value))
+        Ok((
+            PrefabFieldMatch {
+                local,
+                source: origin,
+                current: before.clone(),
+            },
+            (before != &value).then_some(value),
+        ))
     }
 }
 

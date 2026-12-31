@@ -93,7 +93,7 @@ fn prefab_slot_single_invalid_model_is_not_an_escape_hatch() {
     assert!(ui.app.state.world().world_data() == before && !ui.app.state.can_undo());
 }
 
-fn components<T: Component>(root: &Path, rows: [T; 2]) {
+pub(super) fn components<T: Component>(root: &Path, rows: [T; 2]) {
     let file = root.join(FILE);
     let mut world = xgc_store::load_prefab(&file).unwrap().into_flat().unwrap();
     for (row, c) in world.entities[1..].iter_mut().zip(rows) {
@@ -104,7 +104,7 @@ fn components<T: Component>(root: &Path, rows: [T; 2]) {
     xgc_store::save_prefab(&file, &xgc_store::PrefabDefinition::Flat { world }).unwrap();
 }
 
-fn fixture<T: Component>(
+pub(super) fn fixture<T: Component>(
     local: [T; 2],
     source: [T; 2],
 ) -> (crate::scratch::Scratch, HierarchyUi<'static>) {

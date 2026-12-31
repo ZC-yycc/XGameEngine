@@ -15,6 +15,9 @@ pub(super) fn read_prefab(
     component: u32,
     field: &str,
 ) -> Result<FieldReview, String> {
+    if app.windows.graph_owner(component, ids).is_some() {
+        return Err("Finish the graph draft first".into());
+    }
     let review = app.state.prefab_field_plan(ids, component, field)?;
     if let Some(r) = &review.resources {
         if app.windows.pending_resource().is_some() {
@@ -247,6 +250,12 @@ pub(super) fn show(
                 Ok(review) => {
                     let file = &review.sources[0].path;
                     let plan = &review.plan;
+                    let address = &review.sources[0].field;
+                    if address.local != address.source {
+                        ui.add(
+                            egui::Label::new(format!("Source field    {}", address.source)).wrap(),
+                        );
+                    }
                     let name = file.file_name().unwrap_or_default().to_string_lossy();
                     ui.horizontal(|ui| {
                         ui.colored_label(MUTED, "Prefab");

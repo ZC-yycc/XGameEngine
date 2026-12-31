@@ -2,15 +2,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::EntityId;
 use xgc_reflect::{Component, FieldPath};
-use xgc_world::{AnimationLayers, AnimationState, StateMachine, TransitionCondition, World};
+use xgc_world::{
+    AnimationLayers, AnimationState, StateMachine, TransitionCondition, TransitionKey,
+    TransitionTest, World,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 enum Item {
     Layer,
     Parameter(String),
     State(String),
-    // 首尾相同而条件不同的两条边仍可分别调整。阈值和时长是编辑内容，不能作为身份。
-    Transition(Option<String>, String, Option<(&'static str, String)>),
+    Transition(TransitionKey),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -43,14 +45,17 @@ impl Key {
             Item::Layer => prefix,
             Item::Parameter(key) => format!("{prefix}    {key}"),
             Item::State(name) => format!("{prefix}    State {name}"),
-            Item::Transition(from, to, when) => {
-                let from = from
+            Item::Transition(edge) => {
+                let from = edge
+                    .from
                     .as_ref()
                     .map_or_else(|| "Any state".into(), |s| format!("State {s}"));
-                let test = when
-                    .as_ref()
-                    .map_or_else(|| "Always".into(), |(op, param)| format!("{param} {op}"));
-                format!("{prefix}    {from} → {to}    {test}")
+                let test = match &edge.test {
+                    None => "Always".into(),
+                    Some(TransitionTest::AtLeast(p)) => format!("{p} at least"),
+                    Some(TransitionTest::Below(p)) => format!("{p} below"),
+                };
+                format!("{prefix}    {from} → {}    {test}", edge.to)
             }
         }
     }
@@ -105,21 +110,20 @@ impl Collector<'_> {
             self.add(item, "Loop", format!("{path}.looping"), invalid);
         }
         for (i, t) in m.transitions.iter().enumerate() {
-            let condition = t.when.as_ref().map(|c| match c {
-                TransitionCondition::AtLeast { parameter, .. } => ("at least", parameter.clone()),
-                TransitionCondition::Below { parameter, .. } => ("below", parameter.clone()),
-            });
+            let edge = t.key();
             let invalid = if !valid(&t.to) || t.from.as_deref().is_some_and(|s| !valid(s)) {
                 Some("Check transition states")
-            } else if condition
+            } else if edge
+                .test
                 .as_ref()
-                .is_some_and(|(_, p)| p.trim().is_empty() || !parameters.contains_key(p))
+                .map(TransitionTest::parameter)
+                .is_some_and(|p| p.trim().is_empty() || !parameters.contains_key(p))
             {
                 Some("Check the parameter")
             } else {
                 None
             };
-            let item = Item::Transition(t.from.clone(), t.to.clone(), condition);
+            let item = Item::Transition(edge);
             let path = format!("{prefix}.transitions[{i}]");
             self.add(
                 item.clone(),

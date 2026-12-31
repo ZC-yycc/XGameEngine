@@ -60,6 +60,7 @@
 - [x] [属性折叠、列宽、字段详情与预制体单字段还原](xgc/acceptance/m3-mouse/README.md#字段详情与还原)
 - [x] [Inspector 多选预制体来源对照、变体复核与整组还原](xgc/acceptance/m3-mouse/README.md#按实例还原共有字段)
 - [x] [Inspector 预制体资源还原、剪辑姿态与脚本槽位复核](xgc/acceptance/m3-mouse/README.md#按实例还原共有字段)
+- [x] [预制体动画图按层、状态和条件定位，跨对象对照与还原](xgc/acceptance/m3-mouse/README.md#多选动画图字段)
 - [x] [材质有效值、来源和独立覆盖](xgc/acceptance/m3-mouse/README.md#材质参数覆盖)
 - [x] [层级搜索、编号、父级跳转与返回](xgc/acceptance/m3-mouse/README.md#层级搜索与返回)
 - [x] [普通对象与预制体的分支删除、取消和撤销](xgc/acceptance/m3-mouse/README.md#分支删除)

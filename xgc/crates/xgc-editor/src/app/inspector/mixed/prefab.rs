@@ -44,13 +44,15 @@ impl PrefabComparison {
         {
             return Err("Finish the emitter draft first".into());
         }
-        if app.windows.graph_owner(component, ids).is_some() {
-            return Err("Finish the graph draft first".into());
-        }
         if app.state.inspector_pin().is_some() {
             return Err("Select prefab instances again".into());
         }
         let review = details::read_prefab(app, ids, component, &schema.name)?;
+        let by_id = ids
+            .iter()
+            .copied()
+            .zip(&review.sources)
+            .collect::<BTreeMap<_, _>>();
         let mut changes = BTreeMap::new();
         for cmd in &review.plan.commands {
             let Command::SetField {
@@ -62,7 +64,7 @@ impl PrefabComparison {
             else {
                 return Err("Unexpected structural change".into());
             };
-            if target.0 == component && *field == schema.name {
+            if target.0 == component && by_id.get(entity).is_some_and(|s| s.field.local == *field) {
                 let checked =
                     checked_value(app.state.world(), *entity, *target, schema, value.clone())?;
                 if checked != *value {
@@ -178,10 +180,12 @@ impl PrefabComparison {
                                     .truncate(),
                             )
                             .on_hover_text(format!(
-                                "{}\n{}\nSource member #{}",
+                                "{}\n{}\nInstance #{id}    {}\nSource #{}    {}",
                                 s.path.display(),
                                 s.source,
-                                s.member
+                                s.field.local,
+                                s.member,
+                                s.field.source
                             ));
                             ui.horizontal(|ui| {
                                 let width = ((ui.available_width()
@@ -200,9 +204,9 @@ impl PrefabComparison {
                                     )
                                     .on_hover_text(tip);
                                 };
-                                cell(ui, &s.current, MUTED);
+                                cell(ui, &s.field.current, MUTED);
                                 ui.colored_label(color, if next.is_some() { "→" } else { "=" });
-                                cell(ui, next.unwrap_or(&s.current), INK);
+                                cell(ui, next.unwrap_or(&s.field.current), INK);
                             });
                         }
                     });

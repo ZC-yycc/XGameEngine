@@ -553,7 +553,8 @@ impl EditorApp<'_> {
                                     });
                                 }
                             }
-                            if let Some(edit) = graph::draw(ui, ids, nested, owner.is_none(), !all)
+                            if let Some(edit) =
+                                graph::draw(ui, ids, nested, owner.is_none(), !all, &mut review)
                             {
                                 graph_edit = Some(edit);
                             }

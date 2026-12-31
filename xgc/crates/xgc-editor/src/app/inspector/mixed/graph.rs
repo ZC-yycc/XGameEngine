@@ -81,13 +81,9 @@ pub(super) fn rows(app: &EditorApp<'_>, row: &ComponentRow, query: &str) -> Vec<
             .collect();
         if let Some(s) = &mut schema {
             // 这些语义约束比普通 float 描述严格，不能让运行层悄悄钳制输入。
-            match s.name.as_str() {
-                "weight" => {
-                    s.min = Some(0.);
-                    s.max = Some(1.);
-                }
-                "fade_time" | "duration" => s.min = Some(0.),
-                _ => {}
+            if let Some((lo, hi)) = xgc_world::animation_field_bounds(&s.name) {
+                s.min = Some(lo);
+                s.max = hi;
             }
             if matches!(s.default, Value::F64(_)) {
                 s.step = Some(0.01);
@@ -202,6 +198,7 @@ pub(super) fn draw(
     rows: Vec<Row>,
     editable: bool,
     search: bool,
+    review: &mut super::prefab::Panel,
 ) -> Option<Request> {
     if rows.is_empty() {
         return None;
@@ -217,7 +214,10 @@ pub(super) fn draw(
                 last = title;
             }
             let key = egui::Id::new(&row.key);
-            if let Some(action) = ui.push_id(key, |ui| row.show(ui, ids, editable)).inner {
+            if let Some(action) = ui
+                .push_id(key, |ui| row.show(ui, ids, editable, review))
+                .inner
+            {
                 edit = Some(action);
             }
         }
@@ -233,7 +233,13 @@ pub(super) fn draw(
 }
 
 impl Row {
-    fn show(self, ui: &mut egui::Ui, ids: &[EntityId], editable: bool) -> Option<Request> {
+    fn show(
+        self,
+        ui: &mut egui::Ui,
+        ids: &[EntityId],
+        editable: bool,
+        review: &mut super::prefab::Panel,
+    ) -> Option<Request> {
         let blocked = self.cells.iter().position(Result::is_err);
         let writable = editable && blocked.is_none();
         let format = |cell: &Result<Cell, &'static str>| match (cell, &self.schema) {
@@ -286,6 +292,12 @@ impl Row {
                     }
                 } else if writable {
                     let schema = self.schema.as_ref().unwrap();
+                    // 展开状态使用本组首项的完整路径，避免多行同名 Speed 共用预览。
+                    let mut target = schema.clone();
+                    target.name = path.to_owned();
+                    if review.show(ui, self.component, &target, true) {
+                        return;
+                    }
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(MUTED, format!("Edit from #{}", ids[0]));
                         if ui

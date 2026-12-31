@@ -3,10 +3,12 @@
 mod apply;
 mod branch;
 mod field_revert;
+mod graph;
 mod overrides;
 
 pub use apply::{detach_prefab_sources, plan_prefab_apply, PrefabApplyPlan};
 pub use branch::SceneBranch;
+pub use field_revert::PrefabFieldMatch;
 pub use overrides::{apply_prefab_overrides, PrefabFieldOverride};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

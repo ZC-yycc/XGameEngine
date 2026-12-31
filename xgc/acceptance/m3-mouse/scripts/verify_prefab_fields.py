@@ -1,5 +1,6 @@
-"""实窗框选 XGame 柱体，按预制体还原位置或模型，复查保存文件与撤销。"""
+"""实窗框选 XGame 柱体，按预制体还原位置、模型或动画状态速度，复查保存文件与撤销。"""
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 import shutil
@@ -41,9 +42,46 @@ def change_source(project):
     path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf8")
 
 
-def filter_model(hwnd, guard, click):
+def graphs(path):
+    rows = json.loads(path.read_text(encoding="utf8"))["payload"]["entities"]
+    return {int(r["id"]): c for r in rows if int(r["id"]) in (22, 23, 24)
+            for c in r["components"] if c["component"] == 1285}
+
+
+def states(graph):
+    return dict(graph["fields"])["machine"]["value"]["states"]["value"]
+
+
+def set_idle(graph, speed):
+    idle = next(s["value"] for s in states(graph) if s["value"]["name"]["value"] == "Idle")
+    idle["speed"]["value"] = speed
+
+
+def prepare_graphs(project):
+    scene = project / SCENE
+    prefab = project / "Prefabs/Pillar.prefab.json"
+    doc = json.loads(scene.read_text(encoding="utf8"))
+    sources = json.loads(prefab.read_text(encoding="utf8"))
+    rows = doc["payload"]["entities"]
+    fox = next(c for r in rows if int(r["id"]) == 25 for c in r["components"] if c["component"] == 1285)
+    for i in range(3):
+        # 三者的 Idle 都是 9，资产各有不同速度，每次查找都需要换算两侧下标。
+        for entities, first, offset, speed in [
+            (rows, 22, i, 9.0), (sources["payload"]["world"]["entities"], 36, i + 1, 2.0 + i)
+        ]:
+            target = next(r for r in entities if int(r["id"]) == first + i)
+            graph = deepcopy(fox)
+            items = states(graph)
+            items[:] = items[offset:] + items[:offset]
+            set_idle(graph, speed)
+            target["components"].append(graph)
+    scene.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf8")
+    prefab.write_text(json.dumps(sources, ensure_ascii=False), encoding="utf8")
+
+
+def filter_field(hwnd, guard, click, query):
     click(1025, 238)
-    for key in map(ord, "MODEL"):
+    for key in map(ord, query):
         guard()
         scan = (U.MapVirtualKeyW(key, 0) << 16) | 1
         require(U.PostMessageW(hwnd, 0x100, key, scan), "属性搜索按下失败")
@@ -53,7 +91,10 @@ def filter_model(hwnd, guard, click):
         time.sleep(0.12)
 
 
-def check(editor, out, project, by_model):
+def check(editor, out, project, by_model, by_graph):
+    if by_graph:
+        prepare_graphs(project)
+        initial = graphs(project / SCENE)
     if by_model:
         change_source(project)
     original = snapshot(project)
@@ -97,13 +138,13 @@ def check(editor, out, project, by_model):
             pixel = selected.getpixel((159, y))
             require(max(abs(a - b) for a, b in zip(pixel, (25, 93, 161))) <= 1,
                     f"未选中第 {y} 行")
-        if by_model:
-            filter_model(hwnd, guard, click)
+        if by_model or by_graph:
+            filter_field(hwnd, guard, click, "IDLE SPEED" if by_graph else "MODEL")
             capture("filtered")
-        click(1010, 292)
-        if by_model:
+        click(1010, 316 if by_graph else 292)
+        if by_model or by_graph:
             capture("actions")
-        click(985, 325)
+        click(985, 350 if by_graph else 325)
         capture("review")
         require(snapshot(project) == original, "查看来源时工程被改写")
         if by_model:
@@ -122,12 +163,19 @@ def check(editor, out, project, by_model):
             require(snapshot(project) == original, "拒绝操作时工程已变化")
             click(1038, 318)
             capture("refreshed")
-        click(970, 538 if by_model else 562)
+        click(970, 570 if by_graph else 538 if by_model else 562)
         capture("restored")
         require(snapshot(project) == original, "还原直接改写了磁盘")
         click(39, 54)
         capture("saved")
-        if by_model:
+        if by_graph:
+            expected = deepcopy(initial)
+            restored = {22: 2.0, 23: 3.0, 24: 4.0}
+            for n, speed in restored.items():
+                set_idle(expected[n], speed)
+            require(graphs(scene) == expected, "Idle 未按名称还原，或误写了同级字段")
+            require(positions(scene) == start and models(scene) == refs, "还原状态时改变了位置或模型")
+        elif by_model:
             restored = models(scene)
             require(restored == {22: refs[22], 23: "builtin://sphere", 24: "builtin://cube"},
                     f"模型来源错位 {restored}")
@@ -146,6 +194,8 @@ def check(editor, out, project, by_model):
         click(39, 54)
         capture("undo")
         require(positions(scene) == start and models(scene) == refs, "一次撤销未恢复整棵实例")
+        if by_graph:
+            require(graphs(scene) == initial, "未恢复三个实例各自的状态顺序或速度")
         click(181, 54)
         click(39, 54)
         capture("redo")
@@ -163,7 +213,9 @@ def main():
     parser.add_argument("--project", type=Path, default=XGC.parent / "projects/XGame")
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--models", action="store_true", help="用副本验证各成员独立还原模型")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--graph", action="store_true", help="用副本验证按状态名还原动画速度")
+    mode.add_argument("--models", action="store_true", help="用副本验证各成员独立还原模型")
     args = parser.parse_args()
     source, out = args.project.resolve(), args.out.resolve()
     require(not out.is_relative_to(source), "输出目录不能在源工程内")
@@ -173,7 +225,7 @@ def main():
     shutil.copytree(source, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
     (project / ".xgc-project.lock").touch(exist_ok=False)
     try:
-        check(args.bin.resolve() / "xgc-editor.exe", out, project, args.models)
+        check(args.bin.resolve() / "xgc-editor.exe", out, project, args.models, args.graph)
     finally:
         require(snapshot(source) == original, "源工程已变化")
         print("original unchanged", len(original))

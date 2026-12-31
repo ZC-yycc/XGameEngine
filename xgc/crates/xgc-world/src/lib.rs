@@ -85,7 +85,7 @@ pub use prefab_components::PrefabInstance;
 pub use prefab_ops::{
     apply_prefab_overrides, detach_prefab_sources, instantiate_prefab, instantiate_prefab_with_ids,
     plan_prefab_apply, remap_parent, revert_prefab, revert_prefab_with_ids, PrefabApplyPlan,
-    PrefabAttachment, PrefabFieldOverride, SceneBranch,
+    PrefabAttachment, PrefabFieldMatch, PrefabFieldOverride, SceneBranch,
 };
 pub use raycast::{RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery};
 pub use registry::{builtin_registry, ProjectComponents};
@@ -102,7 +102,8 @@ pub use skeleton_components::{Bone, Skeleton, SkeletonPose};
 pub use slope_components::Slope;
 pub use snapshot::{EntitySnapshot, WorldSnapshot};
 pub use state_machine_components::{
-    AnimationState, StateDef, StateMachine, TransitionCondition, TransitionDef,
+    animation_field_bounds, AnimationState, StateDef, StateMachine, TransitionCondition,
+    TransitionDef, TransitionKey, TransitionTest,
 };
 pub use transform_plan::{plan_transform, SelectionTransform, TransformIntent, WorldRotation};
 use ui_components::HostUiState;

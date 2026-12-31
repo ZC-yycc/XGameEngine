@@ -508,6 +508,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. 核对层、状态和条件。点 **Mixed** 对照各对象，点 **Use #** 采用该行的值。也可直接调数值、切换循环或点 **Reset Field**。按 `Ctrl+Z` 撤销整组。参数是场景初值，脚本可在第一步覆盖它。转场时长为零时使用该层的默认淡入时间。
 3. 若某对象缺项或名称、转场条件有歧义，点 **Inspect #** 在 Animator 检查。先修正名称或条件，或单独编辑该对象，再重新多选。调整层、状态或转场顺序不会改变匹配依据。
 4. 遇到状态图草稿，点 **Resume Graph**，换过对象时点 **Return to Object**。应用或取消后再批改。基础层和附加层的草稿各自保护对应组件。
+5. 选中预制体成员后，展开 **Speed**、**Threshold** 或 **Weight** 等字段，点 **Compare Prefabs**。即使实例值一样，也能对照各自的来源。悬停在对象编号上可查看两端的完整路径。点 **Revert Field** 还原这一项，其他状态、转场和层保持原顺序。修复缺失或重名项后点 **Refresh Sources**。
 
 ### 录制局部变换
 

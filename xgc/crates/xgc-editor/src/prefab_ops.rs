@@ -18,8 +18,8 @@ use crate::{
     resource_ops::{restore::Resources, Binding},
     EditorState,
 };
-use xgc_reflect::{FieldPath, Value};
-use xgc_world::{Command, Script};
+use xgc_reflect::Value;
+use xgc_world::{Command, Component, Script};
 
 /// 一起固定展开后的变体和持久来源。只比较文件名会漏掉基底改变或同路径换 GUID。
 #[derive(PartialEq)]
@@ -54,7 +54,7 @@ pub(crate) struct MemberSource {
     pub source: String,
     pub member: u64,
     pub root: bool,
-    pub current: Value,
+    pub field: xgc_world::PrefabFieldMatch,
     // 列表中可能有重复项。即使目标值没变，其他槽位重排后也须再次确认。
     mounts: Option<(Vec<String>, Vec<String>)>,
 }
@@ -103,7 +103,7 @@ impl EditorState {
             return Err("Select prefab instances again".into());
         }
         let slot = field_binding(component, field);
-        let field_path = FieldPath::parse(field).map_err(|_| "Invalid field path")?;
+        let mut script_fields = BTreeMap::new();
         let mut scripts = Vec::new();
         let project = self
             .project_root()
@@ -114,7 +114,7 @@ impl EditorState {
         let component = ComponentId(component);
         let registry = self.component_registry();
         let mut sources = BTreeMap::new();
-        let mut members = Vec::with_capacity(ids.len());
+        let mut links = Vec::with_capacity(ids.len());
         for &id in ids {
             let link = self
                 .prefab_instance(id)
@@ -134,13 +134,6 @@ impl EditorState {
                     entry.insert(data)
                 }
             };
-            let root = world
-                .get_field(id, component, field_path.root())
-                .ok_or_else(|| format!("Missing field on #{id}"))?;
-            let current = field_path
-                .read(&root)
-                .map_err(|_| format!("Missing {field} on #{id}"))?
-                .clone();
             let mounts = if let Some(Binding::Script(Some(index))) = slot {
                 let local = world
                     .key(id)
@@ -152,7 +145,19 @@ impl EditorState {
                 let next = source
                     .get(index)
                     .ok_or_else(|| format!("No source script in slot {} for #{id}.", index + 1))?;
-                if local.paths.get(index) != Some(next) {
+                let current = local
+                    .paths
+                    .get(index)
+                    .ok_or_else(|| format!("Missing {field} on #{id}"))?;
+                script_fields.insert(
+                    id,
+                    xgc_world::PrefabFieldMatch {
+                        local: field.into(),
+                        source: field.into(),
+                        current: Value::String(current.clone()),
+                    },
+                );
+                if current != next {
                     scripts.push(Command::SetField {
                         entity: id,
                         component,
@@ -164,31 +169,36 @@ impl EditorState {
             } else {
                 None
             };
-            members.push(MemberSource {
-                path: path.clone(),
-                source: source.clone(),
-                member: link.source_id,
-                root: link.root,
-                current,
-                mounts,
-            });
+            links.push((id, link, path.clone(), mounts));
         }
-        let mut plan = if matches!(slot, Some(Binding::Script(Some(_)))) {
-            world.plan(scripts)
+        let (mut plan, mut fields) = if matches!(slot, Some(Binding::Script(Some(_)))) {
+            (world.plan(scripts), script_fields)
         } else {
-            let targets = ids
+            let targets = links
                 .iter()
-                .zip(&members)
-                .map(|(&id, link)| (id, &sources[link.source.as_str()].1))
+                .map(|(id, link, _, _)| (*id, &sources[link.source.as_str()].1))
                 .collect::<Vec<_>>();
             world
                 .plan_prefab_field_reverts(&targets, component, field, registry)
                 .map_err(|_| {
-                    "Cannot match this field on every source. Check the members and components."
+                    if matches!(component,xgc_world::AnimationState::ID|xgc_world::AnimationLayers::ID) {
+                        "Check source layers, state names, parameters, duplicate transitions, weights and durations."
+                    } else { "Cannot match this field on every source. Check the members and components." }
                 })?
         };
         if !plan.is_valid() {
             return Err("Cannot restore all fields. Compare again.".into());
+        }
+        let mut members = Vec::with_capacity(links.len());
+        for (id, link, path, mounts) in links {
+            members.push(MemberSource {
+                path,
+                source: link.source.clone(),
+                member: link.source_id,
+                root: link.root,
+                field: fields.remove(&id).ok_or("Cannot match the selection")?,
+                mounts,
+            });
         }
         let resources = slot
             .map(|slot| Resources::read(self, project.as_ref(), ids, &members, slot, &mut plan))
