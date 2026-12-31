@@ -103,6 +103,8 @@ impl Screen {
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("xgc-player"),
+                #[cfg(not(all(test, windows)))]
+                required_features: wgpu::Features::empty(),
                 #[cfg(all(test, windows))]
                 required_features: if trace_device {
                     wgpu::Features::TIMESTAMP_QUERY
@@ -111,7 +113,6 @@ impl Screen {
                 },
                 required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
-                ..Default::default()
             },
             None,
         ))
