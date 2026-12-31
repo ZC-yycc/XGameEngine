@@ -317,7 +317,7 @@ impl HdrStage {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        context.queue().submit(Some(encoder.finish()));
+        context.submit_pass("tone_map", encoder.finish());
     }
 
     pub(super) fn ensure_pipeline(&mut self, context: &GpuContext, format: wgpu::TextureFormat) {

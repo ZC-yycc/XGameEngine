@@ -1,7 +1,7 @@
 //! 可选的 GPU 时间戳采集。每个已接线的 pass 占两个独立槽，整批提交结束后才回读。
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{GpuContext, GpuError};
 
@@ -17,18 +17,23 @@ pub struct GpuPassTiming {
 }
 
 pub(super) struct TimestampCapture {
-    queries: wgpu::QuerySet,
+    queries: Vec<wgpu::QuerySet>,
     max_passes: u32,
     records: Mutex<Records>,
 }
 
 struct Records {
     labels: Vec<&'static str>,
+    submissions: Vec<(&'static str, Duration)>,
     overflow: bool,
 }
 
+// 每个通道占首尾两个槽。长路线只在结束后回读，避免每个查询集用完时停顿。
+const PASSES_PER_SET: u32 = wgpu::QUERY_SET_MAX_QUERIES / 2;
+const PASS_LIMIT: u32 = PASSES_PER_SET * 16;
+
 impl GpuContext {
-    /// 采集已接线的生产 pass，含阴影、实例化、空场景清屏、MSAA resolve 和色调映射。
+    /// 采集已接线的生产 pass，含阴影、实例化、天空、空场景清屏、MSAA resolve、色调映射和 FXAA。
     pub fn begin_pass_timings(&mut self, max_passes: u32) -> Result<(), GpuError> {
         if !self
             .device()
@@ -40,20 +45,27 @@ impl GpuContext {
         if self.timestamps.is_some() {
             return Err(GpuError::Readback("已在采集 GPU 时间戳".into()));
         }
-        if !(1..=wgpu::QUERY_SET_MAX_QUERIES / 2).contains(&max_passes) {
+        if !(1..=PASS_LIMIT).contains(&max_passes) {
             return Err(GpuError::Readback(format!(
                 "GPU pass 采集数量越界：{max_passes}"
             )));
         }
+        let queries = (0..max_passes.div_ceil(PASSES_PER_SET))
+            .map(|i| {
+                let passes = (max_passes - i * PASSES_PER_SET).min(PASSES_PER_SET);
+                self.device().create_query_set(&wgpu::QuerySetDescriptor {
+                    label: Some("xgc-pass-timestamps"),
+                    ty: wgpu::QueryType::Timestamp,
+                    count: passes * 2,
+                })
+            })
+            .collect();
         self.timestamps = Some(TimestampCapture {
-            queries: self.device().create_query_set(&wgpu::QuerySetDescriptor {
-                label: Some("xgc-pass-timestamps"),
-                ty: wgpu::QueryType::Timestamp,
-                count: max_passes * 2,
-            }),
+            queries,
             max_passes,
             records: Mutex::new(Records {
                 labels: Vec::with_capacity(max_passes as usize),
+                submissions: Vec::with_capacity(max_passes as usize),
                 overflow: false,
             }),
         });
@@ -73,11 +85,40 @@ impl GpuContext {
             return None;
         }
         records.labels.push(label);
+        let slot = (pass % PASSES_PER_SET) * 2;
         Some(wgpu::RenderPassTimestampWrites {
-            query_set: &capture.queries,
-            beginning_of_pass_write_index: Some(pass * 2),
-            end_of_pass_write_index: Some(pass * 2 + 1),
+            query_set: &capture.queries[(pass / PASSES_PER_SET) as usize],
+            beginning_of_pass_write_index: Some(slot),
+            end_of_pass_write_index: Some(slot + 1),
         })
+    }
+
+    /// 只量已接入的队列提交调用，不含命令编码和等待完成。普通绘制不读时钟。
+    #[inline]
+    pub(crate) fn submit_pass(&self, label: &'static str, commands: wgpu::CommandBuffer) {
+        let Some(capture) = &self.timestamps else {
+            self.queue().submit(Some(commands));
+            return;
+        };
+        let begin = Instant::now();
+        self.queue().submit(Some(commands));
+        let elapsed = begin.elapsed();
+        let mut records = capture.records.lock().unwrap();
+        if records.submissions.len() < capture.max_passes as usize {
+            records.submissions.push((label, elapsed));
+        } else {
+            records.overflow = true;
+        }
+    }
+
+    /// 在帧边界取出新增的提交记录，返回本批已录制的累计通道数。不会提交或等待 GPU。
+    pub fn drain_submission_timings(
+        &self,
+        output: &mut Vec<(&'static str, Duration)>,
+    ) -> Option<usize> {
+        let mut records = self.timestamps.as_ref()?.records.lock().unwrap();
+        output.append(&mut records.submissions);
+        Some(records.labels.len())
     }
 
     /// 返回录制顺序的样本。resolve、拷贝和等待都发生在调用方的计时区间之后。
@@ -93,7 +134,14 @@ impl GpuContext {
         if records.labels.is_empty() {
             return Ok(Vec::new());
         }
-        let ticks = self.read_timestamps(&capture.queries, records.labels.len() as u32 * 2)?;
+        let mut ticks = Vec::with_capacity(records.labels.len() * 2);
+        for (queries, labels) in capture
+            .queries
+            .iter()
+            .zip(records.labels.chunks(PASSES_PER_SET as usize))
+        {
+            ticks.extend(self.read_timestamps(queries, labels.len() as u32 * 2)?);
+        }
         let origin = *ticks.iter().min().unwrap();
         let period = f64::from(self.queue().get_timestamp_period());
         if !period.is_finite() || period <= 0.0 {

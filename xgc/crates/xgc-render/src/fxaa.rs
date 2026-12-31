@@ -222,14 +222,14 @@ impl FxaaStage {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: context.pass_timestamps("xgc-fxaa-pass"),
                 occlusion_query_set: None,
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        context.queue().submit(Some(encoder.finish()));
+        context.submit_pass("fxaa", encoder.finish());
         1
     }
 

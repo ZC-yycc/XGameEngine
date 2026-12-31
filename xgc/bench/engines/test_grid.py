@@ -198,6 +198,31 @@ class GridTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "计时模式"):
             town_window.verify(data)
 
+    def test_town_devices(self):
+        first, data = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))
+                       for name in ("cell-town-window.json", "cell-town-device.json")]
+        self.assertEqual(first["sha256"][1], data["sha256"][1])
+        for reference, run, result in zip(first["runs"], data["runs"], town_window.verify(data), strict=True):
+            self.assertEqual(reference["state"], run["state"])
+            self.assertEqual(reference["gpu"], run["gpu"])
+            self.assertEqual(reference["cells"]["bytes_read"], run["cells"]["bytes_read"])
+            passes = run["devices"]["pass_ns"]
+            self.assertGreater(len(passes)*8, 8192)
+            self.assertEqual(len(passes), result["draws"])
+            self.assertGreater(result["devices"]["cpu_ms"], 0)
+            self.assertEqual(result["devices"]["over_budget"], sum(
+                (max(t[1] for t in row) - min(t[0] for t in row))*60 > 10**9 for row in passes[1:]))
+        first = data["runs"][0]["devices"]
+        passes = first["pass_ns"]
+        for index in (512, 1024):
+            old, passes[index] = passes[index], passes[0]
+            with self.assertRaisesRegex(ValueError, "设备帧顺序"):
+                town_window.verify(data)
+            passes[index] = old
+        first["submit_ns"][4][0] = 10**10
+        with self.assertRaisesRegex(ValueError, "提交时间"):
+            town_window.verify(data)
+
     def test_save_worker_trials(self):
         base, paired = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))
                         for name in ("save-split.json", "save-worker.json")]

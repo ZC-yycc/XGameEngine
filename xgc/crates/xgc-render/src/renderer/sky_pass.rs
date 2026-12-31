@@ -57,7 +57,7 @@ impl super::Renderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: context.pass_timestamps("xgc-sky-pass"),
                 occlusion_query_set: None,
             });
             sky_pipeline.draw(
@@ -68,6 +68,6 @@ impl super::Renderer {
                 &uniform,
             );
         }
-        context.queue().submit(Some(encoder.finish()));
+        context.submit_pass("sky", encoder.finish());
     }
 }

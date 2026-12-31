@@ -9,27 +9,32 @@ from statistics import median
 import subprocess
 
 from cell_town import digest
+import town_devices
 
 
-def capture(exe, archive, root, profile):
+def play(exe, archive, home, profile=False, devices=False):
+    home.mkdir()
+    env = dict(os.environ, XGC_TOWN=str(archive), XGC_TOWN_HOME=str(home),
+               LOCALAPPDATA=str(home), APPDATA=str(home), XGC_THREADS="1", RUST_TEST_THREADS="1")
+    name = "devices_town" if devices else "profile_town" if profile else "presented_town"
+    cmd = [exe, "window::display::save_window::" + name, "--ignored", "--exact", "--nocapture"]
+    p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=75)
+    (home / "window.log").write_bytes(p.stdout)
+    if p.returncode or b"1 passed" not in p.stdout:
+        raise RuntimeError(p.stdout.decode("utf8", errors="replace")[-1200:])
+    line, = re.findall(rb"town=(\{.+\})", p.stdout)
+    run = json.loads(line)
+    if (profile or devices) != ("scene_parts" in run) or devices != ("devices" in run):
+        raise ValueError("测试入口与分段选项不一致")
+    return run
+
+
+def capture(exe, archive, root, profile=False, devices=False):
     root.mkdir()
     snapshots = [digest(exe), digest(archive)]
     runs = []
     for i in range(5):
-        home = root / str(i)
-        home.mkdir()
-        env = dict(os.environ, XGC_TOWN=str(archive), XGC_TOWN_HOME=str(home),
-                   LOCALAPPDATA=str(home), APPDATA=str(home), XGC_THREADS="1", RUST_TEST_THREADS="1")
-        name = "profile_town" if profile else "presented_town"
-        cmd = [exe, "window::display::save_window::" + name, "--ignored", "--exact", "--nocapture"]
-        p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=75)
-        (home / "window.log").write_bytes(p.stdout)
-        if p.returncode or b"1 passed" not in p.stdout:
-            raise RuntimeError(p.stdout.decode("utf8", errors="replace")[-1200:])
-        line, = re.findall(rb"town=(\{.+\})", p.stdout)
-        run = json.loads(line)
-        if profile != ("scene_parts" in run):
-            raise ValueError("测试入口与分段选项不一致")
+        run = play(exe, archive, root / str(i), profile, devices)
         runs.append(run)
         print(i + 1, summary(run), flush=True)
     if snapshots != [digest(exe), digest(archive)]:
@@ -90,6 +95,10 @@ def summary(run):
         result["scene_p99_ms"] = [p99(stage) for stage in zip(*parts[1:])]
         result["crossing_scene_ms"] = [round(ns/1e6, 4) for ns in parts[crossing]]
         result["tail_scene_ns"] = [sum(column) for column in zip(*(parts[i] for i in tail))]
+    if "devices" in run:
+        if "scene_parts" not in run:
+            raise ValueError("设备计时缺少 CPU 分段")
+        result["devices"] = town_devices.measure(run, tail, crossing)
     return result
 
 
@@ -98,7 +107,7 @@ def verify(data):
     if len(runs) != 5 or len({r["frames"][0][1] for r in runs}) != 5:
         raise ValueError("应为五个独立进程")
     for run in runs:
-        if ("scene_parts" in run) != ("scene_parts" in runs[0]):
+        if any((k in run) != (k in runs[0]) for k in ["scene_parts", "devices"]):
             raise ValueError("同组实窗计时模式不同")
         if run["gpu"] != runs[0]["gpu"] or run["state"] != runs[0]["state"]:
             raise ValueError("实窗回访状态或设备不一致")
@@ -110,11 +119,13 @@ if __name__ == "__main__":
     p.add_argument("output", type=Path)
     p.add_argument("--exe", type=Path)
     p.add_argument("--archive", type=Path)
-    p.add_argument("--profile", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--profile", action="store_true")
+    mode.add_argument("--devices", action="store_true")
     args = p.parse_args()
     if args.exe:
         result = capture(args.exe.resolve(), args.archive.resolve(),
-                         args.output.resolve().with_suffix(".work"), args.profile)
+                         args.output.resolve().with_suffix(".work"), args.profile, args.devices)
         with args.output.open("x", encoding="utf8") as out:
             out.write(json.dumps(result, separators=(",", ":"))+"\n")
     for row in verify(json.loads(args.output.read_text(encoding="utf8"))):

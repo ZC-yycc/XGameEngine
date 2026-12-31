@@ -573,7 +573,7 @@ impl RenderCache {
             }
         }
         {
-            context.queue().submit(Some(encoder.finish()));
+            context.submit_pass("main", encoder.finish());
         }
         Ok(prepared.len())
     }

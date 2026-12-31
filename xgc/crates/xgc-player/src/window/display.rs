@@ -27,6 +27,8 @@ pub(super) fn open(player: &mut PlayerApp, title: &str, icon: Option<Icon>) -> R
         screen: None,
         cursor: None,
         occluded: false,
+        #[cfg(all(test, windows))]
+        trace_device: false,
         next_frame: Instant::now(),
     };
     events.run_app(&mut app).map_err(|e| e.to_string())?;
@@ -54,6 +56,7 @@ impl Screen {
         title: &str,
         icon: Option<Icon>,
         player: &mut PlayerApp,
+        #[cfg(all(test, windows))] trace_device: bool,
     ) -> Result<Self, String> {
         let [width, height] = DEFAULT_UI_VIEWPORT;
         let attrs = Window::default_attributes()
@@ -100,6 +103,12 @@ impl Screen {
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("xgc-player"),
+                #[cfg(all(test, windows))]
+                required_features: if trace_device {
+                    wgpu::Features::TIMESTAMP_QUERY
+                } else {
+                    wgpu::Features::empty()
+                },
                 required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
@@ -277,13 +286,22 @@ struct Application<'a> {
     screen: Option<Screen>,
     cursor: Option<[f32; 2]>,
     occluded: bool,
+    #[cfg(all(test, windows))]
+    trace_device: bool,
     next_frame: Instant,
 }
 
 impl ApplicationHandler for Application<'_> {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.screen.is_none() {
-            match Screen::new(events, self.title, self.icon.take(), self.player) {
+            match Screen::new(
+                events,
+                self.title,
+                self.icon.take(),
+                self.player,
+                #[cfg(all(test, windows))]
+                self.trace_device,
+            ) {
                 Ok(screen) => self.screen = Some(screen),
                 Err(error) => {
                     self.player.fail(error);

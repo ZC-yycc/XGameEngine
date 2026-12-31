@@ -1,5 +1,6 @@
 //! 实窗记录玩家循环的重绘结束时刻。存档夹具与跨区包共享窗口、交换链和正式调度。
 use super::*;
+mod devices;
 use std::path::Path;
 use winit::platform::windows::EventLoopBuilderExtWindows;
 use xgc_store::{DataScope, ProjectSession, UserData};
@@ -71,6 +72,7 @@ fn scene(root: &Path, interval: u64) -> UserData {
 struct Trace<'a> {
     app: Application<'a>,
     limit: u64,
+    devices: Option<devices::Trace>,
     profile: bool,
     start: Instant,
     // 开始、结束、前后固定步、进入和离开时的在途状态、已确认提示。
@@ -83,8 +85,14 @@ impl ApplicationHandler for Trace<'_> {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         self.app.resumed(events);
         if let Some(screen) = &mut self.app.screen {
-            if self.profile {
+            if self.profile && screen.scene_parts.is_none() {
                 screen.scene_parts = Some(Vec::with_capacity(self.limit as usize * 2));
+                if self.devices.is_some() {
+                    screen
+                        .gpu
+                        .begin_pass_timings(self.limit as u32 * 16)
+                        .unwrap();
+                }
             }
             let adapter = screen.gpu.adapter_info();
             self.gpu = Some((
@@ -111,11 +119,19 @@ impl ApplicationHandler for Trace<'_> {
         let pending = |p: &PlayerApp| p.runner.as_ref().is_some_and(ScriptedRunner::save_pending);
         let before = self.app.player.frames;
         let from = pending(self.app.player);
+        let cpu = (draw && self.devices.is_some()).then(devices::thread);
         let start = self.start.elapsed().as_nanos() as u64;
         self.app.window_event(events, id, event);
         if draw {
             let end = self.start.elapsed().as_nanos() as u64;
             let p = &self.app.player;
+            if let Some(cpu) = cpu {
+                self.devices.as_mut().unwrap().record(
+                    cpu,
+                    &self.app.screen.as_ref().unwrap().gpu,
+                    p.renderer.as_ref().unwrap(),
+                );
+            }
             self.frames.push((
                 start,
                 end,
@@ -150,7 +166,7 @@ fn presented_checkpoints() {
     std::fs::create_dir(&root).unwrap();
     let profile = scene(&root, interval);
     let mut player = open_trial(&root);
-    let trace = run(&mut player, 360, false);
+    let trace = run(&mut player, 360, Probe::Window);
     assert!(trace.app.player.saved_at.is_some());
     assert!(!trace.app.player.runner.as_ref().unwrap().save_pending());
     let timings = &trace.app.screen.as_ref().unwrap().timings;
@@ -183,11 +199,19 @@ fn open_trial(root: &Path) -> PlayerApp {
     player
 }
 
-fn run(player: &mut PlayerApp, limit: u64, profile: bool) -> Trace<'_> {
+enum Probe {
+    Window,
+    Stages,
+    Devices,
+}
+
+fn run(player: &mut PlayerApp, limit: u64, probe: Probe) -> Trace<'_> {
     let events = EventLoop::builder().with_any_thread(true).build().unwrap();
+    let trace_device = matches!(probe, Probe::Devices);
     let mut trace = Trace {
         limit,
-        profile,
+        profile: !matches!(probe, Probe::Window),
+        devices: trace_device.then(|| devices::Trace::new(limit as usize * 2)),
         app: Application {
             player,
             title: "XGC Checkpoint Test",
@@ -195,6 +219,7 @@ fn run(player: &mut PlayerApp, limit: u64, profile: bool) -> Trace<'_> {
             screen: None,
             cursor: None,
             occluded: false,
+            trace_device,
             next_frame: Instant::now(),
         },
         start: Instant::now(),
@@ -214,13 +239,19 @@ fn run(player: &mut PlayerApp, limit: u64, profile: bool) -> Trace<'_> {
 #[test]
 #[ignore = "独占实窗测量，使用隔离目录与独立导出包"]
 fn presented_town() {
-    town(false)
+    town(Probe::Window)
 }
 
 #[test]
 #[ignore = "与石廊实窗相同的窗口循环，另开 CPU 分段计时"]
 fn profile_town() {
-    town(true)
+    town(Probe::Stages)
+}
+
+#[test]
+#[ignore = "独占实窗，跨查询集采集线程、提交和显卡数据"]
+fn devices_town() {
+    town(Probe::Devices)
 }
 
 // 起点和终点与窗口外层同一对时钟。组合有变化时拒绝套用旧段名。
@@ -236,12 +267,12 @@ pub(super) fn scene_parts(renderer: &mut Renderer, mut begin: Instant, end: Inst
     })
 }
 
-fn town(profile: bool) {
+fn town(probe: Probe) {
     let root = std::path::PathBuf::from(std::env::var_os("XGC_TOWN").unwrap());
     let home = std::env::var_os("XGC_TOWN_HOME").unwrap();
     assert_eq!(std::env::var_os("LOCALAPPDATA"), Some(home));
     let mut player = open_trial(&root);
-    let trace = run(&mut player, 1249, profile);
+    let mut trace = run(&mut player, 1249, probe);
     let runner = trace.app.player.runner.as_mut().unwrap();
     assert_eq!(runner.world().len(), 1153);
     let hash = runner.world().state_hash();
@@ -256,6 +287,9 @@ fn town(profile: bool) {
     });
     if let Some(parts) = &trace.app.screen.as_ref().unwrap().scene_parts {
         record["scene_parts"] = serde_json::json!(parts);
+    }
+    if let Some(devices) = trace.devices {
+        record["devices"] = devices.finish(&mut trace.app.screen.as_mut().unwrap().gpu);
     }
     println!("town={record}");
 }

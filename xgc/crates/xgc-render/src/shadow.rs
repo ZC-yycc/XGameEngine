@@ -461,7 +461,7 @@ impl ShadowTarget {
             }
         }
         {
-            context.queue().submit(Some(encoder.finish()));
+            context.submit_pass("shadows", encoder.finish());
         }
         Ok(ShadowStats {
             skin_uniform_buffers,
