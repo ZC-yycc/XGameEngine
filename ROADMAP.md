@@ -52,7 +52,7 @@
 
 [执行计划与 Goal 启动指令](xgc/acceptance/m3-mouse/编辑器框架重构.md) / [任务顺序](Docs/差距分析.md#编辑器-ui-框架重构) / [进度读法](xgc/acceptance/m3-mouse/编辑器框架重构.md#进度与交接)
 
-当前任务为 UI02，工作分支 `codex/xgc-ui-rebuild`。已核完原版 914 项。Editor 图形入口、面板、S6 采集和本地补丁已拆除，`--headless` 可用。独立 Editor、Player 和行为插件依赖图已清零，工作区仍由 `xgc-host` 引入 5 包。下一步按 [UI02 清单](xgc/acceptance/m3-mouse/编辑器框架重构.md#拆除清单)交接宿主与 S5，清零前不登记新框架。材质快照、工程锁内复核、插件登记与移除、输入映射制作与手柄、回放与计时、宿主、S5、框选、多分支复制、画布导航、灯槽、多选变换、动画、粒子曲线、过场、脚本创建和混音监听等待 Core 交接。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)同步已验主线。
+当前任务为 UI02，工作分支 `codex/xgc-ui-rebuild`。已核完原版 914 项。Editor 图形入口、面板、S6 采集和本地补丁已拆除，`--headless` 可用。独立 Editor、Player 和行为插件依赖图已清零，工作区仍由 `xgc-host` 引入 5 包。[迁移检查](tools/test-cutover.py)已限制宿主残留范围，试登记新框架会报出 8 个文件。下一步按 [UI02 清单](xgc/acceptance/m3-mouse/编辑器框架重构.md#拆除清单)交接宿主与 S5，清零前不登记新框架。材质快照、工程锁内复核、插件登记与移除、输入映射制作与手柄、回放与计时、宿主、S5、框选、多分支复制、画布导航、灯槽、多选变换、动画、粒子曲线、过场、脚本创建和混音监听等待 Core 交接。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)同步已验主线。
 
 #### 基线、拆除与反射
 
