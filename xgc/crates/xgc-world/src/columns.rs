@@ -31,12 +31,17 @@ impl Columns {
 
     /// 只返回已核对类型的切片。移动、增删行和未分类的写入仍经 DerefMut 同时失效。
     pub(super) fn component_slice_mut<T: Component>(&mut self) -> Option<&mut [T]> {
+        // 查询通常会经过不含 T 的原型。确认能交出可写切片后再使对应版本失效。
+        let values = self
+            .data
+            .get_mut(&T::ID)?
+            .as_any_mut()
+            .downcast_mut::<Vec<T>>()?;
         self.stamp.take();
         if T::ID != Transform::ID && T::ID != GlobalTransform::ID {
             self.non_transform.take();
         }
-        let column = self.data.get_mut(&T::ID)?;
-        Some(column.as_any_mut().downcast_mut::<Vec<T>>()?.as_mut_slice())
+        Some(values.as_mut_slice())
     }
 
     pub(super) fn root_transforms(
@@ -109,5 +114,64 @@ impl World {
             .iter()
             .filter(|arch| !arch.entities.is_empty() && arch.columns.contains_key(&T::ID))
             .map(|arch| version(&arch.columns.non_transform))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Animator, Material, MeshRenderer};
+
+    #[test]
+    fn extracting_other_components_does_not_rebuild_static_meshes() {
+        let mut world = World::new();
+        world.spawn((MeshRenderer::default(),));
+        let animator = world.spawn((Animator::default(),));
+        let before = world.archetype_versions::<MeshRenderer>().next().unwrap();
+        let other = world.archetype_versions::<Animator>().next().unwrap();
+        let mut writes = world.extract_writes(&[Animator::ID]);
+        writes.get_mut::<Animator>(animator).unwrap().time = 1.;
+        world.restore_writes(writes);
+        assert_ne!(
+            world.archetype_versions::<Animator>().next().unwrap(),
+            other
+        );
+        assert_eq!(
+            world.archetype_versions::<MeshRenderer>().next().unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn unmatched_writes_leave_unrelated_mesh_columns_unchanged() {
+        let mut world = World::new();
+        let mesh = world.spawn((
+            MeshRenderer::default(),
+            Transform::default(),
+            Material::default(),
+        ));
+        world.spawn((Animator::default(),));
+        let stamps = |world: &World| {
+            (
+                world.archetype_versions::<MeshRenderer>().next().unwrap(),
+                world
+                    .non_transform_versions::<MeshRenderer>()
+                    .next()
+                    .unwrap(),
+            )
+        };
+        let initial = stamps(&world);
+        world.for_each_mut::<Animator>(|_, animator| animator.time += 1.);
+        assert_eq!(stamps(&world), initial);
+        assert!(world.get_mut::<Animator>(mesh).is_none());
+        assert_eq!(stamps(&world), initial);
+        world.get_mut::<Transform>(mesh).unwrap().position[0] = 2.;
+        let moved = stamps(&world);
+        assert_ne!(moved.0, initial.0);
+        assert_eq!(moved.1, initial.1);
+        world.for_each_mut::<Material>(|_, mat| mat.metallic = 0.5);
+        let changed = stamps(&world);
+        assert_ne!(changed.0, moved.0);
+        assert_ne!(changed.1, moved.1);
     }
 }

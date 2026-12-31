@@ -117,14 +117,15 @@ impl World {
             for (archetype, keys) in entities.iter().enumerate() {
                 let arch = &mut self.archetypes[archetype];
                 // 首次求哈希可能恰在列借出期间，不能把残缺的字段布局永久记下来。
-                if arch.columns.contains_key(&component) {
-                    arch.hash_layout();
+                // 空查找也会通过 DerefMut 失效整个原型，先以共享借用判断。
+                if !arch.columns.contains_key(&component) {
+                    parts.push(None);
+                    continue;
                 }
+                arch.hash_layout();
                 let part = arch.columns.remove(&component);
-                if part.is_some() {
-                    for (row, key) in keys.iter().copied().enumerate() {
-                        index.insert(key, (archetype, row));
-                    }
+                for (row, key) in keys.iter().copied().enumerate() {
+                    index.insert(key, (archetype, row));
                 }
                 parts.push(part);
             }
