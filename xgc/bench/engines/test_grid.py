@@ -173,6 +173,31 @@ class GridTests(unittest.TestCase):
             self.assertEqual(row["cells"]["bytes_read"], data["trials"][0]["cells"]["bytes_read"])
             self.assertEqual(row["state"], data["trials"][0]["travel"][-1][3])
 
+    def test_town_render_phases(self):
+        base, data = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))
+                      for name in ("cell-town-window.json", "cell-town-phases.json")]
+        self.assertEqual(data["sha256"][1], base["sha256"][1])
+        results = town_window.verify(data)
+        for original, run, result in zip(base["runs"], data["runs"], results, strict=True):
+            self.assertEqual(run["gpu"], original["gpu"])
+            self.assertEqual(run["state"], original["state"])
+            self.assertEqual(run["cells"]["bytes_read"], original["cells"]["bytes_read"])
+            self.assertEqual(len(result["scene_p99_ms"]), 7)
+            self.assertEqual(result["tail_count"], 13)
+            at = next(i for i, row in enumerate(run["frames"]) if row[2] < 25 <= row[3])
+            self.assertEqual(result["crossing_scene_ms"][0], round(run["scene_parts"][at][0]/1e6, 4))
+            ends = [frame[1] for frame in run["frames"]]
+            tail = sorted(range(1, len(ends)), key=lambda i: ends[i-1]-ends[i])[:13]
+            self.assertEqual(result["tail_acquire_over_10ms"], sum(
+                run["stages"][i][0] > 10_000_000 for i in tail))
+            self.assertEqual(sum(result["tail_scene_ns"]), sum(run["stages"][i][2] for i in tail))
+        data["runs"][0]["scene_parts"][1][0] += 1
+        with self.assertRaisesRegex(ValueError, "七段"):
+            town_window.verify(data)
+        del data["runs"][0]["scene_parts"]
+        with self.assertRaisesRegex(ValueError, "计时模式"):
+            town_window.verify(data)
+
     def test_save_worker_trials(self):
         base, paired = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))
                         for name in ("save-split.json", "save-worker.json")]

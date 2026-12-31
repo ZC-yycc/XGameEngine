@@ -71,6 +71,7 @@ fn scene(root: &Path, interval: u64) -> UserData {
 struct Trace<'a> {
     app: Application<'a>,
     limit: u64,
+    profile: bool,
     start: Instant,
     // 开始、结束、前后固定步、进入和离开时的在途状态、已确认提示。
     frames: Vec<(u64, u64, u64, u64, bool, bool, bool)>,
@@ -81,7 +82,10 @@ struct Trace<'a> {
 impl ApplicationHandler for Trace<'_> {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         self.app.resumed(events);
-        if let Some(screen) = &self.app.screen {
+        if let Some(screen) = &mut self.app.screen {
+            if self.profile {
+                screen.scene_parts = Some(Vec::with_capacity(self.limit as usize * 2));
+            }
             let adapter = screen.gpu.adapter_info();
             self.gpu = Some((
                 adapter.name.clone(),
@@ -146,7 +150,7 @@ fn presented_checkpoints() {
     std::fs::create_dir(&root).unwrap();
     let profile = scene(&root, interval);
     let mut player = open_trial(&root);
-    let trace = run(&mut player, 360);
+    let trace = run(&mut player, 360, false);
     assert!(trace.app.player.saved_at.is_some());
     assert!(!trace.app.player.runner.as_ref().unwrap().save_pending());
     let timings = &trace.app.screen.as_ref().unwrap().timings;
@@ -179,10 +183,11 @@ fn open_trial(root: &Path) -> PlayerApp {
     player
 }
 
-fn run(player: &mut PlayerApp, limit: u64) -> Trace<'_> {
+fn run(player: &mut PlayerApp, limit: u64, profile: bool) -> Trace<'_> {
     let events = EventLoop::builder().with_any_thread(true).build().unwrap();
     let mut trace = Trace {
         limit,
+        profile,
         app: Application {
             player,
             title: "XGC Checkpoint Test",
@@ -209,24 +214,48 @@ fn run(player: &mut PlayerApp, limit: u64) -> Trace<'_> {
 #[test]
 #[ignore = "独占实窗测量，使用隔离目录与独立导出包"]
 fn presented_town() {
+    town(false)
+}
+
+#[test]
+#[ignore = "与石廊实窗相同的窗口循环，另开 CPU 分段计时"]
+fn profile_town() {
+    town(true)
+}
+
+// 起点和终点与窗口外层同一对时钟。组合有变化时拒绝套用旧段名。
+pub(super) fn scene_parts(renderer: &mut Renderer, mut begin: Instant, end: Instant) -> [u64; 7] {
+    let markers = renderer.end_cpu_markers();
+    let fields = ["list", "visibility", "shadows", "prepare", "upload", "main"];
+    assert!(markers.iter().map(|m| m.0).eq(fields), "{markers:?}");
+    std::array::from_fn(|i| {
+        let at = markers.get(i).map_or(end, |m| m.1);
+        let ns = (at - begin).as_nanos() as u64;
+        begin = at;
+        ns
+    })
+}
+
+fn town(profile: bool) {
     let root = std::path::PathBuf::from(std::env::var_os("XGC_TOWN").unwrap());
     let home = std::env::var_os("XGC_TOWN_HOME").unwrap();
     assert_eq!(std::env::var_os("LOCALAPPDATA"), Some(home));
     let mut player = open_trial(&root);
-    let trace = run(&mut player, 1249);
+    let trace = run(&mut player, 1249, profile);
     let runner = trace.app.player.runner.as_mut().unwrap();
     assert_eq!(runner.world().len(), 1153);
     let hash = runner.world().state_hash();
     let stats = runner.cell_stream().unwrap().stats();
     assert_eq!(stats.activated, 243);
     let renderer = trace.app.player.renderer.as_ref().unwrap();
-    println!(
-        "town={}",
-        serde_json::json!({
-            "gpu":trace.gpu.unwrap(), "frames":trace.frames, "cells":stats, "state":hash,
-            "stages":trace.app.screen.as_ref().unwrap().timings,
-            "builds":renderer.surface_installations(),"texture_bytes":renderer.project_texture_bytes(),
-            "models":renderer.gpu_mesh_count()
-        })
-    );
+    let mut record = serde_json::json!({
+        "gpu":trace.gpu.unwrap(), "frames":trace.frames, "cells":stats, "state":hash,
+        "stages":trace.app.screen.as_ref().unwrap().timings,
+        "builds":renderer.surface_installations(),"texture_bytes":renderer.project_texture_bytes(),
+        "models":renderer.gpu_mesh_count()
+    });
+    if let Some(parts) = &trace.app.screen.as_ref().unwrap().scene_parts {
+        record["scene_parts"] = serde_json::json!(parts);
+    }
+    println!("town={record}");
 }

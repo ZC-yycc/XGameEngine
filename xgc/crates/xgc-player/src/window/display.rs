@@ -44,6 +44,8 @@ struct Screen {
     paused_scene: Option<wgpu::Texture>,
     #[cfg(all(test, windows))]
     timings: Vec<[u64; 5]>,
+    #[cfg(all(test, windows))]
+    scene_parts: Option<Vec<[u64; 7]>>,
 }
 
 impl Screen {
@@ -123,6 +125,8 @@ impl Screen {
             paused_scene: None,
             #[cfg(all(test, windows))]
             timings: Vec::new(),
+            #[cfg(all(test, windows))]
+            scene_parts: None,
         };
         screen.resize(player, screen.window.inner_size());
         Ok(screen)
@@ -181,6 +185,10 @@ impl Screen {
             renderer.apply_project_settings(&self.gpu, render, quality);
             renderer.reset_taa_history();
         }
+        #[cfg(all(test, windows))]
+        if self.scene_parts.is_some() {
+            renderer.begin_cpu_markers();
+        }
         if player.settings.is_open() && self.config.usage.contains(wgpu::TextureUsages::COPY_DST) {
             // 设置草稿不改变运行世界。暂停中焦点和拖动只需复制背景并画上新菜单。
             if self.paused_scene.is_none() {
@@ -216,6 +224,10 @@ impl Screen {
         }
         #[cfg(all(test, windows))]
         let rendered = Instant::now();
+        #[cfg(all(test, windows))]
+        if let Some(parts) = &mut self.scene_parts {
+            parts.push(save_window::scene_parts(renderer, stepped, rendered));
+        }
         if let Some(replay) = &mut player.replay {
             replay.renders += 1;
             if before != player.frames && replay.state.captures(player.frames) {
