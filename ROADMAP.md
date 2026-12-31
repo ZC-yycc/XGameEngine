@@ -42,11 +42,15 @@
 - [x] [破晓航线 ZIP 解压回放与启动前逐文件核对](xgc/acceptance/dawnline/README.md#核对交接包)
 - [ ] [其他开发者独立制作与干净 Windows 双账户交接](xgc/acceptance/dawnline/README.md#目标机交接)
 
+### 核心优化 Goal
+
+本轮优化项尚未登记。由 Core 在自己的工作分支登记优化项、实测依据和交接提交。见[并行开发约定](AGENTS.md#引擎核心与编辑器并行开发)。
+
 ### 编辑器 UI 框架重构
 
 [执行计划与 Goal 启动指令](xgc/acceptance/m3-mouse/编辑器框架重构.md) / [任务顺序](Docs/差距分析.md#编辑器-ui-框架重构) / [进度读法](xgc/acceptance/m3-mouse/编辑器框架重构.md#进度与交接)
 
-当前任务为 UI01，待启动。下方只统计本轮重构，原面板的历史勾选不计入。
+当前任务为 UI01，待启动。先[核对编辑器分支](xgc/acceptance/m3-mouse/编辑器框架重构.md#接入已有成果)，按[四个同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)对接 Core。原有提交和面板的历史勾选不计入。
 
 #### 基线与反射
 

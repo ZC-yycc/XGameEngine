@@ -10,6 +10,51 @@
 - 运行时可复用输入、渲染、语言和持久化等底层逻辑。独立游戏必须能脱离编辑器使用，运行时不得依赖编辑器模块或编辑器窗口状态。编辑器个人偏好、工程默认值、试玩数据和正式玩家数据各自隔离。
 - 分别验收编辑器与独立游戏。检查编辑态及 Play 时的工具栏、Window 菜单、布局恢复、焦点和停止恢复。玩家功能从游戏内实际操作，检查生效、保存、重开、取消及失败恢复，核对工程与其他用途的数据未被改写。
 
+## 并行开发的模块分工
+
+先执行[双 Goal 约定](../AGENTS.md#引擎核心与编辑器并行开发)。下表按职责限定写入范围，读取、调用公开接口和本树回归不受限制。未列的共用代码由现有模块负责人处理，不能因为调用方位于编辑器就自行接管。
+
+| 范围 | 默认写入方 | 交接与验证 |
+|---|---|---|
+| `xgc-base`、`xgc-world`、`xgc-sim`、`xgc-render`、`xgc-asset`、`xgc-store`、`xgc-script`、`xgc-audio`、`xgc-player` | Core | Core 保证编辑命令、纹理共享、场景和包读取、输入及模拟语义。Editor 通过已有接口消费。需要改 API 时由 Core 提供可验证的原子变更 |
+| `xgc-editor`、规划中的 `xgc-ui`、编辑器面板和 M3 鼠标脚本 | Editor | Editor 负责控件树、工作区、属性绑定、截图、视口合成和编辑器工具。不得把 UI 依赖带到游戏运行时或给世界增加编辑器控件 |
+| `xgc-reflect`、`xgc-reflect-derive` | Core | Editor 先用普通属性结构和现有宏验证。共享注册或派生确需通用化，由 Core 在独立提交完成，或按明确交接由 Editor 单方修改。两侧复验 schema、字段路径、方法权限与状态哈希 |
+| `xgc-host` 和输入、声音、存档、窗口事件 | Core | Editor 将编辑器专有逻辑迁入自身。UI08、UI15、UI24–26 需要改宿主特性、输入、字形和 Windows 测试的部分先交接给 Editor 并随完整替换提交。Core 继续负责与之无关的宿主实现。不得提前从主线移除旧编辑器仍使用的接口 |
+| `xgc-agent`、`xgc-cli`、示例插件、发布脚本、S1–S5 | Core | 保护外部契约、运行时工作量和基准。S5 的旧 UI 合成探针仅在 UI24 经交接由 Editor 替换，保留原有负例和画面判据 |
+| S6、`acceptance/editor.py` 和编辑器实窗操作 | Editor | 共用的 `window.py`、`test_window.py` 和 M3 写回测试按接口分工，涉及玩家、宿主或协议的变更由 Core 核对 |
+| 工作区清单、两个锁文件、`xgc-xtask`、CI、共享验收脚本 | Core 维护主线，交付方负责本分支的必需变更 | 按功能块错开。Editor 在迁移分支登记 UI 成员及门禁、清除旧依赖，不能先在主线删除补丁。同步时保留双方清单意图，独立检查工作区和插件，复跑依赖规则 |
+
+## 同机验证互斥
+
+两个 Goal 在同一仓库的关联工作树中运行耗资源命令时，使用下面的 PowerShell 7 函数。共享路径从 Git 公共目录推导，唯一共写位置为主工作树忽略的 `outputs/XGC-GoalLocks/`。先取负载锁再取窗口锁，打开失败就退出本次尝试，稍后重试。锁由文件句柄持有，进程退出自动释放，不能按文件是否存在判断占用或删除文件抢占。没有使用该函数的进程不会被拦截，测量前仍须检查整机负载。不同 clone、机器或受限目录无法共用锁时，先约定独占时段或换验收机。
+
+```powershell
+function Invoke-XgcGoalCheck {
+    param(
+        [Parameter(Mandatory)][ValidateSet('Cpu','Window','Measure')][string]$Mode,
+        [Parameter(Mandatory)][scriptblock]$Action
+    )
+    $common = git rev-parse --path-format=absolute --git-common-dir
+    if ($LASTEXITCODE -ne 0 -or !$common) { throw '无法确认共享 Git 目录' }
+    $dir = Join-Path (Split-Path -Parent $common) 'outputs/XGC-GoalLocks'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $share = if ($Mode -eq 'Measure') { [IO.FileShare]::None } else { [IO.FileShare]::Read }
+    $loadLock = $windowLock = $null
+    try {
+        $loadLock = [IO.File]::Open((Join-Path $dir 'load.lock'), 'OpenOrCreate', 'Read', $share)
+        if ($Mode -ne 'Cpu') {
+            $windowLock = [IO.File]::Open((Join-Path $dir 'window.lock'), 'OpenOrCreate', 'Read', 'None')
+        }
+        & $Action
+    } finally {
+        if ($windowLock) { $windowLock.Dispose() }
+        if ($loadLock) { $loadLock.Dispose() }
+    }
+}
+```
+
+在自己的树内用 `Invoke-XgcGoalCheck Cpu { cargo check --manifest-path xgc/Cargo.toml --locked --workspace --all-targets; if ($LASTEXITCODE) { throw 'cargo check 失败' } }` 包住普通构建。包含 GPU 的全量测试、实窗和自动输入选 `Window`，正式采集选 `Measure`。一次验证选最严格的模式并等待所有子进程退出，不嵌套、不启动脱离锁的后台测量，逐条检查退出码。发现路径或权限错误先修正环境，不能当成另一方占用或验收通过。
+
 ## 按任务查源码
 
 从下表选取相关模块。每页列出可点击的源码、测试入口和一条针对性命令。路径以 `xgc/` 为基准。跨模块修改先核对[依赖规则](crates/xgc-xtask/src/main.rs)与[运行流程](../FLOW.md)。
