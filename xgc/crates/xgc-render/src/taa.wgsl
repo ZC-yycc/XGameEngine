@@ -10,7 +10,7 @@ struct TaaParams {
     inv_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
     jitter_uv: vec2<f32>,
-    texel: vec2<f32>,
+    depth_jitter_uv: vec2<f32>,
     blend: f32,
     clamp_scale: f32,
     resolution: vec2<f32>,
@@ -32,14 +32,15 @@ fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = clip.xy / params.resolution;
-    let current = textureSampleLevel(current_tex, linear_sampler, uv, 0.0);
-    // 首帧 / 刚重建历史：没有可信的上一帧，直接给当前帧。
-    if params.blend <= 0.0 {
-        return current;
-    }
     let pixel = vec2<i32>(clip.xy);
     let max_pixel = vec2<i32>(params.resolution) - vec2<i32>(1, 1);
     let d = textureLoad(depth_tex, clamp(pixel, vec2<i32>(0, 0), max_pixel), 0);
+    // 显示阶段只取 RGB。用历史的半精度 A 存本帧未混合深度的补数，保留远景精度。
+    let rgb = textureSampleLevel(current_tex, linear_sampler, uv, 0.0).rgb;
+    let current = vec4<f32>(rgb, 1.0 - d);
+    if params.blend <= 0.0 {
+        return current;
+    }
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let h = params.inv_view_proj * vec4<f32>(ndc, d, 1.0);
     if abs(h.w) < 1.0e-6 {
@@ -57,25 +58,35 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     let previous_ndc = previous.xy / previous.w;
     // 当前深度在 uv 处采样，对应无抖动坐标 uv - jitter_uv。
     // 历史取 uv + (上一帧无抖动投影 - 本帧无抖动投影)。静止镜头下偏移应抵消。
-    let previous_uv = vec2<f32>(
+    let projected = vec2<f32>(
         previous_ndc.x * 0.5 + 0.5,
         0.5 - previous_ndc.y * 0.5,
-    ) + params.jitter_uv;
+    );
+    let previous_uv = projected + params.jitter_uv;
     if previous_uv.x < 0.0 || previous_uv.x > 1.0 || previous_uv.y < 0.0 || previous_uv.y > 1.0 {
         return current;
     }
-    var lo = current;
-    var hi = current;
+    // 深度仍在上帧抖动后的采样点。四个邻点全都更近或更远才拒绝，
+    // 保留静止斜边的子像素覆盖，避免双线性插值伪造遮挡体之间的深度。
+    let depth_uv = projected + params.depth_jitter_uv;
+    let depths = textureGather(3, history_tex, linear_sampler, depth_uv);
+    let expected = select(1.0 - previous.z / previous.w, 0.0, d >= 0.99999);
+    let tolerance = max(1.0e-6, 0.02 * expected);
+    if all(depths > vec4<f32>(expected + tolerance)) || all(depths < vec4<f32>(expected - tolerance)) {
+        return current;
+    }
+    var lo = rgb;
+    var hi = rgb;
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
             let coord = clamp(pixel + vec2<i32>(x, y), vec2<i32>(0, 0), max_pixel);
-            let neighbour = textureLoad(current_tex, coord, 0);
+            let neighbour = textureLoad(current_tex, coord, 0).rgb;
             lo = min(lo, neighbour);
             hi = max(hi, neighbour);
         }
     }
     let spread = (hi - lo) * params.clamp_scale;
-    var history = textureSampleLevel(history_tex, linear_sampler, previous_uv, 0.0);
+    var history = textureSampleLevel(history_tex, linear_sampler, previous_uv, 0.0).rgb;
     history = clamp(history, lo - spread, hi + spread);
-    return mix(current, history, params.blend);
+    return vec4<f32>(mix(rgb, history, params.blend), current.a);
 }

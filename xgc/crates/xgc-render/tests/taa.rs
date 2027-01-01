@@ -339,6 +339,65 @@ fn taa_makes_fxaa_yield() {
     assert_eq!(both_stats.passes, only_stats.passes);
 }
 
+/// 前景离开后，刚露出的蓝墙不应混入上一帧红色遮挡体。
+/// 选择中间的水平带，避开上下边缘。两路抖动相同，只有历史权重不同。
+#[test]
+fn revealed_wall_rejects_nearer_history() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(context) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let mut world = scene();
+    let planes: Vec<_> = world
+        .entity_keys()
+        .filter_map(|(_, k)| world.has::<MeshRenderer>(k).then_some(k))
+        .collect();
+    let [front, wall] = planes[..] else {
+        panic!("需要前景与接收墙");
+    };
+    for (key, z, size, rgb) in [
+        (front, 1., 1.6, [1., 0., 0., 1.]),
+        (wall, -2., 20., [0., 0., 1., 1.]),
+    ] {
+        *world.get_mut::<GlobalTransform>(key).unwrap() = GlobalTransform {
+            position: [0., 0., z],
+            scale: [size; 3],
+            ..GlobalTransform::default()
+        };
+        world.get_mut::<Material>(key).unwrap().base_color = rgb;
+    }
+    let [mut taa, mut fresh] = [taa_on().history_weight, 0.].map(|history_weight| {
+        let mut renderer = Renderer::new(MeshCache::new("."));
+        renderer.set_sample_count(1);
+        renderer.set_taa(TaaSettings {
+            enabled: true,
+            history_weight,
+        });
+        renderer
+    });
+    let surface = target(&context, 128);
+    let shoot = |r: &mut Renderer, w: &World| shoot_world(r, &context, &surface, w).0;
+    let before = shoot(&mut taa, &world);
+    assert_eq!(before, shoot(&mut fresh, &world));
+    world.get_mut::<GlobalTransform>(front).unwrap().position[0] = 0.9;
+    let raw = shoot(&mut fresh, &world);
+    let resolved = shoot(&mut taa, &world);
+    let (mut samples, mut ghost, mut peak) = (0, 0, 0);
+    for i in 56 * 128..72 * 128 {
+        let j = i * 4;
+        if before[j] > before[j + 2] && raw[j] < raw[j + 2] {
+            samples += 1;
+            let error = raw[j].abs_diff(resolved[j]);
+            peak = peak.max(error);
+            ghost += usize::from(error > 1);
+        }
+    }
+    eprintln!("显露样本 {samples}，红通道残影 {ghost}，峰差 {peak}");
+    assert!(samples >= 128, "须有足够多的遮挡变化");
+    assert_eq!(ghost, 0, "蓝墙混入了上一帧遮挡体");
+}
+
 /// 同一镜头的上半区是往返平移且持续转动的前景，下半区是静止的斜边。
 /// 两路抖动完全相同。采集时再画每轴八倍分辨率的无抖动参考，单列静止区的损失。
 #[test]

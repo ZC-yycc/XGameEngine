@@ -95,7 +95,7 @@ fn params_bytes(
     inv_view_proj: Mat4,
     prev_view_proj: Mat4,
     jitter_uv: [f32; 2],
-    texel: [f32; 2],
+    depth_jitter_uv: [f32; 2],
     blend: f32,
     clamp_scale: f32,
     resolution: [f32; 2],
@@ -110,7 +110,7 @@ fn params_bytes(
     for value in jitter_uv {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    for value in texel {
+    for value in depth_jitter_uv {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     for value in [blend, clamp_scale] {
@@ -157,7 +157,8 @@ pub(crate) struct TaaStage {
     frame: u32,
     frames_since_reset: u32,
     jitter: [f32; 2],
-    prev_view_proj: Option<Mat4>,
+    // 同一次解析的无抖动投影和光栅深度偏移，颜色历史则在稳定网格上。
+    previous: Option<(Mat4, [f32; 2])>,
     origin: xgc_world::WorldCell,
 }
 
@@ -168,7 +169,9 @@ impl TaaStage {
             return;
         }
         let delta = next.relative_to(self.origin);
-        self.prev_view_proj = self.prev_view_proj.map(|m| translate_input(m, delta));
+        if let Some((projection, _)) = &mut self.previous {
+            *projection = translate_input(*projection, delta);
+        }
         self.origin = next;
     }
 
@@ -199,7 +202,7 @@ impl TaaStage {
             frame: 0,
             frames_since_reset: 0,
             jitter: [0.0; 2],
-            prev_view_proj: None,
+            previous: None,
             origin: xgc_world::WorldCell::ZERO,
         }
     }
@@ -233,14 +236,14 @@ impl TaaStage {
     pub(crate) fn release(&mut self) {
         self.history = None;
         self.frames_since_reset = 0;
-        self.prev_view_proj = None;
+        self.previous = None;
     }
 
     /// 相机瞬移 / 切场景时调用：保留历史纹理，只清重投影状态，
     /// 让下一帧 `blend = 0` 直通当前帧（否则会拿旧位置的深度去混，残影 1–2 帧）。
     pub(crate) fn reset_history(&mut self) {
         self.frames_since_reset = 0;
-        self.prev_view_proj = None;
+        self.previous = None;
     }
 
     /// 重投影状态是否刚被重置（下一帧会直通）。
@@ -275,18 +278,18 @@ impl TaaStage {
             jitter_projection(centered(view_proj), jitter_to_ndc(self.jitter, size));
         let inverse = invert(jittered_view_proj);
         // 首帧、刚重建历史、或矩阵不可逆时不要历史：否则会拿一张对不上的旧图去混。
-        let blend =
-            if self.prev_view_proj.is_some() && self.frames_since_reset > 0 && inverse.is_some() {
-                settings.history_weight.clamp(0.0, MAX_HISTORY_WEIGHT)
-            } else {
-                0.0
-            };
-        let texel = [1.0 / size.0 as f32, 1.0 / size.1 as f32];
+        let blend = if self.previous.is_some() && self.frames_since_reset > 0 && inverse.is_some() {
+            settings.history_weight.clamp(0.0, MAX_HISTORY_WEIGHT)
+        } else {
+            0.0
+        };
+        let jitter_uv = jitter_to_uv(self.jitter, size);
+        let (prev_view_proj, depth_jitter_uv) = self.previous.unwrap_or((view_proj, jitter_uv));
         let bytes = params_bytes(
             inverse.unwrap_or(IDENTITY),
-            centered(self.prev_view_proj.unwrap_or(view_proj)),
-            jitter_to_uv(self.jitter, size),
-            texel,
+            centered(prev_view_proj),
+            jitter_uv,
+            depth_jitter_uv,
             blend,
             NEIGHBORHOOD_SCALE,
             [size.0 as f32, size.1 as f32],
@@ -355,7 +358,7 @@ impl TaaStage {
         let history = self.history.as_mut().expect("刚确保过历史纹理");
         history.write = read;
         let texture = Arc::clone(&history.textures[write]);
-        self.prev_view_proj = Some(view_proj);
+        self.previous = Some((view_proj, jitter_uv));
         self.frames_since_reset += 1;
         (texture, 1)
     }
@@ -396,7 +399,7 @@ impl TaaStage {
             write: 0,
         });
         self.frames_since_reset = 0;
-        self.prev_view_proj = None;
+        self.previous = None;
     }
 }
 
