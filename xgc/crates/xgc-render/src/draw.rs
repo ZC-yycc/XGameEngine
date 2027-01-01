@@ -2,7 +2,7 @@
 
 use crate::workers::{RenderWorkers, CHUNK};
 use rayon::prelude::*;
-use std::{collections::HashSet, sync::Arc};
+use std::{borrow::Cow, collections::HashSet, sync::Arc};
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
@@ -244,16 +244,19 @@ pub(crate) struct BoundsInput<'a> {
     entity: EntityId,
     pub(crate) model: &'a str,
     pub(crate) transform: &'a GlobalTransform,
-    pub(crate) pose: Option<Vec<[f32; 16]>>,
+    pub(crate) pose: Option<Cow<'a, [Mat4]>>,
 }
 
 pub(crate) fn collect_bounds_inputs<'a>(
     world: &'a World,
-    casters: Option<&DrawList>,
+    casters: Option<&'a DrawList>,
 ) -> Vec<BoundsInput<'a>> {
     // 绘制列表按持久 ID 排好序，已排除超距实体，尚未做相机视锥剔除。
-    // 只借它的成员资格。级联拟合仍取主 LOD，不能随相机切换成低模的盒子。
-    if let Some(list) = casters.filter(|_| world.count::<LodGroup>() != 0) {
+    // 级联拟合仍取主 LOD。不含 LOD 的局部视图可能过滤了隐藏实体，此时仍走完整世界。
+    if let Some(list) = casters.filter(|list| {
+        world.count::<LodGroup>() != 0
+            || (list.has_pose() && list.len() == world.count::<MeshRenderer>())
+    }) {
         let mut inputs = Vec::with_capacity(list.len());
         for item in &list.items {
             let key = world.key(item.entity).expect("本帧绘制项仍属于当前世界");
@@ -261,7 +264,12 @@ pub(crate) fn collect_bounds_inputs<'a>(
                 entity: item.entity,
                 model: world.primary_model(key).expect("已选级实体有主模型"),
                 transform: world.get::<GlobalTransform>(key).expect("绘制项有世界变换"),
-                pose: skeleton_pose(world, key),
+                // 场景姿态优先于模型剪辑，列表已沿父链读取过一次。
+                pose: if item.animation.is_none() && item.layers.is_empty() {
+                    item.pose.as_deref().map(Cow::Borrowed)
+                } else {
+                    None
+                },
             });
         }
         return inputs;
@@ -272,7 +280,7 @@ pub(crate) fn collect_bounds_inputs<'a>(
             entity,
             model,
             transform,
-            pose: skeleton_pose(world, key),
+            pose: skeleton_pose(world, key).map(Cow::Owned),
         });
     });
     // 与 draw list 同序：资产查找的首次错误及逐个包围盒的合并顺序都依赖持久 ID。
@@ -465,6 +473,43 @@ fn build_layers(world: &World, key: EntityKey) -> Vec<LayerSample> {
 mod tests {
     use super::{build_draw_list_for_camera, explain_draw_model, ModelExtractionFailure};
     use xgc_world::{GlobalTransform, LodGroup, LodLevel, World};
+
+    #[test]
+    fn shadow_inputs_borrow_parent_joint_matrices_and_keep_unfiltered_framing() {
+        use xgc_world::{MeshRenderer, Parent, Skeleton, SkeletonPose};
+        let mut world = World::new();
+        let bones = vec![crate::translation(5., -2., 3.)];
+        let root = world.spawn((
+            Skeleton { joint_count: 1 },
+            SkeletonPose {
+                matrices: ron::to_string(&bones).unwrap(),
+            },
+        ));
+        let entity = world.entity(root).unwrap();
+        for _ in 0..2 {
+            world.spawn((
+                GlobalTransform::default(),
+                MeshRenderer {
+                    model: "deck".into(),
+                },
+                Parent { entity },
+            ));
+        }
+        let mut list = super::build_draw_list(&world);
+        let inputs = super::collect_bounds_inputs(&world, Some(&list));
+        assert_eq!(inputs.len(), 2);
+        for (item, input) in list.items.iter().zip(&inputs) {
+            assert_eq!(input.pose.as_deref(), Some(bones.as_slice()));
+            assert!(std::ptr::eq(
+                input.pose.as_deref().unwrap(),
+                item.pose.as_deref().unwrap()
+            ));
+        }
+        let first = list.items[0].entity;
+        list.retain_entities(|id| id == first);
+        assert_eq!(super::collect_bounds_inputs(&world, Some(&list)).len(), 2);
+        assert_eq!(super::collect_bounds_inputs(&world, None).len(), 2);
+    }
 
     #[test]
     fn camera_lod_prefers_smallest_fitting_limit_and_stable_ties() {

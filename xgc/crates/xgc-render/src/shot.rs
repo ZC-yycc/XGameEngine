@@ -245,62 +245,70 @@ fn merge_bounds(
     meshes: &mut Batch<'_>,
 ) -> Result<Option<Bounds>, MeshError> {
     let mut bounds = Bounds::EMPTY;
-    // 静态实例的局部 AABB 只由模型决定（24 顶点逐点并）；50k 同模型场景里逐项
-    // 重算、再走 8 角点 union 是重复功。按模型缓存局部盒，无姿态 / 无 morph 的静态
-    // 项直接按 AABB 合并 min/max —— 与 `Bounds::union` 对 8 角点取极值逐位等价。
-    let mut local_cache: std::collections::HashMap<&str, Option<(Bounds, bool)>> =
-        std::collections::HashMap::new();
+    // 只在这次拟合中按网格复用绑定盒、形变极值和关节影响，不缓存任何角色的最终姿态。
+    struct Profile {
+        local: Bounds,
+        morph: Option<Bounds>,
+        joints: Option<super::skinned::JointBounds>,
+    }
+    let mut profiles: std::collections::HashMap<&str, Profile> = Default::default();
     for item in inputs {
-        if item.pose.is_none() {
-            let cached = match local_cache.get(item.model) {
-                Some(cached) => *cached,
-                None => {
-                    let cached = match meshes.get(item.model)? {
-                        Some(mesh) => Bounds::from_mesh(mesh).map(|local| {
-                            (local, super::morph::conservative_bounds(mesh).is_some())
-                        }),
-                        None => None,
-                    };
-                    local_cache.insert(item.model, cached);
-                    cached
-                }
-            };
-            if let Some((local, false)) = cached {
-                let placed = local.transformed(model_matrix(item.transform));
-                for axis in 0..3 {
-                    bounds.min[axis] = bounds.min[axis].min(placed.min[axis]);
-                    bounds.max[axis] = bounds.max[axis].max(placed.max[axis]);
-                }
+        let pose = item.pose.as_deref();
+        if pose.is_none() {
+            if let Some(profile) = profiles.get(item.model).filter(|p| p.morph.is_none()) {
+                merge_placed(&mut bounds, profile.local, item.transform);
                 continue;
             }
         }
-        let mesh = meshes.get(item.model)?;
-        let Some(mesh) = mesh else {
+        // 独立取景没有渲染帧固定。若被前面的模型挤出预算，重新导入时也重算该网格。
+        if !meshes.cache.contains(item.model) {
+            profiles.remove(item.model);
+        }
+        let Some(mesh) = meshes.get(item.model)? else {
             continue;
         };
-        let Some(local) = Bounds::from_mesh(mesh) else {
-            continue;
+        let profile = match profiles.entry(item.model) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let Some(local) = Bounds::from_mesh(mesh) else {
+                    continue;
+                };
+                let morph =
+                    super::morph::conservative_bounds(mesh).map(|(min, max)| Bounds { min, max });
+                entry.insert(Profile {
+                    local,
+                    morph,
+                    joints: None,
+                })
+            }
         };
-        let mut posed = item
-            .pose
-            .as_deref()
-            .and_then(|pose| super::skinned::posed_bounds(mesh, pose))
-            .unwrap_or(local);
-        if let Some((min, max)) = super::morph::conservative_bounds(mesh) {
-            let morph = Bounds { min, max };
+        let mut posed = match pose {
+            Some(pose) => {
+                super::skinned::posed_bounds(mesh, profile.local, pose, &mut profile.joints)
+            }
+            None => profile.local,
+        };
+        if let Some(morph) = profile.morph {
             posed.union(&morph);
-            if let (Some(pose), Some(skin)) = (item.pose.as_deref(), mesh.skin.as_ref()) {
-                for (joint, inverse) in skin.inverse_bind.iter().enumerate() {
-                    let Some(matrix) = pose.get(joint) else {
-                        break;
-                    };
-                    posed.union(&morph.transformed(super::camera::mul(*matrix, *inverse)));
+            if let (Some(pose), Some(skin)) = (pose, mesh.skin.as_ref()) {
+                for (&matrix, &inverse) in pose.iter().zip(&skin.inverse_bind) {
+                    posed.union(&morph.transformed(super::camera::mul(matrix, inverse)));
                 }
             }
         }
-        bounds.union(&posed.transformed(model_matrix(item.transform)));
+        merge_placed(&mut bounds, posed, item.transform);
     }
     Ok((!bounds.is_empty()).then_some(bounds))
+}
+
+fn merge_placed(bounds: &mut Bounds, local: Bounds, transform: &xgc_world::GlobalTransform) {
+    let placed = local.transformed(model_matrix(transform));
+    if !placed.is_empty() {
+        for axis in 0..3 {
+            bounds.min[axis] = bounds.min[axis].min(placed.min[axis]);
+            bounds.max[axis] = bounds.max[axis].max(placed.max[axis]);
+        }
+    }
 }
 
 /// 场景相机实体 → 截图相机（第一台 `active` 的，按 `EntityId` 升序取）。

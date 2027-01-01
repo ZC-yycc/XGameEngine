@@ -3,11 +3,36 @@
 //! 从 `skinned.rs` 按行数预算拆出（`.rs` 文件守 600 行软上限），入口仍由
 //! `skinned.rs` 的 `#[cfg(test)] mod tests;` 挂载。
 
-use super::{
-    palette_bytes, palette_fits_device, posed_bounds, GpuSkinMeshCache, MAX_JOINTS,
-    MAX_JOINTS_BYTES,
-};
+use super::{palette_bytes, palette_fits_device, GpuSkinMeshCache, MAX_JOINTS, MAX_JOINTS_BYTES};
 use crate::{identity, skin_positions, translation, Mesh, SkinData};
+
+fn posed_bounds(mesh: &Mesh, pose: &[[f32; 16]]) -> Option<crate::shot::Bounds> {
+    let local = crate::shot::Bounds::from_mesh(mesh)?;
+    Some(super::posed_bounds(mesh, local, pose, &mut None))
+}
+
+#[test]
+fn joint_coverage_reuses_topology_but_not_pose_or_short_palette() {
+    let mut mesh = blended_quad();
+    let skin = mesh.skin.as_mut().unwrap();
+    skin.weights[0] = [0., 1., 0., 0.];
+    skin.joints[2] = [9; 4];
+    skin.weights.pop();
+    let local = crate::shot::Bounds::from_mesh(&mesh).unwrap();
+    let mut cache = None;
+    for (step, count) in [2, 2, 1, 0, 1, 2, 3].into_iter().enumerate() {
+        let pose: Vec<_> = (0..count)
+            .map(|i| translation(step as f32, i as f32 * 5., -2.))
+            .collect();
+        let bound = super::posed_bounds(&mesh, local, &pose, &mut cache);
+        assert_eq!(Some(bound), posed_bounds(&mesh, &pose));
+        for position in skin_positions(&mesh, &pose) {
+            for (axis, value) in position.into_iter().enumerate() {
+                assert!((bound.min[axis]..=bound.max[axis]).contains(&value));
+            }
+        }
+    }
+}
 
 fn mesh(joint: u16) -> Mesh {
     let mut mesh = Mesh::new(vec![[0.0; 3]], Vec::new());

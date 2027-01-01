@@ -164,59 +164,77 @@ pub(crate) fn palette_fits_device(max_uniform_binding: u64) -> bool {
     max_uniform_binding >= MAX_JOINTS_BYTES as u64
 }
 
-/// 当前姿态的保守局部包围盒（尚未乘实体 model）。
-///
-/// 两桶求并：
-/// 1. **会动的顶点**：按顶点扫出"真的有 palette 项"的关节下标，再对每根关节把整网格
-///    绑定 AABB 变换一次。逐顶点蒙皮结果是这些变换点的凸组合，而并集的 AABB 覆盖整条
-///    凸包，所以盒子一定盖住它们；同一关节的盒对整张网格是常量，因此只需
-///    O(顶点 + 关节) 次变换。各关节复用整网格 AABB，无需额外存储逐关节的顶点范围。
-///    盒子会偏松，因此骨架场景的自动取景可能略远。
-/// 2. **不动的顶点**：缺 JOINTS_0 / WEIGHTS_0、权重全零、或关节下标超出 pose /
-///    逆绑定的顶点，`skin_positions` 与 shader 都让它们留在绑定姿态，这里按顶点
-///    并进盒子——漏掉这一桶会让自动取景把这类顶点裁出画面。
-///
-/// 没有蒙皮数据 / 姿态为空时退回绑定姿态盒子；`None` 只表示网格没有顶点。
-pub(crate) fn posed_bounds(mesh: &Mesh, pose: &[[f32; 16]]) -> Option<super::shot::Bounds> {
-    let local = super::shot::Bounds::from_mesh(mesh)?;
-    let Some(skin) = &mesh.skin else {
-        return Some(local);
-    };
-    if pose.is_empty() || skin.inverse_bind.is_empty() {
-        return Some(local);
-    }
-    let slots = pose.len().min(skin.inverse_bind.len());
-    let mut used = vec![false; slots];
-    let mut kept = super::shot::Bounds::EMPTY;
-    for (index, position) in mesh.positions.iter().enumerate() {
-        let (Some(joints), Some(weights)) = (skin.joints.get(index), skin.weights.get(index))
-        else {
-            kept.union_point(*position);
-            continue;
-        };
-        let mut skinned = false;
-        for slot in 0..4 {
-            if weights[slot] <= 0.0 {
+/// 每个网格只记录有正权重的关节和没有有效影响的顶点包围盒。
+/// 不同角色的姿态内容不能共享，姿态长度变化还会改变哪些顶点保持在绑定位置。
+pub(crate) struct JointBounds {
+    slots: usize,
+    used: Vec<usize>,
+    kept: super::shot::Bounds,
+}
+
+impl JointBounds {
+    fn scan(mesh: &Mesh, skin: &super::mesh::SkinData, slots: usize) -> Self {
+        let mut active = vec![false; slots];
+        let mut kept = super::shot::Bounds::EMPTY;
+        for (index, position) in mesh.positions.iter().enumerate() {
+            let (Some(joints), Some(weights)) = (skin.joints.get(index), skin.weights.get(index))
+            else {
+                kept.union_point(*position);
                 continue;
+            };
+            let mut skinned = false;
+            for slot in 0..4 {
+                if weights[slot] <= 0.0 {
+                    continue;
+                }
+                let joint = usize::from(joints[slot]);
+                if joint < slots {
+                    active[joint] = true;
+                    skinned = true;
+                }
             }
-            let joint = usize::from(joints[slot]);
-            if joint < slots {
-                used[joint] = true;
-                skinned = true;
+            if !skinned {
+                kept.union_point(*position);
             }
         }
-        if !skinned {
-            kept.union_point(*position);
-        }
+        let used = active
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, yes)| yes.then_some(i))
+            .collect();
+        Self { slots, used, kept }
     }
-    let mut out = kept;
-    for (joint, flag) in used.iter().enumerate() {
-        if !flag {
-            continue;
-        }
+}
+
+/// 对每根有效关节变换整张网格的绑定盒，正权重顶点的凸组合也在并集盒内。
+/// 保持原始升序，未受有效关节影响的顶点单独合入。调用方每次合并只留每个模型最近一档。
+pub(crate) fn posed_bounds(
+    mesh: &Mesh,
+    local: super::shot::Bounds,
+    pose: &[Mat4],
+    cache: &mut Option<JointBounds>,
+) -> super::shot::Bounds {
+    let Some(skin) = &mesh.skin else { return local };
+    let slots = pose
+        .len()
+        .min(skin.inverse_bind.len())
+        .min(usize::from(u16::MAX) + 1);
+    if slots == 0 {
+        return local;
+    }
+    if cache.as_ref().is_some_and(|entry| entry.slots != slots) {
+        *cache = None;
+    }
+    let entry = cache.get_or_insert_with(|| JointBounds::scan(mesh, skin, slots));
+    let mut out = entry.kept;
+    for &joint in &entry.used {
         out.union(&local.transformed(mul(pose[joint], skin.inverse_bind[joint])));
     }
-    Some(if out.is_empty() { local } else { out })
+    if out.is_empty() {
+        local
+    } else {
+        out
+    }
 }
 
 fn create_buffer(context: &GpuContext, label: &str, bytes: &[u8]) -> wgpu::Buffer {
