@@ -237,10 +237,11 @@ pub(crate) fn model_bounds(
         crate::gpu_mesh::trace::phase(4);
     }
     let pending = meshes.pending_models(inputs.iter().map(|item| item.model));
-    meshes.import_ordered(&pending, |batch| merge_bounds(&inputs, batch))
+    meshes.import_ordered(&pending, |batch| merge_bounds(world, &inputs, batch))
 }
 
 fn merge_bounds(
+    world: &World,
     inputs: &[super::draw::BoundsInput<'_>],
     meshes: &mut Batch<'_>,
 ) -> Result<Option<Bounds>, MeshError> {
@@ -249,13 +250,18 @@ fn merge_bounds(
     struct Profile {
         local: Bounds,
         morph: Option<Bounds>,
+        has_clip: bool,
         joints: Option<super::skinned::JointBounds>,
     }
+    let mut clips: Option<Box<super::animated_pose::PoseCache>> = None;
     let mut profiles: std::collections::HashMap<&str, Profile> = Default::default();
     for item in inputs {
         let pose = item.pose.as_deref();
         if pose.is_none() {
-            if let Some(profile) = profiles.get(item.model).filter(|p| p.morph.is_none()) {
+            if let Some(profile) = profiles
+                .get(item.model)
+                .filter(|p| p.morph.is_none() && !p.has_clip)
+            {
                 merge_placed(&mut bounds, profile.local, item.transform);
                 continue;
             }
@@ -278,9 +284,28 @@ fn merge_bounds(
                 entry.insert(Profile {
                     local,
                     morph,
+                    has_clip: mesh.skin.is_some() && mesh.animations.is_some(),
                     joints: None,
                 })
             }
+        };
+        // 独立取景没有准备好的绘制列表。切换 LOD 时也要按主模型的关节顺序采样。
+        // 模型已经按原来的持久 ID 顺序载入，避免先求动画而改变资源首次报错顺序。
+        let pose = if pose.is_none() && profile.has_clip {
+            let key = world.key(item.entity).expect("取景实体仍在当前世界");
+            if world.get::<xgc_world::Animator>(key).is_some()
+                || world.get::<xgc_world::AnimationLayers>(key).is_some()
+            {
+                let list = super::draw::selection_draw_list(world, &[item.entity], None);
+                let sample = list.items.first().expect("已选取主模型");
+                clips
+                    .get_or_insert_with(Default::default)
+                    .sample_for_bounds(mesh, sample)
+            } else {
+                None
+            }
+        } else {
+            pose
         };
         let mut posed = match pose {
             Some(pose) => {

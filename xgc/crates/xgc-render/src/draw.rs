@@ -241,7 +241,7 @@ fn visit_draw_candidates<'a>(
 }
 
 pub(crate) struct BoundsInput<'a> {
-    entity: EntityId,
+    pub(crate) entity: EntityId,
     pub(crate) model: &'a str,
     pub(crate) transform: &'a GlobalTransform,
     pub(crate) pose: Option<Cow<'a, [Mat4]>>,
@@ -260,12 +260,15 @@ pub(crate) fn collect_bounds_inputs<'a>(
         let mut inputs = Vec::with_capacity(list.len());
         for item in &list.items {
             let key = world.key(item.entity).expect("本帧绘制项仍属于当前世界");
+            let model = world.primary_model(key).expect("已选级实体有主模型");
             inputs.push(BoundsInput {
                 entity: item.entity,
-                model: world.primary_model(key).expect("已选级实体有主模型"),
+                model,
                 transform: world.get::<GlobalTransform>(key).expect("绘制项有世界变换"),
-                // 场景姿态优先于模型剪辑，列表已沿父链读取过一次。
-                pose: if item.animation.is_none() && item.layers.is_empty() {
+                // 场景姿态适用于各级。模型剪辑的关节顺序只属于采样它的那一份网格。
+                pose: if item.model.as_ref() == model
+                    || (item.animation.is_none() && item.layers.is_empty())
+                {
                     item.pose.as_deref().map(Cow::Borrowed)
                 } else {
                     None

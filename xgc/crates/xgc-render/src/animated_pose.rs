@@ -175,91 +175,10 @@ impl PoseCache {
                     }
                 }
             }
-            let (Some(skin), Some(animations)) = (&mesh.skin, &mesh.animations) else {
+            let Some(entry_index) = self.sample_index(mesh, &list.items[index]) else {
                 continue;
-            };
-
-            let key = pose_key(&list.items[index]);
-            let entry_index = self
-                .lookup
-                .get(&key)
-                .copied()
-                .filter(|slot| self.entries[*slot].matches(&list.items[index]))
-                .or_else(|| {
-                    (0..self.used).find(|slot| self.entries[*slot].matches(&list.items[index]))
-                });
-            let entry_index = match entry_index {
-                Some(slot) => slot,
-                None => {
-                    let slot = self.used;
-                    self.used += 1;
-                    if slot == self.entries.len() {
-                        self.entries.push(PoseEntry {
-                            model: std::sync::Arc::clone(&list.items[index].model),
-                            animation: None,
-                            layers: Vec::new(),
-                            pose: Vec::new(),
-                        });
-                    }
-                    self.entries[slot].update_key(&list.items[index]);
-                    self.entries[slot].pose.clear();
-                    self.lookup.insert(key, slot);
-                    let item = &list.items[index];
-                    let sample = item.animation.as_ref();
-                    let additive = sample
-                        .filter(|sample| {
-                            !sample.additive_clip.is_empty() && sample.additive_weight > 0.0
-                        })
-                        .map(|sample| AdditiveLayer {
-                            clip: sample.additive_clip.as_str(),
-                            time: sample.additive_time,
-                            looping: sample.additive_looping,
-                            weight: sample.additive_weight,
-                        });
-                    let crossfade = sample
-                        .filter(|sample| {
-                            !sample.blend_from.is_empty() && sample.blend_duration > 0.0
-                        })
-                        .map(|sample| CrossfadeLayer {
-                            clip: sample.blend_from.as_str(),
-                            time: sample.blend_from_time,
-                            looping: sample.blend_from_looping,
-                            alpha: (sample.blend_elapsed / sample.blend_duration).clamp(0.0, 1.0),
-                        });
-                    let root_motion = sample
-                        .filter(|sample| !sample.root_motion_node.is_empty())
-                        .map(|sample| (sample.root_motion_node.as_str(), sample.root_motion_axes));
-                    let played = PlayedClip {
-                        clip: sample.map(|sample| sample.clip.as_str()).unwrap_or(""),
-                        time: sample.map(|sample| sample.time).unwrap_or(0.0),
-                        looping: sample.is_none_or(|sample| sample.looping),
-                        root_motion,
-                    };
-                    let _ = animations
-                        .joint_pose_played_into(
-                            JointPoseInputs {
-                                played,
-                                crossfade,
-                                additive,
-                                layers: &item.layers,
-                                joint_nodes: &skin.joint_nodes,
-                            },
-                            &mut self.scratch,
-                            &mut self.entries[slot].pose,
-                        )
-                        .is_some();
-                    slot
-                }
             };
             let entry = &self.entries[entry_index];
-            let valid = !entry.pose.is_empty()
-                && entry
-                    .pose
-                    .iter()
-                    .all(|matrix| matrix.iter().all(|value| value.is_finite()));
-            if !valid {
-                continue;
-            }
             let mut output = self
                 .poses
                 .remove(&list.items[index].entity)
@@ -271,6 +190,100 @@ impl PoseCache {
         }
         list.refresh_pose_metadata();
         Ok(())
+    }
+
+    /// 仅用于没有同模型已解算姿态的取景与主 LOD 拟合。模型由调用方按实体顺序取得。
+    pub(crate) fn sample_for_bounds(
+        &mut self,
+        mesh: &crate::Mesh,
+        item: &DrawItem,
+    ) -> Option<&[[f32; 16]]> {
+        if item.animation.is_none() && item.layers.is_empty() {
+            return None;
+        }
+        let index = self.sample_index(mesh, item)?;
+        Some(&self.entries[index].pose)
+    }
+
+    fn sample_index(&mut self, mesh: &crate::Mesh, item: &DrawItem) -> Option<usize> {
+        let (Some(skin), Some(animations)) = (&mesh.skin, &mesh.animations) else {
+            return None;
+        };
+
+        let key = pose_key(item);
+        let entry_index = self
+            .lookup
+            .get(&key)
+            .copied()
+            .filter(|slot| self.entries[*slot].matches(item))
+            .or_else(|| (0..self.used).find(|slot| self.entries[*slot].matches(item)));
+        let entry_index = match entry_index {
+            Some(slot) => slot,
+            None => {
+                let slot = self.used;
+                self.used += 1;
+                if slot == self.entries.len() {
+                    self.entries.push(PoseEntry {
+                        model: std::sync::Arc::clone(&item.model),
+                        animation: None,
+                        layers: Vec::new(),
+                        pose: Vec::new(),
+                    });
+                }
+                self.entries[slot].update_key(item);
+                self.entries[slot].pose.clear();
+                self.lookup.insert(key, slot);
+                let sample = item.animation.as_ref();
+                let additive = sample
+                    .filter(|sample| {
+                        !sample.additive_clip.is_empty() && sample.additive_weight > 0.0
+                    })
+                    .map(|sample| AdditiveLayer {
+                        clip: sample.additive_clip.as_str(),
+                        time: sample.additive_time,
+                        looping: sample.additive_looping,
+                        weight: sample.additive_weight,
+                    });
+                let crossfade = sample
+                    .filter(|sample| !sample.blend_from.is_empty() && sample.blend_duration > 0.0)
+                    .map(|sample| CrossfadeLayer {
+                        clip: sample.blend_from.as_str(),
+                        time: sample.blend_from_time,
+                        looping: sample.blend_from_looping,
+                        alpha: (sample.blend_elapsed / sample.blend_duration).clamp(0.0, 1.0),
+                    });
+                let root_motion = sample
+                    .filter(|sample| !sample.root_motion_node.is_empty())
+                    .map(|sample| (sample.root_motion_node.as_str(), sample.root_motion_axes));
+                let played = PlayedClip {
+                    clip: sample.map(|sample| sample.clip.as_str()).unwrap_or(""),
+                    time: sample.map(|sample| sample.time).unwrap_or(0.0),
+                    looping: sample.is_none_or(|sample| sample.looping),
+                    root_motion,
+                };
+                let _ = animations
+                    .joint_pose_played_into(
+                        JointPoseInputs {
+                            played,
+                            crossfade,
+                            additive,
+                            layers: &item.layers,
+                            joint_nodes: &skin.joint_nodes,
+                        },
+                        &mut self.scratch,
+                        &mut self.entries[slot].pose,
+                    )
+                    .is_some();
+                slot
+            }
+        };
+        let entry = &self.entries[entry_index];
+        let valid = !entry.pose.is_empty()
+            && entry
+                .pose
+                .iter()
+                .all(|matrix| matrix.iter().all(|value| value.is_finite()));
+        valid.then_some(entry_index)
     }
 
     pub(crate) fn recycle(&mut self, list: &mut DrawList) {

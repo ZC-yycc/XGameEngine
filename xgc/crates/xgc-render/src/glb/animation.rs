@@ -20,6 +20,8 @@ use crate::camera::{mul, Mat4};
 
 use super::{accessor_layout, read_f32, Accessor, MeshError, Root};
 
+#[cfg(test)]
+mod lift;
 mod sample;
 mod translation;
 use translation::ChannelLayout;
