@@ -31,32 +31,13 @@ impl PreparedShadows {
 }
 
 impl super::Renderer {
-    /// 每帧按需建好深度目标 / 天空管线 / 阴影目标 / 贴图绑定。
-    ///
-    /// 放在这里只为行数预算：这段是"这一帧要用哪些 GPU 资源"的开关，
-    /// 与阴影准备同属一个节奏，`renderer.rs` 只留一行调用。
+    /// 按视口尺寸准备深度附件，并在模型预取之前创建共享贴图绑定。
     pub(super) fn ensure_frame_targets(
         &mut self,
         context: &GpuContext,
         target: &wgpu::Texture,
     ) -> Result<(), GpuError> {
         self.ensure_depth(context, target.width(), target.height())?;
-        // 天空管线要在拿 `self.targets.depth` 的不可变借用之前建好（之后只剩读）。
-        if self.sky.enabled {
-            let format = target.format();
-            let sample_count = self.scene_sample_count(context);
-            if self
-                .sky_pipeline
-                .as_ref()
-                .is_none_or(|(current, count, _)| *current != format || *count != sample_count)
-            {
-                self.sky_pipeline = Some((
-                    format,
-                    sample_count,
-                    self.markers.build_sky(context, format, sample_count),
-                ));
-            }
-        }
         if self.textures.is_none() {
             self.textures = Some(crate::texture_bind::TextureBinding::new(context));
         }

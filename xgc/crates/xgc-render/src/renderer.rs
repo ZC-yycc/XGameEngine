@@ -117,7 +117,7 @@ pub struct Renderer {
     animated_poses: super::animated_pose::PoseCache,
     skin_palette_scratch: Vec<Vec<u8>>,
     skinned: Option<(wgpu::TextureFormat, u32, SkinnedPipeline)>,
-    sky_pipeline: Option<(wgpu::TextureFormat, u32, super::sky_draw::SkyPipeline)>,
+    sky_pipeline: Option<(SceneTarget, super::sky_draw::SkyPipeline)>,
     shadow: Option<super::shadow::ShadowTarget>,
     /// 基色贴图绑定：1×1 白纹理兜底，随第一次渲染惰性创建。
     textures: Option<super::texture_bind::TextureBinding>,
@@ -461,7 +461,6 @@ impl Renderer {
             scene: view_proj,
             shadow: shadow_view_proj,
         } = cameras;
-        self.ensure_frame_targets(context, target)?;
         let clear_color = self.scene_clear_color();
         let views = self.hdr_scene_views(context, self.scene_sample_count(context));
         let format = target.format();

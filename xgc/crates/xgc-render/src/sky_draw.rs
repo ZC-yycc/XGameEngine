@@ -58,7 +58,7 @@ fn fs(input: VsOut) -> @location(0) vec4<f32> {
 "#
 );
 
-/// 天空盒管线（按目标格式缓存；与实例化管线同寿）。
+/// 天空盒管线按实际场景颜色附件的格式和采样数缓存。
 pub(crate) struct SkyPipeline {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,

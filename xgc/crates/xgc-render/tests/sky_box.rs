@@ -79,6 +79,67 @@ fn empty_world() -> World {
 }
 
 #[test]
+fn sky_pipeline_follows_the_scene_attachment_across_output_changes() {
+    let gpu = GpuContext::headless().unwrap();
+    let world = empty_world();
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    let target = |format, width| {
+        gpu.create_resource(&ResourceDesc::texture2d(
+            "sky-output",
+            format,
+            width,
+            HEIGHT,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap()
+    };
+    let a = target("rgba8unorm-srgb", WIDTH);
+    let b = target("rgba8unorm", WIDTH * 2);
+    let a = a.as_texture().unwrap();
+    let b = b.as_texture().unwrap();
+    renderer.set_sample_count(1);
+    renderer.set_sky(project_sky());
+    renderer.begin_cpu_markers();
+    for output in [a, a, b, a] {
+        renderer.render(&gpu, output, &world).unwrap();
+    }
+    renderer.end_cpu_markers();
+    assert_eq!(
+        renderer.sky_pipeline_creations(),
+        1,
+        "{:?}",
+        renderer.sky_pipeline_timings()
+    );
+    assert_eq!(
+        renderer.sky_pipeline_timings()[0].0,
+        wgpu::TextureFormat::Rgba16Float
+    );
+    let first = gpu.read_texture_rgba8(a, WIDTH, HEIGHT).unwrap();
+    renderer.begin_cpu_markers();
+    renderer.set_sky(SkySettings {
+        enabled: false,
+        ..project_sky()
+    });
+    renderer.render(&gpu, a, &world).unwrap();
+    renderer.set_sky(SkySettings {
+        intensity: 0.3,
+        ..project_sky()
+    });
+    renderer.render(&gpu, a, &world).unwrap();
+    renderer.end_cpu_markers();
+    assert_ne!(first, gpu.read_texture_rgba8(a, WIDTH, HEIGHT).unwrap());
+    assert!(renderer.sky_pipeline_timings().is_empty());
+    assert_eq!(renderer.sky_pipeline_creations(), 1);
+    if gpu.scene_sample_count() > 1 {
+        renderer.set_sample_count(gpu.scene_sample_count());
+        for output in [b, a] {
+            renderer.render(&gpu, output, &world).unwrap();
+        }
+        assert_eq!(renderer.sky_pipeline_creations(), 2);
+    }
+}
+
+#[test]
 fn sky_box_paints_the_analytic_sky() {
     if GpuContext::headless().is_err() {
         eprintln!("skip: 没有可用 GPU 适配器");

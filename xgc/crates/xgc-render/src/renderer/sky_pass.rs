@@ -10,7 +10,7 @@ use super::super::gpu::GpuContext;
 impl super::Renderer {
     /// 天空盒：整屏一张三角形，深度 `LessEqual` + 不写深度，被几何挡住的像素不画。
     pub(super) fn draw_sky(
-        &self,
+        &mut self,
         context: &GpuContext,
         view: &wgpu::TextureView,
         target: super::SceneTarget,
@@ -18,10 +18,21 @@ impl super::Renderer {
         lighting: &FrameLighting,
         clear_depth: bool,
     ) {
-        let _ = target;
-        let Some((_, _, sky_pipeline)) = self.sky_pipeline.as_ref() else {
-            return;
-        };
+        // 天空只写入场景颜色附件。最终输出的窗口或截图格式仅由后处理使用。
+        if self
+            .sky_pipeline
+            .as_ref()
+            .is_some_and(|(key, _)| *key != target)
+        {
+            self.sky_pipeline = None;
+        }
+        let (_, sky_pipeline) = self.sky_pipeline.get_or_insert_with(|| {
+            (
+                target,
+                self.markers
+                    .build_sky(context, target.format, target.sample_count),
+            )
+        });
         let depth = &self.targets.depth.as_ref().unwrap().view;
         let sun = (lighting.sun_intensity > 0.0).then(|| {
             let [x, y, z] = lighting.sun_direction;

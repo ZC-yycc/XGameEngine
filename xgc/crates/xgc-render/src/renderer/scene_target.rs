@@ -8,7 +8,7 @@ use super::super::gpu::{GpuContext, GpuError};
 use super::Renderer;
 
 /// 场景目标是哪一档（输出格式 + 采样数）：管线缓存与清屏路径都按这对键分支。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SceneTarget {
     pub(super) format: wgpu::TextureFormat,
     pub(super) sample_count: u32,
