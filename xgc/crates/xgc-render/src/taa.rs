@@ -345,7 +345,7 @@ impl TaaStage {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: context.pass_timestamps("xgc-taa-pass"),
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.pipeline.pipeline);

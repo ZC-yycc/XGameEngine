@@ -338,3 +338,89 @@ fn taa_makes_fxaa_yield() {
     );
     assert_eq!(both_stats.passes, only_stats.passes);
 }
+
+/// 同一镜头的上半区是往返平移且持续转动的前景，下半区是静止的斜边。
+/// 两路抖动完全相同。采集时再画每轴八倍分辨率的无抖动参考，单列静止区的损失。
+#[test]
+fn moving_edges_retain_static_coverage() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let output = std::env::var_os("XGC_TAA_MOTION").map(std::path::PathBuf::from);
+    let Ok(context) = GpuContext::headless() else {
+        assert!(output.is_none(), "采集需要 GPU");
+        return;
+    };
+    let mut world = scene();
+    let keys: Vec<_> = world
+        .entity_keys()
+        .filter_map(|(_, k)| world.has::<MeshRenderer>(k).then_some(k))
+        .collect();
+    let [moving, still] = keys[..] else {
+        panic!("需要两个独立平面")
+    };
+    let fixed = world.get_mut::<GlobalTransform>(still).unwrap();
+    fixed.position = [0., -1.2, 0.];
+    fixed.scale = [1.8, 0.75, 1.];
+    let (s, c) = 0.21f32.sin_cos();
+    fixed.rotation = [0., 0., s, c];
+
+    let mut views = [
+        taa_on(),
+        TaaSettings {
+            enabled: true,
+            history_weight: 0.,
+        },
+        TaaSettings::default(),
+    ]
+    .map(|settings| {
+        let mut view = Renderer::new(MeshCache::new("."));
+        view.set_sample_count(1);
+        view.set_taa(settings);
+        view
+    });
+    let small = target(&context, 128);
+    let high = output.as_ref().map(|dir| {
+        std::fs::create_dir(dir).unwrap();
+        std::fs::write(
+            dir.join("device.txt"),
+            format!("{:?}", context.adapter_info()),
+        )
+        .unwrap();
+        target(&context, 1024)
+    });
+    let mut changed = [0; 2];
+    let mut prior = Vec::new();
+    for frame in 0..if output.is_some() { 64 } else { 16 } {
+        let tr = world.get_mut::<GlobalTransform>(moving).unwrap();
+        let phase = frame as f32 * std::f32::consts::TAU / 48.;
+        tr.position = [1.6 * phase.sin(), 1.2, 0.];
+        tr.scale = [1.45, 0.7, 1.];
+        let (s, c) = (phase * 0.5).sin_cos();
+        tr.rotation = [0., 0., s, c];
+        let (resolved, _) = shoot_world(&mut views[0], &context, &small, &world);
+        let (fresh, _) = shoot_world(&mut views[1], &context, &small, &world);
+        let mid = fresh.len() / 2;
+        if frame == 0 {
+            assert_eq!(resolved, fresh);
+        } else {
+            assert_ne!(fresh[..mid], prior[..mid]);
+            for (i, band) in fresh.chunks_exact(mid).enumerate() {
+                changed[i] += usize::from(band != &resolved[i * mid..(i + 1) * mid]);
+            }
+        }
+        if let (Some(dir), Some(large)) = (&output, &high) {
+            let (reference, _) = shoot_world(&mut views[2], &context, large, &world);
+            for (name, bytes) in [
+                ("taa", &resolved),
+                ("fresh", &fresh),
+                ("reference", &reference),
+            ] {
+                std::fs::write(dir.join(format!("{frame}-{name}.rgba")), bytes).unwrap();
+            }
+        }
+        prior = fresh;
+    }
+    assert!(
+        changed.iter().all(|&n| n >= 8),
+        "历史没有参与两处斜边的混合"
+    );
+}

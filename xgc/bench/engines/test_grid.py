@@ -1255,7 +1255,8 @@ class GridTests(unittest.TestCase):
         path = EVIDENCE / f"{file}.jsonl"
         header, *data = map(json.loads, path.read_text().splitlines())
         self.assertEqual(header["binaries"], binaries)
-        grid = {9216: "128 72", 16128: "168 96", 20736: "192 108", 24336: "208 117"}[count]
+        grid = {9216: "128 72", 16128: "168 96", 20736: "192 108", 24336: "208 117",
+                32768: "256 128"}[count]
         plan = f"{count} 3 {grid} 24 {frames}\n"
         self.assertEqual(window_shadows.plan(count, frames), plan)
         self.assertEqual(header["plan"], plan)

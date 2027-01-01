@@ -1110,6 +1110,34 @@ python -B -X utf8 bench/engines/shadow_motion.py $motion
 
 跨原点回归在两个版本使用同一份 [shadows.rs](../crates/xgc-render/tests/shadows.rs) 采集夹具。分别将 `XGC_ORIGIN_PROBE` 指向已建好的空目录，运行 `cargo test --locked --release -p xgc-render --test shadows moving_origin -- --nocapture` 并保留 UTF-8 日志。改前超过峰值门槛时测试返回非零，必须保留两处原点的完整记录。用 `python -B -X utf8 bench/engines/origin_history.py $record --before $oldFolder $oldLog --after $newFolder $newLog` 从 128 对 HDR 与显示结果复算两版各 64 帧的误差，需 NumPy。关闭采集后正常验证仍用原峰值上限 16。
 
+### 局部变换登记与运动斜边
+
+在 `xgc/` 目录分别构建两版 `cargo test --release --locked -p xgc-world --test transform_dirty --no-run`、`cargo build --release --locked -p xgc-player --example grid_bench` 和 `cargo test --release --locked -p xgc-render --test mixed_motion --test taa --test shadows --no-run`。用不同文件名保存 Cargo 输出的可执行文件，目录均须独立。按[同机互斥](../../tools/README.md#同机验证互斥)先用 Cpu 构建、Window 串行回读，计时时用 Measure 检查背景负载。沿用本树的本机数据隔离和单个测试线程。
+
+```powershell
+python -B -X utf8 bench/engines/transform_queue.py $single --programs $oldQueue
+python -B -X utf8 bench/engines/transform_queue.py $paired --programs $oldQueue $newQueue
+python -B -X utf8 bench/engines/dynamic_pairs.py $trace --programs $oldGrid $newGrid --trace
+python -B -X utf8 bench/engines/stability.py $one $oldGrid $newGrid --count 100000
+python -B -X utf8 bench/engines/stability.py $eight $oldGrid $newGrid --count 175000 --threads 8
+python -B -X utf8 bench/engines/stability.py $large $oldGrid $newGrid --count 200000 --threads 8
+```
+
+[局部变换](../crates/xgc-world/tests/transform_dirty.rs)在同一 17.5 万实体世界分别按均匀间隔改 32、2,048、4,096 及全部局部位置。各自预热 24 帧，记录 100 帧逐键写入和取出变动键的纳秒数。逐帧检查首触顺序、数量、取键模式和轮换位置。复核合计耗时先逐帧相加再取中位。实窗单模型沿用各档原有工作线程、上传量、读回及 6,000 帧长测标准。三模型实窗沿用[四级阴影](engines/window_shadows.py)的交错场景，在 208×117 外增加 256×128，一格一个独立运动物体。两程序使用 `--identical --surface-all --surface crates/xgc-render/examples/coast`，长测仅传候选并把 `--surface-all` 换为 `--long`。
+
+```powershell
+$env:XGC_TAA_MOTION = $capture
+cargo test --release --locked -p xgc-render --test taa moving_edges
+Remove-Item Env:XGC_TAA_MOTION
+python -B -X utf8 bench/engines/taa_edges.py $record --capture $capture
+python -B -X utf8 bench/engines/taa_edges.py $oldRecord $newRecord
+python -B -X utf8 bench/engines/taa_mixed.py $mixed --programs $oldMixed $newMixed
+```
+
+每版各运行一次上述[运动斜边](../crates/xgc-render/tests/taa.rs)采集。输出目录必须尚不存在，读取原始像素需要 NumPy。128² 同抖动、历史权重为零与默认权重两路，另用无抖动 1024² 画面按 8×8 子像素平均作显示值参考。逐帧保留摘要并核对两版控制画面。前 8 帧预热，后 56 帧分上下半屏统计每通道平均绝对差、同一屏幕位置的相邻帧有符号残差变化绝对值。参考从非黑变为纯黑的像素单列刚显露背景误差。该项是轮廓测试，不能据此推断同面运动矢量的精度。
+
+[混合场景](../crates/xgc-render/tests/mixed_motion.rs)另起进程启用 TAA，880 个运动体和一面接影墙，三种模型、四种材质参数、四级 512² 阴影，1280×720。每轮预热 24 帧再测 100 帧，墙钟包含每帧 GPU 等待，单独报告 TAA 设备时间。计时结束才读取末帧场景 HDR 和显示结果。两版 HDR、投射工作量与同版输出分别要求一致。独占计时脚本只给原版时先量一轮，给两个程序时交替五对。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

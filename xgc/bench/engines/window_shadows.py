@@ -13,7 +13,8 @@ from run import PROGRAMS, run
 from stability import frame_stats
 
 PHASES = range(4)
-GRIDS = {9216: (128, 72), 16128: (168, 96), 20736: (192, 108), 24336: (208, 117)}
+GRIDS = {9216: (128, 72), 16128: (168, 96), 20736: (192, 108), 24336: (208, 117),
+         32768: (256, 128)}
 
 
 def plan(count, frames=100):

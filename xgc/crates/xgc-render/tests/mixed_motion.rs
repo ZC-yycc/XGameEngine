@@ -138,6 +138,16 @@ fn target(gpu: &GpuContext) -> wgpu::Texture {
 #[test]
 #[ignore = "需要独占 GPU、Release 和 XGC_MIXED_OUT 新目录"]
 fn measure_mixed_motion() {
+    measure(false);
+}
+
+#[test]
+#[ignore = "独占 GPU，测四级阴影、移动材质与 TAA 的独立通道"]
+fn measure_mixed_taa() {
+    measure(true);
+}
+
+fn measure(temporal: bool) {
     if cfg!(debug_assertions) {
         panic!("请使用 --release");
     }
@@ -152,6 +162,12 @@ fn measure_mixed_motion() {
     let mut scene = Scene::new();
     let mut renderer = Renderer::new(MeshCache::new("."));
     renderer.set_sample_count(1);
+    if temporal {
+        renderer.set_taa(xgc_render::TaaSettings {
+            enabled: true,
+            ..Default::default()
+        });
+    }
     for f in 0..24 {
         scene.update(f);
         scene.render(&gpu, &mut renderer, &target);
@@ -168,17 +184,31 @@ fn measure_mixed_motion() {
     let times = gpu.finish_pass_timings().unwrap();
     let mut main = Vec::new();
     let mut shadows = Vec::new();
+    let mut taa = Vec::new();
     for t in times {
         let ns = (t.end - t.start).as_nanos();
         match t.label {
             "xgc-instanced-pass" => main.push(ns),
             "xgc-shadow-pass" => shadows.push(ns),
+            "xgc-taa-pass" => taa.push(ns),
             _ => {}
         }
     }
     assert_eq!((main.len(), shadows.len()), (SAMPLES, SAMPLES * 4));
-    let report = serde_json::json!({"shadow_draws":calls,"device":device, "wall_us":wall, "main_ns":main, "shadow_ns":shadows});
+    assert_eq!(taa.len(), if temporal { SAMPLES } else { 0 });
+    let mut report = serde_json::json!({"shadow_draws":calls,"device":device, "wall_us":wall, "main_ns":main, "shadow_ns":shadows});
+    if temporal {
+        report["taa_ns"] = serde_json::json!(taa);
+        // 计时段后再回读末帧。保留同帧未合成的线性颜色，防止输入变化冒充解析开销变化。
+        let bytes = gpu.read_texture_rgba8(&target, W, H).unwrap();
+        std::fs::write(out.join("resolved.rgba"), bytes).unwrap();
+        let hdr = renderer.read_scene_hdr(&gpu).unwrap();
+        std::fs::write(out.join("input.hdr"), hdr).unwrap();
+    }
     std::fs::write(out.join("timings.json"), report.to_string()).unwrap();
+    if temporal {
+        return;
+    }
     // 固定三个不同相位，另取无影和高分辨率参照。所有版本统一用基线的高分辨率图评分。
     for size in [0, 512, 1024, 4096] {
         scene.world.set_environment(lighting(size));

@@ -33,7 +33,7 @@ const PASSES_PER_SET: u32 = wgpu::QUERY_SET_MAX_QUERIES / 2;
 const PASS_LIMIT: u32 = PASSES_PER_SET * 16;
 
 impl GpuContext {
-    /// 采集已接线的生产 pass，含阴影、实例化、天空、空场景清屏、MSAA resolve、色调映射和 FXAA。
+    /// 采集已接线的生产 pass，含阴影、实例化、天空、空场景清屏、MSAA resolve、TAA、色调映射和 FXAA。
     pub fn begin_pass_timings(&mut self, max_passes: u32) -> Result<(), GpuError> {
         if !self
             .device()
