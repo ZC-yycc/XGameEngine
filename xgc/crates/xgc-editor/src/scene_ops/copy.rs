@@ -1,45 +1,74 @@
 //! 副本只提交预览过的清单。磁盘出现冲突时必须明确选用编辑草稿，任何入口都不能跳过。
 use super::draft::Draft;
-use crate::EditorState;
+use crate::{EditorState, SceneFile};
 use std::path::Path;
-use xgc_store::project::CopyReview;
+use xgc_store::{
+    project::{CopyKind, CopyReview},
+    ProjectSession,
+};
+
+mod session;
+pub use session::{Action, Session};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    Included,
+    Skipped,
+}
 
 pub struct ProjectCopy {
     draft: Draft,
-    pub(crate) plan: CopyReview,
-    pub(crate) free: Option<u64>,
-    pub(crate) accept_draft: bool,
+    plan: CopyReview,
+    free: Option<u64>,
+    accept_draft: bool,
 }
 
 impl ProjectCopy {
+    pub fn plan(&self) -> &CopyReview {
+        &self.plan
+    }
+    pub fn free_space(&self) -> Option<u64> {
+        self.free
+    }
+    pub fn using_draft(&self) -> bool {
+        self.accept_draft
+    }
+    pub fn entries(&self, filter: Filter) -> impl Iterator<Item = (&Path, CopyKind, u64)> {
+        self.plan
+            .entries()
+            .filter(move |(_, kind, _)| match filter {
+                Filter::All => true,
+                Filter::Included => *kind != CopyKind::Skip,
+                Filter::Skipped => *kind == CopyKind::Skip,
+            })
+    }
     pub fn current(&self, state: &EditorState) -> bool {
         state.ensure_can_leave().is_ok() && self.draft.current(state)
     }
     pub fn enough_space(&self) -> bool {
         self.free.is_none_or(|free| free >= self.plan.bytes())
     }
-    pub fn can_save(&self) -> bool {
+    fn approved(&self) -> bool {
         self.enough_space() && (!self.plan.scene_conflict() || self.accept_draft)
+    }
+    pub fn can_save(&self, state: &EditorState) -> bool {
+        self.current(state) && self.approved()
     }
 }
 
 impl EditorState {
-    /// 与单场景另存分开。只有副本能按原场景登记重新打开时，才替换整个编辑会话。
-    pub fn save_project_as(
-        &mut self,
-        destination: impl AsRef<std::path::Path>,
-    ) -> Result<(), String> {
-        let review = self.review_project_copy(destination.as_ref())?;
+    /// 无交互入口也按同一份审核和存储事务执行，始终拒绝隐式使用有冲突的草稿。
+    pub fn save_project_as(&mut self, destination: impl AsRef<Path>) -> Result<(), String> {
+        self.project_copy = None;
+        let review = self.prepare_project_copy(destination.as_ref())?;
         if review.plan.scene_conflict() {
             return Err("Scene changed on disk. Review the draft in Save Project As.".into());
         }
-        self.accept_project_copy(&review)
+        self.commit_project_copy(&review)
     }
 
-    pub fn review_project_copy(
-        &self,
-        destination: &std::path::Path,
-    ) -> Result<ProjectCopy, String> {
+    fn check_copy_source(&self) -> Result<(&ProjectSession, &str, &SceneFile), String> {
         self.ensure_can_leave()?;
         if self.is_playing() {
             return Err("Stop Play before saving a project copy".into());
@@ -48,6 +77,11 @@ impl EditorState {
         else {
             return Err("Open a registered project scene first".into());
         };
+        Ok((project, scene, file))
+    }
+
+    fn prepare_project_copy(&self, destination: &Path) -> Result<ProjectCopy, String> {
+        let (project, scene, file) = self.check_copy_source()?;
         let draft = self.is_dirty().then(|| self.world.world_data());
         let plan = project
             .review_copy(destination, scene, &file.path, &file.bytes, draft.as_ref())
@@ -60,20 +94,12 @@ impl EditorState {
         })
     }
 
-    pub fn accept_project_copy(&mut self, review: &ProjectCopy) -> Result<(), String> {
-        self.ensure_can_leave()?;
-        if self.is_playing() {
-            return Err("Stop Play before saving a project copy".into());
-        }
-        let (Some(project), Some(scene), Some(file)) = (&self.project, &self.scene, &self.file)
-        else {
-            return Err("Open a registered project scene first".into());
-        };
-        let draft = self.is_dirty().then(|| self.world.world_data());
+    fn commit_project_copy(&mut self, review: &ProjectCopy) -> Result<(), String> {
+        let (project, scene, file) = self.check_copy_source()?;
         if !review.current(self) {
             return Err("Scene changed. Review the copy again.".into());
         }
-        if !review.can_save() {
+        if !review.approved() {
             return Err("Check available space and confirm which draft to use.".into());
         }
         if review
@@ -85,15 +111,20 @@ impl EditorState {
         {
             return Err("Not enough free space for the project copy.".into());
         }
+        let draft = self.is_dirty().then(|| self.world.world_data());
         let copied = project
             .copy_project(&review.plan, scene, &file.path, &file.bytes, draft.as_ref())
             .map_err(|err| format!("Cannot save project copy. {err}"))?;
         let next = Self::open(&copied)
             .map_err(|err| format!("Project copied but could not open. {err}"))?;
-        if next.current_scene() != Some(scene) {
-            return Err(
-                "Scene registration changed in the copy. Original project still open.".into(),
-            );
+        // 非入口场景也必须按原登记打开。仅比较场景名无法区分同名工程。
+        if next.current_scene() != Some(scene)
+            || next.project.as_ref().is_none_or(|target| {
+                &target.manifest().game_id != review.plan.game_id()
+                    || !target.matches_manifest_path(&review.plan.destination().join("project.xgc"))
+            })
+        {
+            return Err("Project copy changed. Original project still open.".into());
         }
         *self = next;
         Ok(())

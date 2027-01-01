@@ -131,10 +131,7 @@ fn reviewed_project_copy_cannot_switch_sessions_after_typing() {
     let mut state = EditorState::open(&dir.0).unwrap();
     let preview = state.review_project_copy(&path).unwrap();
     let _draft = pending(&mut state, id(13));
-    assert!(
-        state.accept_project_copy(&preview).is_err(),
-        "旧工程预览创建了副本"
-    );
+    assert!(preview.commit(&mut state).is_err(), "旧工程预览创建了副本");
     assert!(state.save_project_as(&path).is_err());
     assert!(!path.exists());
 }

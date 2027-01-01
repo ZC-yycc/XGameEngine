@@ -1,5 +1,6 @@
 //! 另存工程时核对根目录、引用、冲突与原件。
 use super::*;
+mod session;
 
 #[cfg(any(unix, windows))]
 #[test]

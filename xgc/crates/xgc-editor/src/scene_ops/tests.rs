@@ -192,15 +192,23 @@ fn recovery_requires_consent_and_rechecks_disk_before_creating_a_copy() {
         review.decide(&mut state, Choice::Copy),
         Ok(Outcome::Copy)
     ));
-    let mut copy = state.review_project_copy(&dest).unwrap();
-    assert!(copy.plan.scene_conflict() && !copy.can_save());
-    copy.accept_draft = true;
+    let copy = state.review_project_copy(&dest).unwrap();
+    assert!(
+        copy.view(&state)
+            .unwrap()
+            .review()
+            .unwrap()
+            .plan()
+            .scene_conflict()
+            && !copy.can_save(&state)
+    );
+    let copy = copy.use_draft(&mut state, true).unwrap();
     *bytes.last_mut().unwrap() = b'\n';
     fs::write(&scene, &bytes).unwrap();
-    assert!(state.accept_project_copy(&copy).is_err() && !dest.exists());
-    let mut next = state.review_project_copy(&dest).unwrap();
-    next.accept_draft = true;
-    state.accept_project_copy(&next).unwrap();
+    assert!(copy.commit(&mut state).is_err() && !dest.exists());
+    let next = state.review_project_copy(&dest).unwrap();
+    let next = next.use_draft(&mut state, true).unwrap();
+    next.commit(&mut state).unwrap();
     assert!(fs::read(scene).unwrap() == bytes);
     assert_eq!(state.world().world_data(), world);
     assert_eq!(
@@ -230,7 +238,15 @@ fn inventory_matches_exact_saved_bytes_and_excludes_user_data() {
         fs::write(file, "author").unwrap();
     }
     let review = state.review_project_copy(&dest).unwrap();
-    let plan = &review.plan;
+    use super::copy::Filter;
+    let copy = review.view(&state).unwrap().review().unwrap();
+    let plan = copy.plan();
+    assert!(copy.entries(Filter::All).eq(plan.entries()));
+    for (filter, skipped) in [(Filter::Included, false), (Filter::Skipped, true)] {
+        assert!(copy.entries(filter).eq(plan
+            .entries()
+            .filter(|(_, kind, _)| (*kind == CopyKind::Skip) == skipped)));
+    }
     assert!(!dest.exists());
     assert_ne!(
         plan.game_id(),
@@ -247,7 +263,7 @@ fn inventory_matches_exact_saved_bytes_and_excludes_user_data() {
             .entries()
             .any(|(p, kind, _)| p == Path::new(skipped) && kind == CopyKind::Skip));
     }
-    state.accept_project_copy(&review).unwrap();
+    let plan = review.commit(&mut state).unwrap();
     let mut sum = 0;
     for (path, kind, bytes) in plan.entries() {
         let file = dest.join(path);
@@ -283,9 +299,15 @@ fn draft_guard_copy_cannot_implicitly_accept_a_conflicting_draft() {
     external.push(b' ');
     fs::write(&scene, &external).unwrap();
     let plan = state.review_project_copy(&dest).unwrap();
-    assert!(plan.plan.scene_conflict());
+    assert!(plan
+        .view(&state)
+        .unwrap()
+        .review()
+        .unwrap()
+        .plan()
+        .scene_conflict());
     assert!(
-        state.accept_project_copy(&plan).is_err(),
+        plan.commit(&mut state).is_err(),
         "未确认使用草稿就覆盖了副本中的外部改动"
     );
     assert!(!dest.exists() && state.is_dirty() && state.can_undo());

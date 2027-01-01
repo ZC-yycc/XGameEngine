@@ -55,7 +55,7 @@ fn a_reviewed_copy_cannot_replace_a_named_preview() {
     let approval = state.review_project_copy(&destination).unwrap();
     let _picker = picker(&mut state, &library, BOX);
     assert!(
-        state.accept_project_copy(&approval).is_err(),
+        approval.commit(&mut state).is_err(),
         "保存副本替换了输入中的草稿"
     );
     assert!(!destination.exists());

@@ -339,7 +339,7 @@ fn lua_create_project_and_copy_requests_cannot_leave_a_hidden_draft_behind() {
     let detached = scratch.0.join("detached.json");
     assert!(request.open_clean(&mut state).is_err());
     assert!(state.save_as(&detached).is_err());
-    assert!(state.accept_project_copy(&copy).is_err());
+    assert!(copy.commit(&mut state).is_err());
     assert!(state.save_project_as(&target).is_err());
     assert!(!target.exists() && !detached.exists());
     assert!(snapshot(&tmp.0) == disk);
