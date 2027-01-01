@@ -1,5 +1,7 @@
 //! 项目材质按用途组成纹理数组。每个实例只携带表行号，不改变网格批次。
+mod prefetch;
 use crate::{gpu::GpuContext, texture_bind::TextureBinding, texture_data::TextureData};
+pub(crate) use prefetch::MapPrefetch;
 use std::{fmt::Write, sync::Arc};
 use xgc_asset::{MapCatalog, MapImage, MAP_SLOTS, MAP_TABLE_BINDING, MAP_TABLE_SIZE};
 
@@ -67,20 +69,7 @@ impl Plan {
         let mut bytes = 0;
         for (i, images) in maps.layers().iter().enumerate() {
             for (n, image) in images.iter().enumerate() {
-                let reader = png::Decoder::new(std::io::Cursor::new(&image.bytes))
-                    .read_info()
-                    .map_err(|e| format!("{} PNG 头错误：{e}", image.path))?;
-                let info = reader.info();
-                let size = (info.width, info.height);
-                if size.0.max(size.1) > max_side
-                    || info.animation_control.is_some()
-                    || info.bit_depth != png::BitDepth::Eight
-                {
-                    return Err(format!(
-                        "{} 需要不超过 {max_side} 的 8 位静态 PNG",
-                        image.path
-                    ));
-                }
+                let size = image_size(image, max_side)?;
                 if n > 0 && size != sizes[i] {
                     return Err(format!(
                         "{} 与 {} 的 {} 贴图尺寸必须一致",
@@ -104,6 +93,24 @@ impl Plan {
         }
         Ok(Self { sizes, bytes })
     }
+}
+
+fn image_size(image: &MapImage, max_side: u32) -> Result<(u32, u32), String> {
+    let reader = png::Decoder::new(std::io::Cursor::new(&image.bytes))
+        .read_info()
+        .map_err(|e| format!("{} PNG 头错误：{e}", image.path))?;
+    let info = reader.info();
+    let size = (info.width, info.height);
+    if size.0.max(size.1) > max_side
+        || info.animation_control.is_some()
+        || info.bit_depth != png::BitDepth::Eight
+    {
+        return Err(format!(
+            "{} 需要不超过 {max_side} 的 8 位静态 PNG",
+            image.path
+        ));
+    }
+    Ok(size)
 }
 
 fn decode(image: &MapImage) -> Result<TextureData, String> {
@@ -169,6 +176,7 @@ impl GpuMaps {
         textures: &TextureBinding,
         maps: &MapCatalog,
         previous: Option<&Self>,
+        mut prefetch: Option<&mut MapPrefetch>,
         stats: &mut crate::MaterialUpdateStats,
     ) -> Result<Self, String> {
         let start = std::time::Instant::now();
@@ -233,9 +241,17 @@ impl GpuMaps {
                     continue;
                 }
                 changed.push(n as u32);
-                let decoding = std::time::Instant::now();
-                let data = decode(image)?;
-                stats.decode_us += decoding.elapsed().as_micros() as u64;
+                let data = if let Some(data) = prefetch
+                    .as_deref_mut()
+                    .and_then(|cache| cache.take(image, stats))
+                {
+                    data
+                } else {
+                    let decoding = std::time::Instant::now();
+                    let data = decode(image)?;
+                    stats.decode_us += decoding.elapsed().as_micros() as u64;
+                    data
+                };
                 stats.decoded_layers += 1;
                 stats.uploaded_bytes += data.rgba.len() as u64;
                 context.queue().write_texture(

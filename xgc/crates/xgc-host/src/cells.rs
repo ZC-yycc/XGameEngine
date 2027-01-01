@@ -91,6 +91,7 @@ pub struct CellStream {
     assets: Arc<AssetPaths>,
     anchor: Option<catalog::Anchor>,
     materials: Arc<[String]>,
+    upcoming: std::sync::OnceLock<Arc<[String]>>,
     owner: xgc_world::WorldInstance,
     ranges: Vec<(u64, u64, WorldCell)>,
     fingerprint: String,
@@ -182,6 +183,7 @@ impl CellStream {
             assets,
             anchor: None,
             materials: Arc::default(),
+            upcoming: Default::default(),
             owner: world.instance(),
             ranges,
             fingerprint: xgc_asset::content_digest(&fingerprint),
@@ -268,6 +270,7 @@ impl CellStream {
             })
             .collect();
         self.target = Some(origin);
+        self.upcoming.take();
         self.needed = wanted.iter().filter(|c| !self.live.contains_key(c)).count();
         self.wanted = wanted;
         self.dispatch()
@@ -398,6 +401,7 @@ impl CellStream {
         let committing = Instant::now();
         let progress = self.capture(sim.world(), vars)?;
         let next = self.target.take().expect("目标已就绪");
+        self.upcoming.take();
         let incoming = std::mem::take(&mut self.ready)
             .into_iter()
             .map(|(cell, raw)| raw.map(|data| (cell, data)))

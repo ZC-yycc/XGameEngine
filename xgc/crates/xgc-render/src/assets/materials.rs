@@ -32,6 +32,29 @@ impl Materials {
         self.mapped_layout || !self.maps.rows().is_empty()
     }
 
+    pub(crate) fn pending_images(&self, names: &[String], limit: usize) -> Vec<String> {
+        let mut refs = Vec::new();
+        for name in names {
+            let Some(maps) = self.pending.get(name).and_then(|asset| asset.maps.as_ref()) else {
+                continue;
+            };
+            for (slot, reference) in maps.references().into_iter().enumerate() {
+                let Some(reference) = reference else { continue };
+                if !self.maps.layers()[slot]
+                    .iter()
+                    .any(|i| i.reference == reference)
+                    && !refs.iter().any(|r| r == reference)
+                {
+                    refs.push(reference.to_owned());
+                    if refs.len() >= limit {
+                        return refs;
+                    }
+                }
+            }
+        }
+        refs
+    }
+
     pub(crate) fn planned(&self, materials: Option<&Arc<[String]>>) -> bool {
         materials.map_or_else(
             || self.plan.is_empty(),

@@ -69,9 +69,12 @@ pub(crate) fn render_to(
 ) -> Result<xgc_render::RenderStats, String> {
     renderer.plan_project_materials(runner.cell_materials())?;
     renderer.set_particles(runner.particle_quads().to_vec());
-    renderer
+    let rendered = renderer
         .render_game(context, target, runner.world(), runner.game_text())
-        .map_err(|err| format!("渲染失败：{err}"))
+        .map_err(|err| format!("渲染失败：{err}"))?;
+    // 本帧可能刚提交分区，先消费上次预测，再撤下或更新预取。
+    renderer.prefetch_project_maps(runner.upcoming_cell_materials());
+    Ok(rendered)
 }
 
 pub(crate) fn write_png(

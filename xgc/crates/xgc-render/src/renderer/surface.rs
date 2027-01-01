@@ -14,7 +14,11 @@ pub struct MaterialUpdateStats {
     pub decode_us: u64,
     pub upload_us: u64,
     pub pipeline_us: u64,
+    /// 本次上传用到的解码层，包括已在后台提前解码的层。decode_us 只计当前更新线程。
     pub decoded_layers: usize,
+    pub prefetched_layers: usize,
+    pub prefetched_source_bytes: u64,
+    pub prefetched_decode_us: u64,
     pub uploaded_bytes: u64,
     pub shared_arrays: usize,
     pub copied_layers: usize,
@@ -36,8 +40,16 @@ impl Renderer {
             &materials.cloned().unwrap_or_default(),
         )?;
         self.material_worker.cancel();
+        self.map_prefetch.cancel();
         self.meshes.materials = next;
         Ok(())
+    }
+
+    /// 在游戏绘制后提交下个邻域的提示，同一请求复用 Arc，撤回时传 None。
+    /// 返回已就绪的候选图数。此调用不等待任务，也不提交 GPU 资源。
+    pub fn prefetch_project_maps(&mut self, names: Option<&std::sync::Arc<[String]>>) -> usize {
+        self.map_prefetch
+            .request(&self.meshes.reader.paths, &self.meshes.materials, names)
     }
 
     pub fn material_update_stats(&self) -> MaterialUpdateStats {
@@ -113,6 +125,7 @@ impl Renderer {
                 &next,
                 sources_changed,
                 maps_changed,
+                Some(&mut self.map_prefetch),
                 &mut self.material_stats,
             )
             .map(|()| stage.publish(self));
@@ -144,6 +157,7 @@ impl Renderer {
 
     fn sync_materials(&mut self, context: &GpuContext, request: Request) -> Result<bool, String> {
         self.material_worker.cancel();
+        self.map_prefetch.cancel();
         self.material_stats = MaterialUpdateStats::default();
         let stage = self.material_stage(context);
         let result = stage.run(

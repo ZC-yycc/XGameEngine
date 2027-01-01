@@ -73,6 +73,7 @@ impl CellStream {
             slots += 1;
         }
         self.target = None;
+        self.upcoming.take();
         self.waiting.clear();
         self.ready.clear();
         for t in self.running.values() {

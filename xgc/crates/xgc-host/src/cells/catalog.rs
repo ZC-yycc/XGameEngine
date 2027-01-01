@@ -228,6 +228,14 @@ impl CellStream {
     }
 }
 
+fn collect_materials(world: &World, names: &mut BTreeSet<String>) {
+    world.for_each::<xgc_world::Material>(|_, mat| {
+        if !mat.asset.is_empty() && !names.contains(&mat.asset) {
+            names.insert(mat.asset.clone());
+        }
+    });
+}
+
 /// 构建前按目录逐一核验，回调只借用当前单元。发布时仍须复核摘要，避免检查后文件变化。
 pub fn inspect_cells(
     assets: &AssetPaths,
@@ -248,11 +256,7 @@ pub fn inspect_cells(
         let prepared = world
             .prepare_cell(entry.cell, data)
             .map_err(|e| format!("{}：{e}", entry.path))?;
-        prepared.world().for_each::<xgc_world::Material>(|_, mat| {
-            if !mat.asset.is_empty() && !materials.contains(&mat.asset) {
-                materials.insert(mat.asset.clone());
-            }
-        });
+        collect_materials(prepared.world(), &mut materials);
         files.push(CookedFile {
             path: entry.path.clone(),
             size: entry.bytes,
@@ -270,6 +274,28 @@ pub fn inspect_cells(
 }
 
 impl crate::ScriptedRunner {
+    /// 新邻域读取成功后，按本次请求收集一次新增单元的材质。预测无需等待或提前挂载。
+    pub fn upcoming_cell_materials(&self) -> Option<&Arc<[String]>> {
+        let stream = self.cells.as_ref()?;
+        if stream.materials.is_empty()
+            || stream.ready.is_empty()
+            || stream.ready.len() != stream.needed
+        {
+            return None;
+        }
+        let names = stream.upcoming.get_or_init(|| {
+            let mut names = BTreeSet::new();
+            for result in stream.ready.values() {
+                let Ok(loaded) = result else {
+                    return Arc::default();
+                };
+                collect_materials(loaded.prepared.world(), &mut names);
+            }
+            names.into_iter().collect()
+        });
+        (!names.is_empty()).then_some(names)
+    }
+
     /// 当前流送关卡的材质索引。身份随切场变化，运行时不为此重扫世界。
     pub fn cell_materials(&self) -> Option<&Arc<[String]>> {
         self.cells

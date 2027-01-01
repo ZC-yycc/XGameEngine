@@ -76,7 +76,7 @@ impl Stage {
         if !maps_changed {
             next.maps = base.maps.clone();
         }
-        self.prepare(context, &next, sources_changed, maps_changed, stats)?;
+        self.prepare(context, &next, sources_changed, maps_changed, None, stats)?;
         Ok(Some((next, self)))
     }
 
@@ -86,6 +86,7 @@ impl Stage {
         next: &Materials,
         sources_changed: bool,
         maps_changed: bool,
+        prefetch: Option<&mut crate::surface_maps::MapPrefetch>,
         stats: &mut MaterialUpdateStats,
     ) -> Result<(), String> {
         if self.host {
@@ -111,6 +112,7 @@ impl Stage {
                 &self.textures,
                 &next.maps,
                 self.maps.as_ref(),
+                prefetch,
                 stats,
             )?);
         } else if !mapped {

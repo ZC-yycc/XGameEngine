@@ -81,7 +81,7 @@ pub struct MapImage {
 }
 
 impl AssetPaths {
-    fn read_map(&self, reference: &str) -> Result<MapImage, String> {
+    fn map_path(&self, reference: &str) -> Result<(&std::path::Path, String), String> {
         let file = self
             .catalog
             .as_ref()
@@ -100,6 +100,28 @@ impl AssetPaths {
                 return Err(format!("贴图链接越界：{path}"));
             }
         }
+        Ok((file, path))
+    }
+
+    /// 预取只按目录中的贴图身份读取，同时接受流送预算和取消检查。
+    pub fn read_map_bounded(
+        &self,
+        reference: &str,
+        limit: u64,
+        accounting: &mut crate::ReadAccounting,
+        check: impl FnMut() -> Result<(), String>,
+    ) -> Result<MapImage, String> {
+        let (_, path) = self.map_path(reference)?;
+        let bytes = self.read_bounded(&path, limit, accounting, check)?;
+        Ok(MapImage {
+            reference: reference.into(),
+            path,
+            bytes: bytes.into(),
+        })
+    }
+
+    fn read_map(&self, reference: &str) -> Result<MapImage, String> {
+        let (file, path) = self.map_path(reference)?;
         let bytes = self.read_file(file).map_err(|e| format!("{path}：{e}"))?;
         Ok(MapImage {
             reference: reference.into(),

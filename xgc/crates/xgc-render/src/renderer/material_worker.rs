@@ -68,6 +68,7 @@ impl Renderer {
             }
         }
         self.material_worker.cancel();
+        self.map_prefetch.cancel();
         if self.material_worker.running.is_some() {
             self.material_worker.queued = Some(request);
         } else {

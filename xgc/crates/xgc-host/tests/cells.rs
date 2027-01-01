@@ -85,6 +85,77 @@ impl Drop for Map {
 }
 
 #[test]
+fn material_hints_follow_only_the_ready_request() {
+    use xgc_host::cells::CellCatalog;
+    use xgc_world::{Material, StreamingSource};
+    let map = Map::new("materials");
+    let cells = [
+        WorldCell::ZERO,
+        WorldCell { x: 1, z: 0 },
+        WorldCell { x: 2, z: 0 },
+    ];
+    let mut files = vec![map.file(cells[0], 10)];
+    for (cell, first, name) in [(cells[1], 20, "A.mat"), (cells[2], 30, "B.mat")] {
+        let mut w = World::new();
+        w.reserve_entity_ids(first);
+        for _ in 0..2 {
+            w.spawn((
+                Transform::default(),
+                Material {
+                    asset: name.into(),
+                    ..Default::default()
+                },
+            ));
+        }
+        let path = format!("{}.json", cell.x);
+        let bytes = xgc_store::save_world_with_bytes(&map.0.join(&path), &w.world_data()).unwrap();
+        files.push(CellFile {
+            cell,
+            path,
+            first: EntityId::from_raw(first),
+            count: 2,
+            bytes: bytes.len() as u64,
+            digest: xgc_asset::content_digest(&bytes),
+        });
+    }
+    let catalog = CellCatalog {
+        materials: vec!["A.mat".into(), "B.mat".into()],
+        limits: LIMIT,
+        radius: 0,
+        files,
+    };
+    fs::write(
+        map.0.join("test.xgcells"),
+        serde_json::to_vec(&catalog).unwrap(),
+    )
+    .unwrap();
+    let mut world = World::new();
+    world.spawn((
+        Transform::default(),
+        StreamingSource {
+            catalog: "test.xgcells".into(),
+        },
+    ));
+    let mut runner = ScriptedRunner::with_assets(world, asset_paths(Some(&map.0), &[])).0;
+    runner.prepare_streaming().unwrap();
+    assert!(runner.upcoming_cell_materials().is_none());
+    for (cell, name) in [(cells[1], "A.mat"), (cells[2], "B.mat")] {
+        runner.cell_stream().unwrap().request(cell, [cell]).unwrap();
+        assert!(runner.upcoming_cell_materials().is_none());
+        runner.cell_stream().unwrap().wait_ready().unwrap();
+        let hint = runner.upcoming_cell_materials().unwrap();
+        assert_eq!(hint.as_ref(), [name]);
+        assert!(std::sync::Arc::ptr_eq(
+            hint,
+            runner.upcoming_cell_materials().unwrap()
+        ));
+        assert_eq!(runner.world().origin(), cells[0]);
+    }
+    assert!(runner.try_commit_cells().unwrap());
+    assert!(runner.upcoming_cell_materials().is_none());
+}
+
+#[test]
 fn scene_transition_checks_the_new_neighborhood_before_retiring_the_old_one() {
     use xgc_base::scene_catalog::SceneCatalog;
     use xgc_host::cells::CellCatalog;
