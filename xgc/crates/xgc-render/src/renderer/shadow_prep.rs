@@ -53,7 +53,7 @@ impl super::Renderer {
                 self.sky_pipeline = Some((
                     format,
                     sample_count,
-                    context.create_sky_pipeline(format, sample_count),
+                    self.markers.build_sky(context, format, sample_count),
                 ));
             }
         }

@@ -1,6 +1,6 @@
 //! 调用线程上的墙钟边界。包含调度和驱动等待，不等同于 GPU 通道耗时。
 use super::Renderer;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct CpuMarkers {
@@ -9,11 +9,28 @@ pub(crate) struct CpuMarkers {
     pub(crate) main_groups: usize,
     pub(crate) shadow_groups: usize,
     pub(crate) shadow_bytes: usize,
+    sky_builds: u64,
+    sky: Vec<(wgpu::TextureFormat, u32, Duration)>,
     enabled: bool,
     points: Vec<(&'static str, Instant)>,
 }
 
 impl CpuMarkers {
+    pub(super) fn build_sky(
+        &mut self,
+        context: &super::GpuContext,
+        format: wgpu::TextureFormat,
+        samples: u32,
+    ) -> crate::sky_draw::SkyPipeline {
+        let start = self.enabled.then(Instant::now);
+        let sky = context.create_sky_pipeline(format, samples);
+        self.sky_builds += 1;
+        if let Some(start) = start {
+            self.sky.push((format, samples, start.elapsed()));
+        }
+        sky
+    }
+
     pub(crate) fn mark(&mut self, name: &'static str) {
         if self.enabled {
             self.points.push((name, Instant::now()));
@@ -22,6 +39,16 @@ impl CpuMarkers {
 }
 
 impl Renderer {
+    /// 本渲染器创建天空管线的累计次数，不含实际绘制次数。
+    pub fn sky_pipeline_creations(&self) -> u64 {
+        self.markers.sky_builds
+    }
+
+    /// 最近一次 CPU 采样中每次创建天空管线的目标格式、采样数与线程墙钟时长。
+    pub fn sky_pipeline_timings(&self) -> &[(wgpu::TextureFormat, u32, Duration)] {
+        &self.markers.sky
+    }
+
     /// 上一次视图重新提取的绘制项、重新分组的刚体批次、阴影批次和投射体矩阵上传字节。
     /// 只计准备工作，同一阴影批次绘制多个级联只计一次。主通道字节另见 last_instance_upload_bytes。
     pub fn last_batch_rebuilds(&self) -> (usize, usize, usize, usize) {
@@ -42,6 +69,7 @@ impl Renderer {
     /// 清空上次采样并开始本次采样。默认关闭，不读时钟。
     pub fn begin_cpu_markers(&mut self) {
         self.markers.points.clear();
+        self.markers.sky.clear();
         self.markers.enabled = true;
     }
 

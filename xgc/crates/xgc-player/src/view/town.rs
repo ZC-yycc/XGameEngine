@@ -109,6 +109,7 @@ fn travel() {
         assert_eq!(travel[0][4], travel.last().unwrap()[4]);
     }
     let mut record = json!({"adapter":adapter,"load_ns":load,"cells":stats,"surfaces":surfaces,"travel":travel,"rows":rows});
+    record["sky_builds"] = json!(view.renderer.sky_pipeline_creations());
     if let Some(trace) = trace {
         record["batches"] = json!(trace.rows);
     }

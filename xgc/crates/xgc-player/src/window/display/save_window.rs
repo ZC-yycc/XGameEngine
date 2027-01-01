@@ -337,6 +337,7 @@ fn town(probe: Probe) {
         "stages":trace.app.screen.as_ref().unwrap().timings,
         "builds":renderer.surface_installations(),"texture_bytes":renderer.project_texture_bytes(),
         "last_material":renderer.material_update_stats(),
+        "sky_builds":renderer.sky_pipeline_creations(),
         "models":renderer.gpu_mesh_count()
     });
     if let Some(parts) = &trace.app.screen.as_ref().unwrap().scene_parts {
