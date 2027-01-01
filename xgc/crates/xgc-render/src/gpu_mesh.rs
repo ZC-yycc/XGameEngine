@@ -181,7 +181,7 @@ impl GpuMeshCache {
             if mesh.vertices as usize == positions.len() {
                 #[cfg(test)]
                 let mut timer = trace::Timer::start();
-                let bytes = positions_bytes(positions);
+                let bytes = vertex_bytes(positions);
                 #[cfg(test)]
                 timer.mark(|r, t| {
                     r.count += 1;
@@ -226,7 +226,7 @@ pub(crate) fn build_gpu_mesh(
     mesh: &Mesh,
     textures: &TextureBinding,
 ) -> GpuMesh {
-    let vertex_bytes = positions_bytes(&mesh.positions);
+    let vertex_bytes = vertex_bytes(&mesh.positions);
     let uv_bytes = uvs_bytes(&mesh.positions, &mesh.uvs);
     let vertex_buffer = create_vertex_buffer(device, queue, "xgc-mesh-vertices", &vertex_bytes);
     let uv_buffer = create_vertex_buffer(device, queue, "xgc-mesh-uvs", &uv_bytes);
@@ -253,20 +253,23 @@ fn deform_key_matches(key: &str, model: &str) -> bool {
         .is_some_and(|(_, source)| source == model)
 }
 
-fn positions_bytes(positions: &[[f32; 3]]) -> Vec<u8> {
-    positions
-        .iter()
-        .flat_map(|position| position.iter().flat_map(|value| value.to_le_bytes()))
-        .collect()
+/// 每个顶点的字节数已知。一次分配后按固定步长写入，保留小端格式和浮点位模式。
+fn vertex_bytes<const N: usize>(values: &[[f32; N]]) -> Vec<u8> {
+    let mut bytes = vec![0; std::mem::size_of_val(values)];
+    for (dst, src) in bytes
+        .chunks_exact_mut(std::mem::size_of::<[f32; N]>())
+        .zip(values)
+    {
+        dst.copy_from_slice(src.map(f32::to_le_bytes).as_flattened());
+    }
+    bytes
 }
 
 fn uvs_bytes(positions: &[[f32; 3]], uvs: &[[f32; 2]]) -> Vec<u8> {
     if uvs.is_empty() {
         return vec![0; positions.len() * 8];
     }
-    uvs.iter()
-        .flat_map(|uv| uv.iter().flat_map(|value| value.to_le_bytes()))
-        .collect()
+    vertex_bytes(uvs)
 }
 
 /// 全零法线是"没有法线"的哨兵：顶点着色器原样传世界空间方向，片元发现长度退化
@@ -281,10 +284,7 @@ fn normals_bytes(positions: &[[f32; 3]], normals: &[[f32; 3]]) -> Vec<u8> {
         positions.len(),
         "有 NORMAL 时条数必须与位置一致：缓冲区长度对不上会让顶点流整体错位"
     );
-    normals
-        .iter()
-        .flat_map(|normal| normal.iter().flat_map(|value| value.to_le_bytes()))
-        .collect()
+    vertex_bytes(normals)
 }
 
 fn create_vertex_buffer(
@@ -310,6 +310,39 @@ fn create_vertex_buffer(
 #[cfg(test)]
 mod tests {
     use super::deform_key_matches;
+
+    #[test]
+    fn vertex_encoding_preserves_float_bits_and_absent_attributes() {
+        let mut seed = 17_u32;
+        let mut word = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            f32::from_bits(seed)
+        };
+        let mut positions = vec![
+            [0., -0., f32::from_bits(0x7fc00123)],
+            [f32::INFINITY, f32::NEG_INFINITY, f32::from_bits(1)],
+        ];
+        positions.extend((0..4097).map(|_| [word(), word(), word()]));
+        for n in [0, 1, 2, 7, 15, 16, 17, 4095, 4096, 4099] {
+            let points = &positions[..n];
+            let uv: Vec<_> = points.iter().map(|p| [p[1], p[0]]).collect();
+            let expected: Vec<u8> = points
+                .as_flattened()
+                .iter()
+                .flat_map(|f| f.to_le_bytes())
+                .collect();
+            let coords: Vec<u8> = uv
+                .as_flattened()
+                .iter()
+                .flat_map(|f| f.to_le_bytes())
+                .collect();
+            assert_eq!(super::vertex_bytes(points), expected);
+            assert_eq!(super::normals_bytes(points, points), expected);
+            assert_eq!(super::uvs_bytes(points, &uv), coords);
+            assert_eq!(super::normals_bytes(points, &[]), vec![0; n * 12]);
+            assert_eq!(super::uvs_bytes(points, &[]), vec![0; n * 8]);
+        }
+    }
 
     /// 同一批网格记录设备上实际申请的索引缓冲长度，不把分配器粒度算入有效数据。
     #[test]

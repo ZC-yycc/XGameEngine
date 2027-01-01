@@ -43,6 +43,7 @@ import rigid_packing
 import rigid_motion
 import morph_motion
 import actor_motion
+import patrol_window
 import motion_silhouette
 import moving_panels
 import coast_probe
@@ -2976,6 +2977,66 @@ class GridTests(unittest.TestCase):
                 path.write_text("\n".join([src[0], json.dumps(data), src[2]]), encoding="utf8")
                 with self.assertRaises(ValueError):
                     actor_motion.verify(path)
+
+    def test_packed_vertices_match_the_original_window_and_offscreen(self):
+        root = EVIDENCE / "patrol"
+        for before, name, n in (("lo-window", "lp-16", 16), ("lo-64", "lp-64", 64)):
+            old = root / f"{before}.jsonl"
+            new = root / f"{name}.jsonl"
+            self.assertEqual(len(patrol_window.verify(old)), 3)
+            self.assertEqual(len(patrol_window.verify(new)), 6)
+            base, *controls = map(json.loads, old.read_text().splitlines())
+            head, *rows = map(json.loads, new.read_text().splitlines())
+            self.assertEqual(head["actors"], n)
+            self.assertEqual(head["models"], base["models"])
+            self.assertEqual(head["binaries"]["grid-lo"], base["binaries"]["grid-lo"])
+            self.assertEqual(set(head["binaries"]), {"grid-lo", "grid-lp"})
+            self.assertEqual(len(rows), 30)
+            for row in rows:
+                ref = next(r for r in controls if r["kind"] == row["kind"])
+                for key in ("work", "config", "device", "hdr", "rgba", "casters", "captures"):
+                    self.assertEqual(row[key], ref[key])
+        src = root / "lo-before.jsonl"
+        self.assertEqual(len(actor_motion.verify(src)), 2)
+        base, *controls = map(json.loads, src.read_text().splitlines())
+        binaries = {}
+        for name, trace in (("lp-trace", True), ("lp-total", False)):
+            path = root / f"{name}.jsonl"
+            values = actor_motion.verify(path)
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(head.get("trace", False), trace)
+            self.assertEqual(head["binaries"]["shape-lo"], base["binaries"]["shape-lo"])
+            self.assertEqual(binaries.setdefault("shape-lp", head["binaries"]["shape-lp"]),
+                             head["binaries"]["shape-lp"])
+            for row in rows:
+                ref = next(r for r in controls if r["kind"] == row["kind"])
+                for key in ("work", "device", "hdr", "rgba"):
+                    self.assertEqual(row[key], ref[key])
+            old = values["morph", "shape-lo"]
+            new = values["morph", "shape-lp"]
+            self.assertEqual(len(new), 5)
+            for a, b in zip(old, new, strict=True):
+                self.assertLess(b[3], a[3])
+                if trace:
+                    self.assertLess(b[12] + b[14], a[12] + a[14])
+                else:
+                    self.assertLessEqual(b[4] * 60, 10**9)
+
+    def test_patrol_rejects_incomplete_shadows_and_repeated_frames(self):
+        src = (EVIDENCE / "patrol/lo-window.jsonl").read_text().splitlines()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "broken.jsonl"
+            for field in ("casters", "rgba", "hdr", "samples"):
+                row = json.loads(src[1])
+                if field == "casters":
+                    row[field] -= 1
+                else:
+                    row[field].pop()
+                    if field != "samples":
+                        row[field].append(row[field][0])
+                path.write_text("\n".join([src[0], json.dumps(row), *src[2:]]), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    patrol_window.verify(path)
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"
