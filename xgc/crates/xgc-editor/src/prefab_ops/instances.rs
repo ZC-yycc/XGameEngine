@@ -16,45 +16,73 @@ type Changes = HashMap<EntityId, Vec<String>>;
 #[derive(Default)]
 pub struct Instances {
     scene: Option<SceneToken>,
+    source_epoch: u64,
     catalog: Option<Result<ProjectPrefabs, String>>,
     sources: HashMap<String, Result<Source, String>>,
     differences: HashMap<EntityId, Result<Changes, String>>,
-    revision: Option<u64>,
+    revision: Option<(u64, u64)>,
     columns: Vec<u64>,
 }
 
+impl EditorState {
+    /// 所有层级窗口在下次取摘要时重读来源，包括之前读取失败的文件与间接变体。
+    pub(crate) fn invalidate_prefab_sources(&self) {
+        self.prefab_source_epoch
+            .set(self.prefab_source_epoch.get().wrapping_add(1));
+    }
+}
+
+pub struct Summaries<'a> {
+    cache: &'a mut Instances,
+    state: &'a EditorState,
+}
+
+impl Summaries<'_> {
+    pub fn describe(&mut self, id: EntityId) -> Option<Description<'_>> {
+        let world = self.state.world();
+        let link = world.get::<PrefabInstance>(world.key(id)?)?;
+        self.cache.sync_sources(self.state);
+        Some(self.cache.describe(self.state, id, link))
+    }
+}
+
 impl Instances {
-    pub fn refresh(&mut self, state: &EditorState, rebuilt: bool) {
-        // 两次打开可能具有相同的路径、GUID、修订号和列版本。只在原会话内复用磁盘快照。
+    fn sync_sources(&mut self, state: &EditorState) {
+        let epoch = state.prefab_source_epoch.get();
+        if self.source_epoch != epoch {
+            self.catalog = None;
+            self.sources.clear();
+            self.differences.clear();
+            self.source_epoch = epoch;
+        }
+    }
+
+    /// 一次可见区绘制只比较一次列版本，普通对象不读取磁盘。草稿变化保留文件快照。
+    pub fn summaries<'a>(&'a mut self, state: &'a EditorState) -> Summaries<'a> {
         if self
             .scene
             .as_ref()
-            .is_some_and(|token| token.check(state).is_err())
+            .is_none_or(|token| token.check(state).is_err())
         {
-            *self = Self::default();
-        }
-        self.scene
-            .get_or_insert_with(|| state.scene_context.clone());
-
-        if self.differences.is_empty()
-            && self.revision.is_none()
-            && state.world().count::<PrefabInstance>() == 0
-        {
-            return;
+            *self = Self {
+                scene: Some(state.scene_context.clone()),
+                ..Self::default()
+            };
         }
         let world = state.world();
-        if rebuilt
-            || self.revision != Some(world.revision())
+        let revision = (world.revision(), world.hierarchy_epoch());
+        if self.revision != Some(revision)
             || !world
                 .archetype_versions::<PrefabInstance>()
                 .eq(self.columns.iter().copied())
         {
             self.differences.clear();
-            self.revision = Some(world.revision());
+            self.revision = Some(revision);
             self.columns.clear();
             self.columns
                 .extend(world.archetype_versions::<PrefabInstance>());
         }
+        Summaries { cache: self, state }
     }
 
     fn source<'a>(
@@ -83,7 +111,7 @@ impl Instances {
         })
     }
 
-    pub fn describe<'a>(
+    fn describe<'a>(
         &'a mut self,
         state: &EditorState,
         id: EntityId,
@@ -98,7 +126,9 @@ impl Instances {
             ..Default::default()
         };
         match (root, source.as_ref()) {
-            (_, Err(err)) => info.error = Some(("Source unavailable", err)),
+            (_, Err(_)) => {
+                info.error = Some(("Source unavailable", "Check the prefab and its metadata."))
+            }
             (Err(_), _) => {
                 info.error = Some(("Instance root unavailable", "Check the parent and source"))
             }
@@ -141,7 +171,12 @@ impl Instances {
                         info.fields = entries.get(&member).map_or(&[], Vec::as_slice);
                         info.children = link.root && entries.keys().any(|key| *key != member);
                     }
-                    Err(err) => info.error = Some(("Cannot compare overrides", err)),
+                    Err(_) => {
+                        info.error = Some((
+                            "Cannot compare overrides",
+                            "Check the instance members and source.",
+                        ))
+                    }
                 }
             }
             _ => {}
@@ -155,16 +190,20 @@ pub struct Description<'a> {
     pub root: Option<EntityId>,
     pub path: Option<&'a str>,
     pub project: bool,
-    pub(crate) error: Option<(&'static str, &'a str)>,
-    pub(crate) fields: &'a [String],
-    pub(crate) children: bool,
+    pub error: Option<(&'static str, &'static str)>,
+    pub fields: &'a [String],
+    pub children: bool,
 }
 
 impl Instances {
     /// 右键命令提交时重新验证 GUID，后续绘制复用这次核对过的快照。
     pub fn resolve_source(&mut self, state: &EditorState, id: EntityId) -> Result<String, String> {
-        *self = Self::default();
-        self.refresh(state, false);
+        state.invalidate_prefab_sources();
+        *self = Self {
+            scene: Some(state.scene_context.clone()),
+            source_epoch: state.prefab_source_epoch.get(),
+            ..Self::default()
+        };
         let world = state.world();
         let link = world
             .key(id)

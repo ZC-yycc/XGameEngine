@@ -58,6 +58,7 @@ impl EditorState {
         if self.is_playing() {
             return Err("Stop Play before instantiating prefabs".to_string());
         }
+        self.invalidate_prefab_sources();
         let (data, source) = match self.project_root() {
             Some(root) => {
                 let project = ProjectPrefabs::new(root)?;
@@ -119,14 +120,18 @@ impl EditorState {
                 .is_some_and(|instance| !instance.source.is_empty())
     }
 
+    fn read_instance_source(&self, source: &str) -> Result<(PathBuf, WorldData), String> {
+        self.invalidate_prefab_sources();
+        load_instance_prefab(self.project_root(), source, self.component_registry())
+    }
+
     pub fn revert_selected_prefab(&mut self) -> Result<usize, String> {
         self.ensure_name_ready()?;
         if self.is_playing() {
             return Err("Stop Play before reverting prefabs".to_string());
         }
         let (selected, source) = self.selected_prefab_source()?;
-        let (_, data) =
-            load_instance_prefab(self.project_root(), source, self.component_registry())?;
+        let (_, data) = self.read_instance_source(source)?;
         let before = self.world.world_data();
         let mapping = match &mut self.project {
             Some(project) => {
@@ -180,8 +185,8 @@ impl EditorState {
             .prefab_instance(entity)
             .ok_or("Entity has no prefab source")?
             .source;
+        let (path, data) = self.read_instance_source(source)?;
         let registry = self.component_registry();
-        let (path, data) = load_instance_prefab(self.project_root(), source, registry)?;
         let plan = self.world.plan_prefab_field_revert(
             &data,
             entity,

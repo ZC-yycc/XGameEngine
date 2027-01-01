@@ -216,6 +216,7 @@ impl EditorState {
             .file
             .as_ref()
             .ok_or("Save the scene before applying a prefab")?;
+        self.invalidate_prefab_sources();
         PrefabApply::prepare(
             self.project.as_ref(),
             self.scene.as_deref(),
@@ -238,6 +239,8 @@ impl EditorState {
             .flat_map(|(undo, redo)| undo.iter_mut().chain(redo))
             .map(HistoryEntry::entities_mut)
             .collect();
+        // 字段写回可以只更新共享文件，世界修订号和层级都不变。冲突也要重新读取磁盘。
+        self.invalidate_prefab_sources();
         let result = plan.commit(self.project.as_ref(), &self.world, &mut snapshots)?;
         self.file.as_mut().expect("Scene is already saved").bytes = result.scene_bytes;
         if let Some(world) = result.world {

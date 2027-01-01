@@ -1,4 +1,5 @@
 //! 直接驱动项目与快照。检查未提交的世界、共享文件、领号和历史，而非依赖面板布局。
+mod instances;
 mod placement;
 mod review;
 use super::{
@@ -265,43 +266,31 @@ fn overrides_follow_one_root_and_invalidate_after_reopening() {
         .unwrap();
     state.set_entity_position(ROOT, [2., 5., 7.]).unwrap();
     let mut cache = Instances::default();
-    cache.refresh(&state, true);
-    let desc = cache.describe(&state, ROOT, state.prefab_instance(ROOT).unwrap());
+    let mut rows = cache.summaries(&state);
+    let desc = rows.describe(ROOT).unwrap();
     assert!(!desc.children && desc.fields.is_empty() && desc.error.is_none());
     rename(&mut state, "Revised");
-    cache.refresh(&state, false);
-    let desc = cache.describe(&state, MIDDLE, state.prefab_instance(MIDDLE).unwrap());
+    let mut rows = cache.summaries(&state);
+    let desc = rows.describe(MIDDLE).unwrap();
     assert_eq!((desc.path, desc.root), (Some(ASSET), Some(ROOT)));
     assert_eq!(desc.fields, ["core.name.value"]);
-    assert!(
-        cache
-            .describe(&state, ROOT, state.prefab_instance(ROOT).unwrap())
-            .children
-    );
-    assert!(
-        !cache
-            .describe(&state, second, state.prefab_instance(second).unwrap())
-            .children
-    );
+    assert!(rows.describe(ROOT).unwrap().children);
+    assert!(!rows.describe(second).unwrap().children);
     state.select(Some(ROOT));
     state.preview_prefab().unwrap().commit(&mut state).unwrap();
-    cache = Instances::default();
-    cache.refresh(&state, false);
-    assert!(
-        !cache
-            .describe(&state, ROOT, state.prefab_instance(ROOT).unwrap())
-            .children
-    );
-    assert!(
-        cache
-            .describe(&state, second, state.prefab_instance(second).unwrap())
-            .children
-    );
+    let mut rows = cache.summaries(&state);
+    assert!(!rows.describe(ROOT).unwrap().children);
+    assert!(rows.describe(second).unwrap().children);
     let reopened = EditorState::open(&dir.0).unwrap();
     fs::write(dir.0.join(ASSET), b"invalid").unwrap();
-    assert!(cache.resolve_source(&reopened, MIDDLE).is_err());
-    let desc = cache.describe(&reopened, MIDDLE, reopened.prefab_instance(MIDDLE).unwrap());
+    let mut rows = cache.summaries(&reopened);
+    let desc = rows.describe(MIDDLE).unwrap();
     assert!(desc.path.is_none() && desc.error.is_some());
+}
+
+fn slot(state: &mut EditorState, id: EntityId) -> usize {
+    let view = state.scene_view().unwrap();
+    view.outline().index(id).unwrap() - view.first_row()
 }
 
 fn precise(state: &mut EditorState) -> PlaceAction {
@@ -383,7 +372,7 @@ fn links_prefab_rechecks_a_cached_guid_after_a_move_and_disappearance() {
 
 #[test]
 fn links_prefab_locate_preserves_the_browser_and_prepared_placement() {
-    use crate::{assets_ops::browser::Browser, properties::Draft, AssetKind};
+    use crate::{assets_ops::browser::Browser, AssetKind};
     let (dir, mut state) = project();
     let other = "Prefabs/other/Pillar.prefab.json";
     fs::create_dir(dir.0.join("Prefabs/other")).unwrap();
@@ -398,30 +387,35 @@ fn links_prefab_locate_preserves_the_browser_and_prepared_placement() {
     browser
         .select(&browser.hit(browser.position(other).unwrap()).unwrap())
         .unwrap();
-    let locate = |browser: &mut Browser, instances: &mut Instances| {
-        browser.reveal_prefab(&state, instances, Draft::new(&state, TOP))
+    let locate = |state: &mut EditorState, browser: &mut Browser, instances: &mut Instances| {
+        let index = slot(state, TOP);
+        let target = state.instance_menu(index).unwrap();
+        browser.reveal_prefab(state, instances, target)
     };
-    locate(&mut browser, &mut instances).unwrap();
+    locate(&mut state, &mut browser, &mut instances).unwrap();
     assert_eq!(browser.selected().unwrap().path, ASSET);
     assert_eq!(browser.count(), 1);
     browser.leave_source();
     assert_eq!(browser.selected().unwrap().path, other);
     assert_eq!(browser.query(), "other");
     assert_eq!(browser.kinds(), &filter);
-    locate(&mut browser, &mut instances).unwrap();
+    locate(&mut state, &mut browser, &mut instances).unwrap();
     let extra = dir.0.join(format!("{other}.meta"));
     fs::copy(dir.0.join(META), &extra).unwrap();
-    assert!(locate(&mut browser, &mut instances).is_err());
+    assert!(locate(&mut state, &mut browser, &mut instances).is_err());
     assert_eq!(browser.selected().unwrap().path, other);
     assert!(instances
-        .describe(&state, TOP, state.prefab_instance(TOP).unwrap())
+        .summaries(&state)
+        .describe(TOP)
+        .unwrap()
         .error
         .is_some());
     fs::remove_file(extra).unwrap();
-    locate(&mut browser, &mut instances).unwrap();
+    locate(&mut state, &mut browser, &mut instances).unwrap();
     assert_eq!(browser.selected().unwrap().path, ASSET);
     assert_eq!(state.selected(), Some(ROOT));
-    let delayed = Draft::new(&state, TOP);
+    let index = slot(&mut state, TOP);
+    let delayed = state.instance_menu(index).unwrap();
     state.select(Some(MIDDLE));
     assert!(browser
         .reveal_prefab(&state, &mut instances, delayed)

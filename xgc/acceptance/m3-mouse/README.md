@@ -257,19 +257,18 @@ Set-Location ..
 
 `cb3b168` 中来源移动后仍能命中旧缓存。现在运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- links_prefab_` 复核 3 项。移动预制体和元数据后在旧路径保留同名副本，定位应跟随原 GUID。失效或重复的 GUID 不得沿用旧结果。切换目标后旧菜单不能关闭当前结果。另验原放置草稿、选中实例还原、另一实例的修改以及撤销重做。
 
-以下待实窗接入后执行。准备好 XGame 后在仓库根目录运行层级实例回归。普通用例在临时工程中验证写回及来源失效，GPU 用例只在内存中修改原工程的草稿。
+在仓库根目录运行[实例检查](../../crates/xgc-editor/src/prefab_ops/tests/instances.rs)。Windows 将 `XGC_SAVE_PROJECT` 指向本树准备好的 XGame 副本。去掉 `--include-ignored` 可只跑临时工程。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-$env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::instances:: -- --include-ignored
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture instance_session_
 ```
 
-| 核对范围 | 通过条件 |
-|---|---|
-| 系统临时目录 `xgc-instance-source` 下的 `filter` 和 `filtered` | 1280、1440、1920 三档选择只看实例，保留 #22–24。排除同名的普通对象 #21，计数为 3 / 24。 |
-| `changes` 和 `source` | 将 #24 改名为“柱顶”。连续八帧核对编号、计数和视口。#22、#24 有铅笔，#23 无。菜单列出 `core.name.value`。定位只显示 `Prefabs/Pillar.prefab.json`，放置工具保持关闭。返回后撤销改名并清空查询，恢复 #21 和原世界。 |
-| 临时工程 | 仅移动实例根无覆盖。子项修改在折叠根可见。写回一个实例后，另一个保留旧值的实例出现差异。缺失、损坏或移走来源时不选中其他同名资源，重新定位不显示旧卡片。 |
+`67e68c5` 刷新后仍能读到已损坏来源的旧路径。共享实例写回后，原来的差异标记还停在写回方。复验时保留同一份缓存。只编辑草稿时复用来源，刷新、写回、还原、定位或重新预览时，各视图下一次取摘要都要按新来源比较。来源恢复后要能重新显示差异。发生冲突时不得写盘或替换草稿。
+
+XGame 在 1280、1440、1920 三档各检查八次成员顺序、差异和观察矩阵。筛选 `prefab.instance` 后只显示 #22–24，共 3 / 24。把 #24 改名为“柱顶”，仅 #22 和 #24 有差异。定位到 `Prefabs/Pillar.prefab.json`，放置仍关闭。返回后撤销并清空查询，恢复 #21、原世界和机位。核对原工程的文件内容及修改时间。
+
+UI20 接入后再验实窗。检查筛选前后视口和行位置、折叠根标记、成员菜单中的 `core.name.value` 以及来源不可用时的反馈。第一次按 Esc 退出来源，第二次清空层级查询。新页面无需复刻原布局。
 
 完整写回流程另见[预览与确认](../m3-apply/README.md#写回预览与确认)。测量与取舍见[实测记录](../../../Docs/决策记录.md#验证与测量)。
 

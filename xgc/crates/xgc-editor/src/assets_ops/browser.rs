@@ -143,6 +143,7 @@ impl Browser {
     /// 扫描失败保留原列表与选择，但不接受刷新前排队的点击或拖放。
     pub fn refresh(&mut self, state: &EditorState) -> Result<(), String> {
         self.check(state)?;
+        state.invalidate_prefab_sources();
         Arc::make_mut(&mut self.view);
         self.previews = previews::Cache::default();
         let next = Index::read(state)?;
@@ -379,11 +380,9 @@ impl Browser {
         &mut self,
         state: &EditorState,
         instances: &mut crate::prefab_ops::instances::Instances,
-        target: crate::properties::Draft<xgc_base::EntityId>,
+        target: crate::scene_ops::views::navigation::InstanceMenu,
     ) -> Result<(), String> {
-        let id = target
-            .take(state)
-            .ok_or("Object changed. Reopen the prefab menu.")?;
+        let id = target.member(state)?;
         self.prepare_source(state)?;
         let path = instances
             .resolve_source(state, id)
@@ -424,6 +423,25 @@ impl Browser {
         if self.source.take().is_some() {
             self.rebuild();
         }
+    }
+
+    /// 先退出资源定位，再结束层级搜索。一次 Esc 只关闭当前一层。
+    pub fn dismiss_source_or_search(
+        &mut self,
+        state: &mut EditorState,
+    ) -> Result<bool, &'static str> {
+        self.check(state)?;
+        if self.source.is_some() {
+            self.leave_source();
+        } else if state
+            .scene_view()
+            .is_some_and(|view| !view.object_query().is_empty())
+        {
+            state.search_objects("");
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     pub fn references(&self, state: &mut EditorState, slot: Binding) -> Result<Picker, String> {

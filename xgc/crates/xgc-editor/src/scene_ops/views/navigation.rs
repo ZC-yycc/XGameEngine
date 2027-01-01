@@ -232,6 +232,56 @@ impl View {
     }
 }
 
+/// 成员菜单绑定当时显示的行。滚动、切换筛选或打开另一个菜单后不能沿用旧命令。
+pub struct InstanceMenu {
+    member: crate::properties::Draft<EntityId>,
+    press: Arc<()>,
+    slot: usize,
+}
+
+impl EditorState {
+    pub fn instance_menu(&mut self, slot: usize) -> Option<InstanceMenu> {
+        self.with_scene_view(|state, view| {
+            view.interrupt_row_clicks();
+            let id = view.row(slot)?.id;
+            state
+                .world()
+                .get::<xgc_world::PrefabInstance>(state.world().key(id)?)?;
+            Some(InstanceMenu {
+                member: crate::properties::Draft::new(state, id),
+                press: view.navigation.press.clone(),
+                slot,
+            })
+        })?
+    }
+}
+
+impl InstanceMenu {
+    pub(crate) fn member(self, state: &EditorState) -> Result<EntityId, &'static str> {
+        const STALE: &str = "Object changed. Reopen the prefab menu.";
+        let id = self.member.take(state).ok_or(STALE)?;
+        let view = state.views.active.as_deref().ok_or(STALE)?;
+        if !Arc::ptr_eq(&self.press, &view.navigation.press)
+            || view.row(self.slot).is_none_or(|row| row.id != id)
+        {
+            return Err(STALE);
+        }
+        Ok(id)
+    }
+
+    pub fn select_root(self, state: &mut EditorState) -> Result<EntityId, &'static str> {
+        let id = self.member(state)?;
+        let root = state
+            .world()
+            .prefab_root(id)
+            .map_err(|_| "Instance root unavailable.")?;
+        if !state.reveal_object(Some(root)) {
+            return Err("Instance root unavailable.");
+        }
+        Ok(root)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RowPart {
     Body,
