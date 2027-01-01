@@ -147,6 +147,7 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
     // 诊断必须保留正常游戏的颜色，命中静态缓存时也能取回同一组投射体。
     {
         let mut probe = renderer();
+        assert!(probe.read_scene_hdr(&gpu).is_err());
         let text = xgc_asset::localization::GameText::default();
         let take = |r: &mut Renderer, w: &World| r.probe_rigid_game(&gpu, &target, w, &text);
         let (_, first) = take(&mut probe, &world).unwrap();
@@ -154,6 +155,7 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
         assert_eq!(first.instances.len(), 3 * 96);
         assert_eq!(first.casters.len(), 3 * 64);
         assert_eq!(first.hdr.len(), 160 * 120 * 8);
+        assert!(probe.read_scene_hdr(&gpu).unwrap() == first.hdr);
         assert_eq!(first.shadow_size, 512);
         assert_eq!(first.depth.len(), 4 * 512 * 512 * 4);
         assert!(first.depth.chunks_exact(4).any(|d| {
@@ -170,6 +172,9 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
         without_shadow.lights[0].casts_shadow = false;
         world.set_environment(without_shadow);
         assert!(take(&mut probe, &world).is_err());
+        let unshadowed = probe.read_scene_hdr(&gpu).unwrap();
+        assert_eq!(unshadowed.len(), first.hdr.len());
+        assert!(unshadowed != first.hdr);
         world.set_environment(env.clone());
         let (_, restored) = take(&mut probe, &world).unwrap();
         assert!(first.frame == restored.frame && first.depth == restored.depth);

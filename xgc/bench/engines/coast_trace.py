@@ -7,6 +7,7 @@ from statistics import median
 from unittest.mock import patch
 
 import frame_phases
+import town_shadow
 import window_shadows
 from parallel import digest
 
@@ -70,32 +71,44 @@ def verify_replay(short, long_run):
     return [sum(t*60 > 1_000_000 for t in frames[i:i+1000]) for i in range(0, len(frames), 1000)]
 
 
-def capture(root, programs, surface, count):
+def capture(root, programs, surface, count, shadows=False):
+    if len(programs) not in (1, 2) or not surface:
+        raise ValueError("需要一份基线或一对程序和同一份海岸材质")
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
-        window_shadows.measure(root, programs, count, True, 5, surface, surface_all=True)
+        window_shadows.measure(root, programs, count, True, 5, surface, surface_all=len(programs) == 2)
     key = f"{count}-3"
     with (root / "profile.jsonl").open("x", encoding="utf8", newline="\n") as out:
         for line in (root / "samples.jsonl").read_text(encoding="utf8").splitlines():
             row = json.loads(line)
             if "binaries" in row:
                 row["phases"] = frame_phases.COMMON
+                if shadows:
+                    row["shadow_labels"] = town_shadow.LABELS
             if "round" in row:
                 path = root / f"{row['round']}-{row['side']}"
                 row.update(case=key, phase_ns=frame_phases.read_points(
                     path / f"{key}.trace", key, len(row["frame_us"])),
                     upload_bytes=json.loads((path / f"{key}.uploads").read_text()))
+                if shadows:
+                    labels, steps = json.loads((path / f"{key}.shadows").read_text())
+                    if labels != town_shadow.LABELS:
+                        raise ValueError("阴影阶段不符")
+                    row["shadow_steps"] = steps
             print(json.dumps(row, separators=(",", ":")), file=out)
 
 
-def analyze(source):
+def analyze(source, *, shadows=False):
     head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
     count = head["bodies"]
     labels = head["phases"]
     if labels != frame_phases.COMMON or head["plan"] != window_shadows.plan(count):
         raise ValueError("分段或预热计划不符")
+    if shadows and head.get("shadow_labels") != town_shadow.LABELS:
+        raise ValueError("需要八段阴影计时")
     programs = list(head["binaries"])
-    if len(programs) != 2 or not head["surface_all"] or not head["identical"]:
-        raise ValueError("须为同材质、同画面的程序配对")
+    if (len(programs) not in (1, 2) or head["surface_all"] != (len(programs) == 2)
+            or not head["identical"] or not head["surface_sha256"]):
+        raise ValueError("须为单份基线或同材质、同画面的程序配对")
     order = [(i, p) for i in range(1, 6) for p in (programs if i % 2 else reversed(programs))]
     samples = {p: [] for p in programs}
     for (i, p), row in zip(order, (r for r in rows if "round" in r), strict=True):
@@ -104,6 +117,13 @@ def analyze(source):
         frame_phases.validate(row)
         if row["upload_bytes"] != [(count+1)*96]*len(row["phase_ns"]):
             raise ValueError("混合刚体的主通道实例上传量变化")
+        if "shadow_labels" in head:
+            if head["shadow_labels"] != town_shadow.LABELS:
+                raise ValueError("阴影阶段不符")
+            for (times, size), phases in zip(row["shadow_steps"], row["phase_ns"], strict=True):
+                if (len(times) != len(town_shadow.LABELS) or min(times) < 0
+                        or sum(times) > phases[labels.index("shadows")] or size != (count+1)*64):
+                    raise ValueError("阴影分段超出外层计时或投射体字节数不符")
         for frame, phases in zip(row["frame_us"], row["phase_ns"][frame_phases.WARM:], strict=True):
             samples[p].append((frame, phases))
     return samples
@@ -124,10 +144,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--programs", type=Path, nargs=2)
+    mode.add_argument("--programs", type=Path, nargs="+")
     mode.add_argument("--reference", type=Path, help="指定同材质短测记录，核对长测全部回读")
     parser.add_argument("--count", type=int, default=20736, choices=window_shadows.GRIDS)
     parser.add_argument("--surface", type=Path)
+    parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
     args = parser.parse_args()
     path = args.path
     if args.reference:
@@ -135,6 +156,6 @@ if __name__ == "__main__":
         print("长短测 16 张回读、空间及帧间误差一致，每千帧超期数", late)
         raise SystemExit(0)
     if args.programs:
-        capture(path, args.programs, args.surface, args.count)
+        capture(path, args.programs, args.surface, args.count, args.shadows)
         path = path / "profile.jsonl"
-    report(analyze(path))
+    report(analyze(path, shadows=args.shadows))

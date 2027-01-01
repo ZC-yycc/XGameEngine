@@ -19,6 +19,22 @@ pub struct RigidFrameProbe {
 }
 
 impl Renderer {
+    /// 同步读取最近一次成功绘制的场景颜色附件，不含 HUD、曝光和显示转换。
+    /// 诊断视图同样可用，每像素按 RGBA 顺序返回四个小端半精度数。
+    pub fn read_scene_hdr(&self, context: &GpuContext) -> Result<Vec<u8>, GpuError> {
+        let missing = || GpuError::Readback("尚无可读取的场景颜色附件".into());
+        let scene = self
+            .targets
+            .hdr
+            .as_ref()
+            .and_then(super::hdr::HdrStage::scene_source)
+            .ok_or_else(missing)?;
+        let shadow = self.shadow.as_ref().ok_or_else(missing)?;
+        // 单独读颜色时只绑定固定 1×1 占位图。实际阴影大小不占用读回空间。
+        let (_, hdr) = read_planes(context, shadow, false, scene)?;
+        Ok(hdr)
+    }
+
     /// 走正常游戏绘制，在返回前同步采样一次。只用于有完整方向光级联的分组刚体诊断。
     /// 此帧包含读回和管线创建，不能纳入计时。
     pub fn probe_rigid_game(
@@ -53,7 +69,7 @@ impl Renderer {
             return Err(invalid());
         }
         let shadow_size = shadow.sizes()[0];
-        let (depth, hdr) = read_planes(context, shadow.sample_source(true).0, shadow_size, scene)?;
+        let (depth, hdr) = read_planes(context, shadow, true, scene)?;
         Ok((
             stats,
             RigidFrameProbe {
@@ -70,12 +86,18 @@ impl Renderer {
 
 fn read_planes(
     context: &GpuContext,
-    shadow: &wgpu::TextureView,
-    resolution: u32,
+    target: &crate::shadow::ShadowTarget,
+    include_depth: bool,
     scene: &wgpu::Texture,
 ) -> Result<(Vec<u8>, Vec<u8>), GpuError> {
     let device = context.device();
-    let depth_size = u64::from(resolution).pow(2) * crate::shadow::SHADOW_CASCADES as u64 * 4;
+    let shadow = target.sample_source(include_depth).0;
+    let (resolution, layers) = if include_depth {
+        (target.sizes()[0], crate::shadow::SHADOW_CASCADES)
+    } else {
+        (1, 1)
+    };
+    let depth_size = u64::from(resolution).pow(2) * layers as u64 * 4;
     let size = depth_size + 8 * u64::from(scene.width()) * u64::from(scene.height());
     let limits = device.limits();
     if size > u64::from(limits.max_storage_buffer_binding_size)

@@ -21,6 +21,9 @@ const W: u32 = 1280;
 const H: u32 = 720;
 
 const MODELS: [&str; 3] = ["builtin://cube", "builtin://cylinder", "builtin://sphere"];
+const SHADOW_STAGES: [&str; 9] = [
+    "begin", "bounds", "fit", "targets", "casters", "pack", "upload", "encode", "submit",
+];
 const COLORS: [[f32; 3]; 8] = [
     [0.8, 0.06, 0.02],
     [0.04, 0.65, 0.2],
@@ -40,6 +43,66 @@ fn mixed_light(resolution: u32) -> SceneEnvironment {
             shadow_resolution: resolution,
             ..SceneLight::directional("sun", [0.38, -0.26, -1.0], [1.0; 3], 2.0)
         }],
+    }
+}
+
+// 所有正式回读结束后才重放指定姿态。保留同一模型列表和作者管线，单独存线性颜色。
+fn replay_layers(
+    gpu: &GpuContext,
+    renderer: &mut Renderer,
+    world: &mut World,
+    format: wgpu::TextureFormat,
+    path: &std::path::Path,
+    size: u32,
+) {
+    use xgc_render::{camera_view_projection_with_eye, SceneShading, SceneView};
+    let camera = camera_view_projection_with_eye(world, W, H).unwrap();
+    let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("grid-layer-replay"),
+        size: wgpu::Extent3d {
+            width: W,
+            height: H,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let original = mixed_light(size);
+    let mut ambient = original.clone();
+    ambient.lights.clear();
+    let mut direct = original.clone();
+    direct.ambient = [0.; 3];
+    let mut open = direct.clone();
+    open.lights[0].casts_shadow = false;
+    for (name, shading, env) in [
+        ("lit", SceneShading::Lit, &original),
+        ("base", SceneShading::BaseColor, &original),
+        ("normals", SceneShading::Normals, &original),
+        ("metallic", SceneShading::Metallic, &original),
+        ("roughness", SceneShading::Roughness, &original),
+        ("ambient", SceneShading::Lit, &ambient),
+        ("direct", SceneShading::Lit, &direct),
+        ("open", SceneShading::Lit, &open),
+        ("restored", SceneShading::Lit, &original),
+    ] {
+        world.set_environment(env.clone());
+        let mut view = SceneView::new(&texture, camera);
+        view.shading = shading;
+        let stats = renderer.render_view(gpu, world, view).unwrap();
+        assert_eq!(stats.draw_calls, MODELS.len());
+        let layers = if env.lights.iter().any(|light| light.casts_shadow) {
+            4
+        } else {
+            0
+        };
+        assert_eq!(stats.directional_shadow_passes, layers);
+        assert_eq!(renderer.surface_installations(), 1);
+        let bytes = renderer.read_scene_hdr(gpu).unwrap();
+        fs::write(path.with_extension(name), bytes).unwrap();
     }
 }
 
@@ -263,6 +326,7 @@ fn main() {
         let trace = std::env::var_os("XGC_GRID_TRACE").is_some();
         let mut points = Vec::with_capacity(if trace { end * 16 } else { 0 });
         let mut uploaded = Vec::with_capacity(if trace { end } else { 0 });
+        let mut shadow_steps = Vec::with_capacity(if trace && mixed { end } else { 0 });
         let shots = [1024, 0, 512, 4096];
         let probe = std::env::var("XGC_GRID_PROBE").ok();
         if let Some(key) = &probe {
@@ -273,11 +337,20 @@ fn main() {
                         .any(|size| *size != 0 && (0..4).any(|f| *key == format!("{size}-{f}")))
             );
         }
-        for frame in 0..end + if mixed { shots.len() * 4 } else { 1 } {
+        let extra = std::env::var_os("XGC_GRID_LAYERS").is_some();
+        assert!(!extra || (probe.is_some() && project.is_some()));
+        let finish = end + if mixed { shots.len() * 4 } else { 1 };
+        for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
             let capture = frame >= end;
             let measure = trace && !capture;
-            let offset = frame.saturating_sub(end);
+            let offset = if frame == finish {
+                (0..shots.len() * 4)
+                    .find(|i| format!("{}-{}", shots[i / 4], i % 4) == *probe.as_ref().unwrap())
+                    .unwrap()
+            } else {
+                frame.saturating_sub(end)
+            };
             let size = shots[offset / 4];
             let f = if capture { offset % 4 } else { frame };
             if frame >= warm && frame <= end {
@@ -321,6 +394,17 @@ fn main() {
             if measure {
                 points.push((frame, "hierarchy", now.elapsed().as_nanos()));
             }
+            if frame == finish {
+                replay_layers(
+                    &gpu,
+                    &mut renderer,
+                    &mut world,
+                    config.format,
+                    &dir.join(format!("{n}-{size}-{f}")),
+                    size,
+                );
+                break;
+            }
             let target = surface.get_current_texture().unwrap();
             if measure {
                 points.push((frame, "acquire", now.elapsed().as_nanos()));
@@ -356,6 +440,13 @@ fn main() {
                 }
                 points.push((frame, "finish", now.elapsed().as_nanos()));
                 uploaded.push(renderer.last_instance_upload_bytes());
+                if mixed {
+                    let marks = renderer.shadow_cpu_markers();
+                    assert!(marks.iter().map(|m| m.0).eq(SHADOW_STAGES));
+                    let ns: [u64; 8] =
+                        std::array::from_fn(|i| (marks[i + 1].1 - marks[i].1).as_nanos() as u64);
+                    shadow_steps.push((ns, renderer.last_batch_rebuilds().3));
+                }
             }
             assert_eq!(
                 (stats.draws, stats.culled_instances),
@@ -413,6 +504,13 @@ fn main() {
             }
         }
         if trace {
+            if mixed {
+                fs::write(
+                    path.with_extension("shadows"),
+                    serde_json::to_vec(&(&SHADOW_STAGES[1..], shadow_steps)).unwrap(),
+                )
+                .unwrap();
+            }
             fs::write(
                 path.with_extension("uploads"),
                 serde_json::to_vec(&uploaded).unwrap(),
