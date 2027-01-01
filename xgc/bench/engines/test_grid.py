@@ -38,6 +38,8 @@ import town_sky
 import town_shadow
 import coast_trace
 import rigid_packing
+import rigid_motion
+import moving_panels
 import coast_probe
 import cascade_views
 import caster_counts
@@ -2375,6 +2377,142 @@ class GridTests(unittest.TestCase):
         self.check_shadow_windows(f"{prefix}/kt-confirm-coast-long", ["grid-kt"],
                                   {"grid-kt": programs["grid-kt"]}, 24336, 1, "coast", frames=6000)
         coast_trace.verify_replay(pair, root / "kt-confirm-coast-long.jsonl")
+
+    def test_thread_clocks_on_interleaved_coast(self):
+        prefix = "rigid-motion"
+        root = EVIDENCE / prefix
+        before, short, long_run = [root / f"ku-{s}.jsonl" for s in ("before", "thread", "thread-long")]
+        reference = next(json.loads(line) for line in before.read_text().splitlines()
+                         if "rgba_sha256" in line)["rgba_sha256"]
+        for path, side, binary, frames in [
+                (before, "grid-kt", "6145fc0184c430a3d327f4b5755fe69c6e302676574d699ac5410bb5defa3139", 100),
+                (short, "grid-ku", "0d5ba9caf81b20f0f68749995dea68a130264cff2b93738b0c41216d33c413bd", 100),
+                (long_run, "grid-ku", "0d5ba9caf81b20f0f68749995dea68a130264cff2b93738b0c41216d33c413bd", 6000)]:
+            self.check_shadow_windows(f"{prefix}/{path.stem}", [side], {side: binary}, 32768,
+                                      1 if frames == 6000 else 5, "coast", frames=frames)
+            shots = next(json.loads(line) for line in path.read_text().splitlines()
+                         if "rgba_sha256" in line)
+            self.assertEqual(shots["rgba_sha256"], reference)
+            if frames == 100:
+                self.assertEqual(len(coast_trace.neighbors(path)[side]), 500)
+        coast_trace.verify_replay(short, long_run)
+        for path, count, late in ((short, 500, 37), (long_run, 6000, 459)):
+            events = coast_trace.thread_samples(path)["grid-ku"]
+            self.assertEqual(len(events), count)
+            self.assertEqual(sum(us * 60 > 10**6 for _, _, us, _ in events), late)
+            self.assertTrue(all(len(parts) == 5 for _, _, _, parts in events))
+        with self.assertRaises(ValueError):
+            coast_trace.thread_samples(before)
+        data = list(map(json.loads, short.read_text().splitlines()))
+        trial = next(r for r in data if "thread" in r)
+        trial["thread"][3][0] = 0
+        with tempfile.TemporaryDirectory() as folder:
+            broken = Path(folder) / "thread.jsonl"
+            broken.write_text("\n".join(map(json.dumps, data)), encoding="utf8")
+            with self.assertRaises(ValueError):
+                coast_trace.thread_samples(broken)
+
+    def test_rigid_history_follows_motion_and_keeps_controls(self):
+        root = EVIDENCE / "rigid-motion"
+        old = rigid_motion.verify(root / "kv-bars.jsonl")
+        self.assertEqual(sum(r["taa"][3] for r in old[1]), 15227352)
+        result = rigid_motion.verify(root / "kw-bars.jsonl", old)
+        self.assertEqual(sum(r["taa"][3] for r in result[1]), 0)
+        self.assertEqual(sum(r["fresh"][1] != r["taa"][1] for r in result[1]), 90)
+        self.assertEqual(result, rigid_motion.verify(root / "kw-release-bars.jsonl", old))
+        records = [EVIDENCE / "index-sky/kt-edges.jsonl", root / "kw-edges.jsonl"]
+        stats = {(name, band, mode): (exposed, *values)
+                 for name, band, mode, exposed, *values in taa_edges.compare(records)}
+        for mode in ("fresh", "taa"):
+            self.assertEqual(stats["kt-edges", "still", mode], stats["kw-edges", "still", mode])
+        self.assertEqual(stats["kt-edges", "moving", "fresh"], stats["kw-edges", "moving", "fresh"])
+        before, after = (stats[p.stem, "moving", "taa"] for p in records)
+        self.assertEqual((before[0], after[0]), (3339, 3339))
+        for a, b in zip(before[1:], after[1:], strict=True):
+            self.assertLess(b, a)
+
+    def test_mixed_motion_pass_cost_and_work(self):
+        root = EVIDENCE / "rigid-motion"
+        control = EVIDENCE / "index-sky/kt-mixed.jsonl"
+        old, *previous = map(json.loads, control.read_text().splitlines())
+        reference = next(row for row in previous if row["side"] == "mixed-kt")
+        trial = root / "kw-mixed.jsonl"
+        self.assertEqual(list(taa_mixed.verify(trial)), ["mixed-kt", "mixed-kw"])
+        meta, *rows = map(json.loads, trial.read_text().splitlines())
+        self.assertEqual(meta["binaries"]["mixed-kt"], old["binaries"]["mixed-kt"])
+        for row in rows:
+            for key in ("device", "shadow_draws", "hdr"):
+                self.assertEqual(row[key], reference[key])
+            if row["side"] == "mixed-kt":
+                self.assertEqual(row["rgba"], reference["rgba"])
+            else:
+                self.assertNotEqual(row["rgba"], reference["rgba"])
+                self.assertEqual(len(row["motion_ns"]), 100)
+
+    def test_moving_mesh_bounds_and_shadow_work(self):
+        root = EVIDENCE / "rigid-motion"
+        single = moving_panels.verify(root / "kw-panels.jsonl")
+        pair = moving_panels.verify(root / "kx-panels.jsonl", single)
+        data = dict(moving_panels.summary(pair))
+        self.assertEqual(list(data), ["panels-kw", "panels-kx"])
+        self.assertEqual(len(pair[1]), 10)
+        self.assertLess(data["panels-kx"][0], data["panels-kw"][0])
+        # 不允许用少绘制、少上传或换图冒充求盒加速。
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "tampered.jsonl"
+            for field in ("images", "frames"):
+                meta, *rows = map(json.loads, (root / "kx-panels.jsonl").read_text().splitlines())
+                if field == "images":
+                    rows[-1][field][0][0] = "00"*32
+                else:
+                    rows[-1][field][0][3] -= 1
+                path.write_text("\n".join(map(json.dumps, [meta, *rows])), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    moving_panels.verify(path, single)
+
+    def test_motion_and_shading_after_bounds_cache(self):
+        root = EVIDENCE / "rigid-motion"
+        old = root / "kw-mixed.jsonl"
+        new = root / "kx-mixed.jsonl"
+        self.assertEqual(list(taa_mixed.verify(new)), ["mixed-kt", "mixed-kx"])
+        first, *before = map(json.loads, old.read_text().splitlines())
+        header, *after = map(json.loads, new.read_text().splitlines())
+        self.assertEqual(first["binaries"]["mixed-kt"], header["binaries"]["mixed-kt"])
+        for a, b in zip(before, after, strict=True):
+            for k in ("device", "hdr", "rgba", "shadow_draws"):
+                self.assertEqual(a[k], b[k])
+            if b["side"] == "mixed-kx":
+                self.assertEqual(len(b["motion_ns"]), 100)
+
+    def test_cached_bounds_window_work_and_images(self):
+        prefix = "rigid-motion"
+        root = EVIDENCE / prefix
+        programs, images = self.check_draw_windows(prefix, "index-sky", "kt", "kx")
+        repeat = self.check_dynamic(f"{prefix}/kx-confirm-100000", list(programs), 1, 100000,
+                                    images, short_frames=600, static_frames=600)
+        self.assertEqual(repeat["binaries"], programs)
+        self.assertTrue(repeat["default_threads"])
+        for layout in ("terraces", "interleaved"):
+            name = f"kx-confirm-{layout}"
+            self.check_shadow_windows(f"{prefix}/{name}", list(programs), programs,
+                                      24336, 5, "coast", surface_all=True)
+            previous = root / f"kx-{layout}-24336.jsonl"
+            fresh = root / f"{name}.jsonl"
+            first, *old = map(json.loads, previous.read_text().splitlines())
+            second, *new = map(json.loads, fresh.read_text().splitlines())
+            self.assertEqual(first, second)
+            for a, b in zip(old, new, strict=True):
+                if "round" in a:
+                    self.assertEqual(a["shadow_work"], b["shadow_work"])
+                else:
+                    self.assertEqual(a, b)
+            coast_trace.verify_replay(fresh, root / f"kx-{layout}-24336-long.jsonl")
+        self.assertEqual(programs["grid-kt"], "6145fc0184c430a3d327f4b5755fe69c6e302676574d699ac5410bb5defa3139")
+        path = EVIDENCE / "rigid-motion/kx-32768.jsonl"
+        for side, rows in coast_trace.neighbors(path).items():
+            self.assertIn(side, programs)
+            self.assertEqual(len(rows), 500)
+        self.assertEqual(len(list(rigid_packing.samples(path))), 10)
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"

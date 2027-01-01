@@ -1186,6 +1186,50 @@ Remove-Item Env:XGC_SKY_TRAVEL
 
 本轮追加复测在同一次 `Measure` 独占中执行。先用 `interleaved` 32,768 体按顺序运行带设备和任务探针的五对、无探针五对、候选无探针长测、带探针五对。再设 `XGC_GRID_LAYOUT=coast`，用 24,336 体运行无探针五对和候选长测。程序固定，输出目录每步独立。用 `coast_trace.py $long/samples.jsonl --reference $short/samples.jsonl` 逐组检查。首组 24,336 体交错布局独立长测仍会触发三张画面不符，按 `coast_trace.differences` 比较短测与长测各自的候选 `1-grid-kt` 目录，保留实际不同的全部像素及两端摘要。
 
+### 刚体运动与驻留边界
+
+从 `xgc/` 执行。先依[同机互斥约定](../../tools/README.md#同机验证互斥)在 `Cpu` 下编译。两版独立保存程序，用空目录接收原始文件。以下 `$before` 和 `$after` 为短测目录，`$long` 为长测目录，`$oldGrid` 和 `$grid` 为改前和改后的 Release `grid_bench`。在线计时全程用 `Measure`。Windows 调用线程采样仅供诊断。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+$coast = 'crates/xgc-render/examples/coast'
+python -B -X utf8 bench/engines/coast_trace.py $before --count 32768 --programs $oldGrid --surface $coast --packing --device
+python -B -X utf8 bench/engines/coast_trace.py $after --count 32768 --programs $grid --surface $coast --packing --device --thread
+python -B -X utf8 bench/engines/coast_trace.py $long --count 32768 --programs $grid --surface $coast --long --thread
+python -B -X utf8 bench/engines/coast_trace.py $long/profile.jsonl --reference $after/profile.jsonl
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+`--thread` 让每帧在起点、实体更新后、层级后、取帧后、渲染结束和事件处理后读取调用线程的累计周期、内核与用户时间。预热也记，计时区间内不写盘。检查读数单调性后按帧拆分，保留同一进程的前后帧。线程周期不能直接换算墙钟时间，100 ns 是计数单位，系统更新粒度可能大于一帧。该记录不能代替工作线程调度跟踪。
+
+刚体图像验证用 `Window`。对同一版[测试场景](../crates/xgc-render/tests/rigid_motion.rs)分别链接两版渲染器。通过 `XGC_RIGID_MOTION` 指向新目录运行 `moving_coplanar_materials_follow_their_entities`，完成后移除环境变量。改前版本预期在写完图像后无法通过零误差断言。每组 96 帧，128²，物体每帧水平移动两个像素，往返三次。逐帧按位移对齐两条 58 × 28 的内部色带，同时检查零历史输入、静止历史混合与运动区通道绝对差。外轮廓、旋转和露出区域另用[运动斜边](#局部变换登记与运动斜边)对照。
+
+```powershell
+python -B -X utf8 bench/engines/rigid_motion.py $oldJson $newJson --capture $oldBars $newBars
+cargo test --locked --release -p xgc-render --lib --test mixed_motion --no-run --message-format json
+```
+
+从编译结果中保存各版 `mixed_motion` 和库测试程序的独立副本。先在改动求盒代码之前运行单版，再对两版换序五对。每进程预热 24 帧、采 100 帧。均为 1280 × 720 离屏同步读数，分别运行，不与实窗帧预算混算。
+
+```powershell
+python -B -X utf8 bench/engines/taa_mixed.py $mixed --programs $oldMix $newMix
+python -B -X utf8 bench/engines/moving_panels.py $baseline --programs $oldLib
+python -B -X utf8 bench/engines/moving_panels.py $pair --programs $oldLib $newLib --baseline $baseline/samples.jsonl
+```
+
+[三块网格](../crates/xgc-render/src/shadow/panels.rs)按 128、256、512 段各自生成，材质、位置和旋转各自独立。四级方向光阴影每级 1024²。每帧从更新到提交，再等待设备，GPU 区间从首个通道开始算至最后一个结束。求盒计时还包含分组、实例与投射体打包。回读在计时外，只核对第 23、73、123 帧的覆盖和整图摘要。各轮中位数和 P99 分开统计。用 `python -B -X utf8 bench/engines/test_grid.py` 重放[原始记录](evidence/rigid-motion)。
+
+同批正式实窗沿用[网格索引与跨区天空](#网格索引与跨区天空)的三档和三种布局，每档交替五对，候选另测 6,000 帧。这里的 `grid-kt` 为前一批实窗程序，`grid-kx` 为缓存局部盒后的实窗程序。另做一次独立 `Measure`，用相同程序和新目录依次运行以下三组。检查同一设备、场景、绘制次数、线程和所有回读摘要，保留首组。
+
+```powershell
+python -B -X utf8 bench/engines/stability.py $confirm $oldGrid $grid --count 100000 --frames 600
+$env:XGC_GRID_LAYOUT = 'terraces'
+python -B -X utf8 bench/engines/window_shadows.py $steps $oldGrid $grid --count 24336 --identical --surface $coast --surface-all
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 bench/engines/window_shadows.py $alternate $oldGrid $grid --count 24336 --identical --surface $coast --surface-all
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
