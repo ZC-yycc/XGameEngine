@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+from math import ceil, isfinite
 from pathlib import Path
 from statistics import median
 from unittest.mock import patch
@@ -71,10 +72,15 @@ def verify_replay(short, long_run):
     return [sum(t*60 > 1_000_000 for t in frames[i:i+1000]) for i in range(0, len(frames), 1000)]
 
 
-def capture(root, programs, surface, count, shadows=False):
+def capture(root, programs, surface, count, shadows=False, device=False):
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
+        os.environ.pop("XGC_GRID_PROBE", None)
+        os.environ.pop("XGC_GRID_LAYERS", None)
+        os.environ.pop("XGC_GRID_DEVICE", None)
+        if device:
+            os.environ["XGC_GRID_DEVICE"] = "1"
         window_shadows.measure(root, programs, count, True, 5, surface, surface_all=len(programs) == 2)
     key = f"{count}-3"
     with (root / "profile.jsonl").open("x", encoding="utf8", newline="\n") as out:
@@ -94,10 +100,45 @@ def capture(root, programs, surface, count, shadows=False):
                     if labels != town_shadow.LABELS:
                         raise ValueError("阴影阶段不符")
                     row["shadow_steps"] = steps
+                if device:
+                    row["gpu"] = json.loads((path / f"{key}.device").read_text())
             print(json.dumps(row, separators=(",", ":")), file=out)
 
 
-def analyze(source, *, shadows=False):
+def device_steps(row):
+    """各帧在同一设备时钟内的跨度，四级可以重叠，不能直接累加。"""
+    record = row["gpu"]
+    if not isfinite(record["period_ns"]) or record["period_ns"] <= 0:
+        raise ValueError("时间戳周期无效")
+    passes, submits = record["passes"], record["submissions"]
+    labels = ["xgc-shadow-pass"] * 4 + ["xgc-instanced-pass", "xgc-tone-map-pass"]
+    result = []
+    previous = -1
+    for i, (end, cpu, (shadow, _)) in enumerate(zip(
+            record["boundaries"], row["phase_ns"], row["shadow_steps"], strict=True)):
+        block = passes[i*6:i*6+6]
+        calls = submits[i*3:i*3+3]
+        if (end != [(i+1)*6, (i+1)*3] or [p[0] for p in block] != labels
+                or [c[0] for c in calls] != ["shadows", "main", "tone_map"]):
+            raise ValueError("设备通道、提交或帧边界不符")
+        limits = [shadow[-1], *(cpu[frame_phases.COMMON.index(k)] for k in ("main", "finish"))]
+        if any(not 0 <= ns <= stage for (_, ns), stage in zip(calls, limits, strict=True)):
+            raise ValueError("队列提交超出调用线程阶段")
+        start = min(a for _, a, b in block)
+        if start <= previous or any(b <= a for _, a, b in block):
+            raise ValueError("GPU 帧或通道时间戳逆序")
+        previous = start
+        result.append([*(b-a for _, a, b in block[:4]),
+                       max(b for _, a, b in block) - start,
+                       max(b for _, a, b in block[:4]) - min(a for _, a, b in block[:4]),
+                       *(b-a for _, a, b in block[4:])])
+    if len(passes) != len(result)*6 or len(submits) != len(result)*3:
+        raise ValueError("存在帧外的设备时间戳或队列提交")
+    return result
+
+
+def analyze(source, *, shadows=False, device=False):
+    shadows |= device
     head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
     count = head["bodies"]
     labels = head["phases"]
@@ -124,7 +165,15 @@ def analyze(source, *, shadows=False):
                 if (len(times) != len(town_shadow.LABELS) or min(times) < 0
                         or sum(times) > phases[labels.index("shadows")] or size != (count+1)*64):
                     raise ValueError("阴影分段超出外层计时或投射体字节数不符")
-        for frame, phases in zip(row["frame_us"], row["phase_ns"][frame_phases.WARM:], strict=True):
+        if device and "gpu" not in row:
+            raise ValueError("缺少设备时间戳")
+        gpu = device_steps(row) if "gpu" in row else None
+        for i, frame in enumerate(row["frame_us"], frame_phases.WARM):
+            phases = row["phase_ns"][i]
+            if shadows:
+                phases = phases + row["shadow_steps"][i][0]
+            if device:
+                phases += gpu[i]
             samples[p].append((frame, phases))
     return samples
 
@@ -132,12 +181,23 @@ def analyze(source, *, shadows=False):
 def report(samples):
     for side, data in samples.items():
         print(side, "阶段", frame_phases.COMMON)
+        n = len(frame_phases.COMMON)
+        if len(data[0][1]) > n + len(town_shadow.LABELS):
+            times = [t[-8:] for _, t in data]
+            p99 = ceil(len(times) * 0.99) - 1
+            print("后八列为四个级联各自耗时、GPU 通道跨度、四级跨度、主绘制及显示转换，中位和 P99 ms",
+                  [(round(median(xs)/1e6, 4), round(sorted(xs)[p99]/1e6, 4)) for xs in zip(*times)],
+                  "设备跨度超期", sum(row[-4]*60 > 10**9 for row in times))
+        if len(data[0][1]) > n:
+            print("阴影内层", town_shadow.LABELS, "范围与矩阵写入合计的每轮中位 ms",
+                  [round(median(t[n] + t[n+4] for _, t in data[i:i+100])/1e6, 4)
+                   for i in range(0, len(data), 100)])
         for late in (False, True):
             rows = [phases for us, phases in data if (us*60 > 1_000_000) == late]
-            most = [max(range(len(r)), key=r.__getitem__) for r in rows]
+            most = [max(range(n), key=r.__getitem__) for r in rows]
             print("超期" if late else "按时", len(rows),
                   "中位 ms", [round(median(xs)/1e6, 4) for xs in zip(*rows, strict=True)],
-                  "最耗时阶段次数", [most.count(i) for i in range(len(frame_phases.COMMON))])
+                  "最耗时阶段次数", [most.count(i) for i in range(n)])
 
 
 if __name__ == "__main__":
@@ -149,6 +209,7 @@ if __name__ == "__main__":
     parser.add_argument("--count", type=int, default=20736, choices=window_shadows.GRIDS)
     parser.add_argument("--surface", type=Path)
     parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
+    parser.add_argument("--device", action="store_true", help="同时记录 GPU 时间戳和队列提交")
     args = parser.parse_args()
     path = args.path
     if args.reference:
@@ -156,6 +217,6 @@ if __name__ == "__main__":
         print("长短测 16 张回读、空间及帧间误差一致，每千帧超期数", late)
         raise SystemExit(0)
     if args.programs:
-        capture(path, args.programs, args.surface, args.count, args.shadows)
+        capture(path, args.programs, args.surface, args.count, args.shadows or args.device, args.device)
         path = path / "profile.jsonl"
-    report(analyze(path, shadows=args.shadows))
+    report(analyze(path, shadows=args.shadows, device=args.device))

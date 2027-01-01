@@ -155,8 +155,14 @@ fn main() {
         .find(wgpu::TextureFormat::is_srgb)
         .unwrap();
     config.usage |= wgpu::TextureUsages::COPY_SRC;
+    let device_trace = std::env::var_os("XGC_GRID_DEVICE").is_some();
     let (device, queue) = pollster::block_on(adapter.request_device(
         &wgpu::DeviceDescriptor {
+            required_features: if device_trace {
+                wgpu::Features::TIMESTAMP_QUERY
+            } else {
+                wgpu::Features::empty()
+            },
             required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
@@ -173,7 +179,7 @@ fn main() {
         ),
     )
     .unwrap();
-    let gpu = GpuContext::from_arc(Arc::new(device), Arc::new(queue), info, 1);
+    let mut gpu = GpuContext::from_arc(Arc::new(device), Arc::new(queue), info, 1);
     let text = GameText::default();
     // 只由基准作者显式传入可信源码。文件读取、编译与稳态帧时分开记录。
     let author = std::env::args_os().nth(1).map(PathBuf::from);
@@ -339,6 +345,14 @@ fn main() {
         }
         let extra = std::env::var_os("XGC_GRID_LAYERS").is_some();
         assert!(!extra || (probe.is_some() && project.is_some()));
+        let mut submissions: Vec<(&'static str, Duration)> = Vec::new();
+        let mut boundaries = Vec::new();
+        if device_trace {
+            assert!(trace && mixed && probe.is_none() && end <= 1024);
+            gpu.begin_pass_timings((end * 8) as u32).unwrap();
+            submissions.reserve(end * 5);
+            boundaries.reserve(end);
+        }
         let finish = end + if mixed { shots.len() * 4 } else { 1 };
         for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
@@ -355,6 +369,27 @@ fn main() {
             let f = if capture { offset % 4 } else { frame };
             if frame >= warm && frame <= end {
                 stamps.push(now);
+            }
+            if device_trace && frame == end {
+                // 最后一帧的终点已记录。此后才读取设备，正式截图不占时间戳槽位。
+                let passes = gpu.finish_pass_timings().unwrap();
+                let ticks: Vec<_> = passes
+                    .iter()
+                    .map(|t| (t.label, t.start.as_nanos() as u64, t.end.as_nanos() as u64))
+                    .collect();
+                let calls: Vec<_> = submissions
+                    .iter()
+                    .map(|(name, time)| (*name, time.as_nanos() as u64))
+                    .collect();
+                fs::write(
+                    path.with_extension("device"),
+                    serde_json::to_vec(&serde_json::json!({
+                        "period_ns": gpu.queue().get_timestamp_period(),
+                        "boundaries": boundaries, "passes": ticks, "submissions": calls,
+                    }))
+                    .unwrap(),
+                )
+                .unwrap();
             }
             let dx = ((f % 60).abs_diff(30) as f32 - 15.0) * 0.002 * rows as f32;
             let position = [if mixed { dx * 0.5 } else { dx }, 0.0, rows as f32];
@@ -501,6 +536,10 @@ fn main() {
             events.pump_app_events(Some(Duration::ZERO), &mut screen);
             if measure {
                 points.push((frame, "events", now.elapsed().as_nanos()));
+                if device_trace {
+                    let passes = gpu.drain_submission_timings(&mut submissions).unwrap();
+                    boundaries.push((passes, submissions.len()));
+                }
             }
         }
         if trace {

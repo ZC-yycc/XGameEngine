@@ -61,6 +61,7 @@ def capture(root, exe, surface, count, trials, key, layers=False):
     with patch.dict(run.PROGRAMS, xgc=exe.resolve()), patch.dict(os.environ), (
             root / "probe.jsonl").open("x", encoding="utf8", newline="\n") as out:
         os.environ.pop("XGC_GRID_TRACE", None)
+        os.environ.pop("XGC_GRID_DEVICE", None)
         os.environ.pop("XGC_GRID_PROBE", None)
         os.environ.pop("XGC_GRID_LAYERS", None)
         if key:
