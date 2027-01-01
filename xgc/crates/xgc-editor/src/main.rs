@@ -20,10 +20,15 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<PathBuf>, &'
 }
 
 fn main() -> ExitCode {
-    let path = match parse(std::env::args_os().skip(1)) {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == "--font-licenses" {
+        print!("{}", xgc_editor::native::fonts::LICENSES);
+        return ExitCode::SUCCESS;
+    }
+    let path = match parse(args) {
         Ok(path) => path,
         Err(err) => {
-            eprintln!("{err}\nUsage: xgc-editor --headless [PATH]");
+            eprintln!("{err}\nUsage: xgc-editor --headless [PATH] | --font-licenses");
             return ExitCode::from(2);
         }
     };

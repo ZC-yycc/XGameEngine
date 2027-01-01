@@ -1,5 +1,6 @@
 //! UI06 离屏验收。只将命中部位的编号写入颜色通道，逐像素对照控件树。
-use xgc_render::{FontAtlas, GpuContext};
+use xgc_editor::native::fonts::{install, Sources};
+use xgc_render::GpuContext;
 use xgc_ui::layout::{Axis, Flow, Hit, LayoutSpec, LayoutStats, Length, Part, Pixels, Theme};
 use xgc_ui::{Button, Container, NumberBox, WidgetId, WidgetTree};
 
@@ -98,17 +99,8 @@ fn main() -> Result<(), String> {
         gpu.adapter_info().backend
     );
     let mut painter = Painter::new(gpu.device());
-    let mut atlas = FontAtlas::load().ok_or("Cannot load the font atlas.")?;
-    let mut text = |s: &str, px: f64| {
-        let quads = atlas.layout(
-            s, px as f32, [0.; 2], [8192.; 2], None, "left", "top", false,
-        );
-        let width = quads
-            .iter()
-            .map(|g| f64::from(g.x + g.width))
-            .fold(0., f64::max);
-        [width, f64::from(atlas.line_height(px as f32))]
-    };
+    let fonts = install(Sources::Bundled)?;
+    let mut text = |s: &str, px: f64| fonts.measure(s, px);
     let mut tree = WidgetTree::new();
     let root = tree.root();
     let theme = Theme::default();

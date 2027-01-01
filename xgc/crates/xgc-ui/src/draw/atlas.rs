@@ -84,6 +84,13 @@ fn padded([w, h]: [u32; 2], rgba: &[u8]) -> Vec<u8> {
 }
 
 impl Atlas {
+    pub(crate) fn fits(&self, size: [u32; 2]) -> bool {
+        let mut probe = self.rows;
+        probe
+            .reserve([self.texture.width(), self.texture.height()], size)
+            .is_ok()
+    }
+
     pub fn new(
         painter: &Painter,
         device: &wgpu::Device,

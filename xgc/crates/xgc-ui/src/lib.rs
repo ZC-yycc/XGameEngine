@@ -5,6 +5,7 @@ mod control_properties;
 mod controls;
 pub mod draw;
 pub mod native;
+pub mod text;
 mod tree;
 
 pub use control_properties::ControlType;

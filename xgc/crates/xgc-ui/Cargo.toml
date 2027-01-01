@@ -11,3 +11,9 @@ xgc-reflect = { path = "../xgc-reflect" }
 wgpu = "23.0.1"
 pollster = "0.4"
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+ab_glyph = "=0.2.32"
+rustybuzz = "0.20.1"
+unicode-bidi = "0.3.18"
+unicode-script = "0.5"
+unicode-segmentation = "1.13"
+unicode-width = "0.1.14"
