@@ -136,12 +136,14 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
             (2, 8)
         );
         assert_eq!(r.last_instance_upload_bytes() == 0, reuse);
-        let work = if reuse { (0, 0, 0, 0) } else { (3, 2, 2, 192) };
-        assert_eq!(r.last_batch_rebuilds(), work);
+        let (_, main, shadow, bytes) = r.last_batch_rebuilds();
+        let work = if reuse { (0, 0, 0) } else { (2, 2, 192) };
+        assert_eq!((main, shadow, bytes), work);
         gpu.read_texture_rgba8(&target, 160, 120).unwrap()
     };
     let mut live = renderer();
     let mut previous = draw(&mut live, &world, false);
+    assert_eq!(live.last_batch_rebuilds().0, 3);
     for step in 0..4 {
         match step {
             0 => {
@@ -157,6 +159,11 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
             _ => *world.get_mut::<GlobalTransform>(keys[1]).unwrap() = pose([0., 0.5, 0.]),
         }
         let actual = draw(&mut live, &world, step < 2);
+        assert_eq!(
+            live.last_batch_rebuilds().0,
+            if step == 2 { 3 } else { 0 },
+            "只有材质修改要求重新提取多模型列表，第 {step} 轮"
+        );
         assert!(actual != previous, "第 {step} 次修改未影响画面");
         assert!(
             actual == draw(&mut renderer(), &world, false),
@@ -169,6 +176,7 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
     world.get_mut::<Transform>(keys[1]).unwrap().position[1] = 0.5;
     world.rebase_coordinates(xgc_world::WorldCell { x: 1, z: 0 });
     let shifted = draw(&mut live, &world, false);
+    assert_eq!(live.last_batch_rebuilds().0, 0);
     assert!(world.try_write_root_globals());
     let next = draw(&mut live, &world, true);
     assert!(shifted == next && next == draw(&mut renderer(), &world, false));
@@ -178,5 +186,17 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
     assert!(draw(&mut live, &world, false) == next);
     assert!(world.try_write_root_globals());
     let moved = draw(&mut live, &world, false);
+    assert_eq!(live.last_batch_rebuilds().0, 0);
     assert!(next != moved && moved == draw(&mut renderer(), &world, false));
+
+    let tr = world.get_mut::<GlobalTransform>(keys[2]).unwrap();
+    tr.rotation = [0., 0.6, 0., 0.8];
+    tr.scale = [0.25, 0.5, 2.];
+    let rotated = draw(&mut live, &world, false);
+    assert_eq!(live.last_batch_rebuilds().0, 0);
+    assert!(rotated != moved && rotated == draw(&mut renderer(), &world, false));
+    world.get_mut::<MeshRenderer>(keys[2]).unwrap().model = "builtin://sphere".into();
+    let changed = draw(&mut live, &world, false);
+    assert_eq!(live.last_batch_rebuilds().0, 3);
+    assert!(changed != rotated && changed == draw(&mut renderer(), &world, false));
 }

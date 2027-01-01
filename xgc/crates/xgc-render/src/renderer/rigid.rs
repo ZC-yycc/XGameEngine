@@ -1,4 +1,4 @@
-//! 单模型批次只改变换时，复用已按持久 ID 排序的绘制项和合成后的材质。
+//! 刚体只改变换时，复用已按持久 ID 排序的绘制项、分组和合成后的材质。
 
 use super::{MeshRenderer, StaticDrawCache, World};
 use crate::camera::model_matrix;
@@ -36,14 +36,15 @@ impl StaticDrawCache {
     pub(super) fn refresh_transforms(
         &mut self,
         world: &World,
+        meshes: &mut crate::MeshCache,
         workers: &RenderWorkers,
         visibility: &mut Visibility,
         markers: &mut super::CpuMarkers,
     ) -> bool {
-        // 只有已建空间分组的大批次、无形变模型才能直接生成整条实例流。
-        let Some(local) = visibility.local_bounds() else {
+        let local = visibility.local_bounds();
+        if local.is_none() && self.models.rigid.is_none() {
             return false;
-        };
+        }
         if !world
             .non_transform_versions::<MeshRenderer>()
             .eq(self.non_transform.iter().copied())
@@ -54,6 +55,10 @@ impl StaticDrawCache {
         let Some(list) = Arc::get_mut(&mut self.list) else {
             return false;
         };
+        // 变换版本变化时上层没有走命中分支，仍须固定所有使用中的模型。
+        if !self.models.paths.iter().all(|model| meshes.touch(model)) {
+            return false;
+        }
         // 行序只在非变换版本变化时失效。首次移动再建映射，静态世界不常驻这张表。
         // 以后每帧只重新借用各原型的变换列，避免逐实体扫模型、构造指针表。
         let mut transforms = Vec::with_capacity(self.non_transform.len());
@@ -83,6 +88,32 @@ impl StaticDrawCache {
             self.rows.extend(mapping.into_iter().map(|(_, row)| row));
         }
         debug_assert_eq!(self.rows.len(), list.len());
+        self.bounds = None;
+        self.versions.clear();
+        self.versions
+            .extend(world.archetype_versions::<MeshRenderer>());
+        let Some(local) = local else {
+            // 混合模型没有统一局部盒，各组按自己的槽序打包。这里只有矩阵需要更新。
+            let update = |items: &mut [crate::draw::DrawItem], rows: &[(u32, u32)]| {
+                for (item, &(group, row)) in items.iter_mut().zip(rows) {
+                    item.transform = model_matrix(&transforms[group as usize][row as usize]);
+                }
+            };
+            if let Some(pool) = workers.pool_for(list.len()) {
+                pool.install(|| {
+                    list.items
+                        .par_chunks_mut(CHUNK)
+                        .zip(self.rows.par_chunks(CHUNK))
+                        .for_each(|(items, rows)| {
+                            workers.mark();
+                            update(items, rows);
+                        });
+                });
+            } else {
+                update(&mut list.items, &self.rows);
+            }
+            return true;
+        };
         self.shapes.resize(list.len(), Shape::default());
         self.boxes.resize(list.len(), None);
         self.instances.resize(list.len() * INSTANCE_BYTES, 0);
@@ -160,10 +191,6 @@ impl StaticDrawCache {
         markers.mark("rigid");
         visibility.regroup(self.boxes.iter().copied());
         markers.mark("clusters");
-        self.bounds = None;
-        self.versions.clear();
-        self.versions
-            .extend(world.archetype_versions::<MeshRenderer>());
         true
     }
 }

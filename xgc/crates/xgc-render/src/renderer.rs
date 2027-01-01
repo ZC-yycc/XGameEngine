@@ -338,6 +338,7 @@ impl Renderer {
             }
             if cache.refresh_transforms(
                 world,
+                &mut self.meshes,
                 &self.workers,
                 &mut self.visibility,
                 &mut self.markers,
