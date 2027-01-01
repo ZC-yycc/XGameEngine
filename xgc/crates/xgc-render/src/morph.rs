@@ -40,11 +40,19 @@ pub(crate) fn sanitize_weight(weight: f32) -> f32 {
 /// 空实体权重表示沿用模型默认，
 /// 非空时超出目标数的部分丢弃、缺少的目标按 0，越界与非有限值一律钳到 0..1。
 pub(crate) fn effective_weights(mesh: &Mesh, item: &DrawItem) -> Option<Vec<f32>> {
-    let authored = (!item.morph_weights.is_empty()).then_some(item.morph_weights.as_slice());
-    resolve_weights(mesh, item.animated_morph.as_deref().or(authored))
+    resolve_weights(mesh, weight_source(item))
 }
 
-fn resolve_weights(mesh: &Mesh, source: Option<&[f32]>) -> Option<Vec<f32>> {
+pub(crate) fn weight_source(item: &DrawItem) -> Option<&[f32]> {
+    let authored = (!item.morph_weights.is_empty()).then_some(item.morph_weights.as_slice());
+    item.animated_morph.as_deref().or(authored)
+}
+
+pub(crate) fn deformation_key(entity: xgc_base::EntityId, model: &str) -> String {
+    format!("deform:{}:{model}", entity.raw())
+}
+
+pub(crate) fn resolve_weights(mesh: &Mesh, source: Option<&[f32]>) -> Option<Vec<f32>> {
     let targets = mesh.morph.as_ref()?;
     let count = targets.positions.len();
     if count == 0 {

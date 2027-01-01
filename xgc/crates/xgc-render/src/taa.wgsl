@@ -41,12 +41,12 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     if params.blend <= 0.0 {
         return vec4<f32>(rgb, 1.0 - d);
     }
-    // 没有刚体运动时仅绑定一张清零的 1×1 占位。多重采样取与深度相同的第 0 个样本。
+    // 没有运动记录时仅绑定一张清零的 1×1 占位。多重采样取与深度相同的第 0 个样本。
     var motion = vec4<f32>(0.0);
     if all(textureDimensions(motion_tex) == vec2<u32>(params.resolution)) {
         motion = textureLoad(motion_tex, pixel, 0);
     }
-    // 负号表示该样本来自移动刚体。移动数据在下一帧已改写，标志必须随历史颜色保存。
+    // 负号表示该样本来自移动表面。移动数据在下一帧已改写，标志必须随历史颜色保存。
     let current = vec4<f32>(rgb, select(1.0 - d, d - 1.0, motion.w != 0.0));
     var projected: vec2<f32>;
     var expected: f32;

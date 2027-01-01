@@ -412,7 +412,7 @@ impl RenderCache {
                     break;
                 }
                 let key: Cow<'a, str> = if deform {
-                    Cow::Owned(format!("deform:{}:{}", item.entity.raw(), model))
+                    Cow::Owned(super::morph::deformation_key(item.entity, model))
                 } else {
                     Cow::Borrowed(model)
                 };

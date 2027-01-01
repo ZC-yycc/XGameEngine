@@ -137,24 +137,34 @@ impl Frustum {
         }
     }
 
-    pub(super) fn intersects(&self, bounds: &Bounds) -> bool {
+    fn outside_threshold(&self, bounds: &Bounds) -> f32 {
         // 远平面 w-z 的两项可能相消，不能用相减之后的系数估算舍入误差。
         let mut scale = self.scale[3] + 1.0;
         for a in 0..3 {
             scale += self.scale[a] * bounds.min[a].abs().max(bounds.max[a].abs());
         }
-        !self.planes.iter().any(|p| {
-            let mut distance = p[3];
-            for (axis, &coefficient) in p[..3].iter().enumerate() {
-                let support = if coefficient < 0.0 {
-                    bounds.min[axis]
-                } else {
-                    bounds.max[axis]
-                };
-                distance += support * coefficient;
-            }
-            distance < -32.0 * f32::EPSILON * scale
-        })
+        -32.0 * f32::EPSILON * scale
+    }
+
+    fn support<const MAX: bool>(plane: &[f32; 4], bounds: &Bounds) -> f32 {
+        let mut distance = plane[3];
+        for (axis, &coefficient) in plane[..3].iter().enumerate() {
+            let extreme = if (coefficient < 0.0) == MAX {
+                bounds.min[axis]
+            } else {
+                bounds.max[axis]
+            };
+            distance += extreme * coefficient;
+        }
+        distance
+    }
+
+    pub(super) fn intersects(&self, bounds: &Bounds) -> bool {
+        let threshold = self.outside_threshold(bounds);
+        !self
+            .planes
+            .iter()
+            .any(|p| Self::support::<true>(p, bounds) < threshold)
     }
 }
 
@@ -378,12 +388,19 @@ impl Visibility {
         context: &GpuContext,
         cascades: &ShadowCascades,
         rigid: Option<RigidCasters<'_>>,
+        mut timings: Option<&mut crate::RigidPackTimings>,
     ) {
         // 每帧重新使用实际投影矩阵测试，不能沿用上一个机位的空层。
         self.rigid_sun.iter_mut().for_each(cascade::Layer::reset);
         self.captured_skips.clear();
         if self.groups.is_empty() {
             if let Some(rigid) = rigid {
+                let start = timings.is_some().then(std::time::Instant::now);
+                let elapsed = || start.map_or(0, |t| t.elapsed().as_nanos() as u64);
+                if let Some(record) = timings.as_deref_mut() {
+                    record.cascades.clear();
+                    record.cascades.reserve(cascades.count);
+                }
                 cascade::collect_spans(&rigid, &mut self.caster_spans);
                 if self.capture.is_some() {
                     self.captured_skips
@@ -399,16 +416,33 @@ impl Visibility {
                         .capture
                         .is_some()
                         .then_some(self.captured_skips.as_mut_slice());
+                    let begin = elapsed();
                     layer.prepare(matrix, &rigid, &self.caster_spans, capture);
-                    if !layer.runs.is_empty() {
+                    let selected = elapsed();
+                    let (written, encoded, uploaded) = if !layer.runs.is_empty() {
                         let bytes = &mut self.scratch.bytes;
                         bytes.clear();
                         for slots in &layer.runs {
                             bytes.extend(slots.clone().flat_map(u32::to_le_bytes));
                         }
+                        let encoded = elapsed();
                         indices.upload(context, bytes);
                         indices.matrix = None;
                         debug_assert_eq!(layer.slots.last().unwrap().end, indices.count);
+                        (bytes.len() as u64, encoded, elapsed())
+                    } else {
+                        (0, selected, selected)
+                    };
+                    if let Some(record) = timings.as_deref_mut() {
+                        record.cascades.push([
+                            layer.culled as u64,
+                            layer.runs.len() as u64,
+                            written,
+                            begin,
+                            selected,
+                            encoded,
+                            uploaded,
+                        ]);
                     }
                 }
             }
@@ -646,7 +680,7 @@ mod tests {
             forward: [0., 0., -1.],
             view_range: [(0., 1.); 4],
         };
-        visibility.shadows(&gpu, &shadows, None);
+        visibility.shadows(&gpu, &shadows, None, None);
         assert!(!std::ptr::eq(
             visibility.shadow(Some(0)),
             &visibility.direct

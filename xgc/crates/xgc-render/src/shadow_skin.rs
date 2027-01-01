@@ -152,7 +152,7 @@ pub(super) fn prepare(
             Some(pose) => {
                 // >256 关节 / palette 不完整 / 有效形变：退回 CPU 变形，与主 pass
                 // 同一套函数（主 pass 的键同为 `deform:实体:模型`）。
-                let key = format!("deform:{}:{}", item.entity.raw(), item.model);
+                let key = super::morph::deformation_key(item.entity, &item.model);
                 let (positions, normals) =
                     super::morph::deform_geometry(mesh, morph_weights.as_deref(), Some(pose));
                 sources.gpu_meshes.upload_deformed_with_normals(
@@ -166,7 +166,7 @@ pub(super) fn prepare(
                 (Arc::from(key), None)
             }
             None if morph_active => {
-                let key = format!("deform:{}:{}", item.entity.raw(), item.model);
+                let key = super::morph::deformation_key(item.entity, &item.model);
                 let (positions, normals) =
                     super::morph::deform_geometry(mesh, morph_weights.as_deref(), None);
                 sources.gpu_meshes.upload_deformed_with_normals(

@@ -174,7 +174,8 @@ impl super::Renderer {
                         chunks: &cache.caster_chunks,
                     })
                 });
-            self.visibility.shadows(context, cascades, rigid);
+            self.visibility
+                .shadows(context, cascades, rigid, self.markers.packing());
         }
         let target = self
             .shadow

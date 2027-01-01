@@ -71,14 +71,14 @@ impl Layer {
         let Some(volume) = volume(matrix, rigid.scene) else {
             return;
         };
-        if volume.disjoint(&rigid.scene) {
+        let Some(scene_mask) = volume.classify::<true>(&rigid.scene, ALL) else {
             self.clear_only = true;
             self.culled = rigid.groups.iter().map(Vec::len).sum();
             if let Some(counts) = capture {
                 counts.iter_mut().for_each(|v| *v += 1);
             }
             return;
-        }
+        };
         let mut first = 0;
         let mut kept = 0;
         let mut chunks = rigid.chunks;
@@ -107,23 +107,23 @@ impl Layer {
                 let offset = i * SPAN * CASTER_GROUP;
                 let (segment, rest) = spans.split_at(1 + children.len().div_ceil(BRANCH));
                 spans = rest;
-                let cover = volume.classify::<true>(&segment[0]);
-                if cover != Coverage::Boundary {
-                    visit(offset, SPAN * CASTER_GROUP, cover == Coverage::Outside);
+                let cover = volume.classify::<true>(&segment[0], scene_mask);
+                let Some(segment_mask) = cover.filter(|&mask| mask != 0) else {
+                    visit(offset, SPAN * CASTER_GROUP, cover.is_none());
                     continue;
-                }
+                };
                 for (j, block) in children.chunks(BRANCH).enumerate() {
                     let begin = offset + j * BRANCH * CASTER_GROUP;
-                    let cover = volume.classify::<true>(&segment[1 + j]);
-                    if cover != Coverage::Boundary {
-                        visit(begin, BRANCH * CASTER_GROUP, cover == Coverage::Outside);
+                    let cover = volume.classify::<true>(&segment[1 + j], segment_mask);
+                    let Some(block_mask) = cover.filter(|&mask| mask != 0) else {
+                        visit(begin, BRANCH * CASTER_GROUP, cover.is_none());
                         continue;
-                    }
+                    };
                     for (k, child) in block.iter().enumerate() {
                         visit(
                             begin + k * CASTER_GROUP,
                             CASTER_GROUP,
-                            volume.disjoint(child),
+                            volume.classify::<false>(child, block_mask).is_none(),
                         );
                     }
                 }
@@ -148,12 +148,8 @@ impl Layer {
     }
 }
 
-#[derive(PartialEq)]
-enum Coverage {
-    Outside,
-    Inside,
-    Boundary,
-}
+const PLANES: u16 = (1 << 6) - 1;
+const ALL: u16 = (1 << 9) - 1;
 
 struct Axis {
     coeff: [f64; 3],
@@ -168,14 +164,29 @@ struct Volume {
 }
 
 impl Volume {
-    // 粗判用父盒最大支撑点排除整段。只有最小支撑点也在每个半空间内，
-    // 且三个世界轴投影全部落在区间内时，才直接保留整段。小组只需要判外。
-    fn classify<const COARSE: bool>(&self, bounds: &Bounds) -> Coverage {
-        if !self.frustum.intersects(bounds) {
-            return Coverage::Outside;
+    // None 表示严格分离。父盒完全落入的半空间或轴区间也包含全部子盒，
+    // 仅将尚未证实的位传给下层。判外仍然逐盒使用原有的保守余量。
+    fn classify<const COARSE: bool>(&self, bounds: &Bounds, mut mask: u16) -> Option<u16> {
+        let mut planes = mask & PLANES;
+        if planes != 0 {
+            let threshold = self.frustum.outside_threshold(bounds);
+            while planes != 0 {
+                let index = planes.trailing_zeros() as usize;
+                planes &= planes - 1;
+                let plane = &self.frustum.planes[index];
+                if super::Frustum::support::<true>(plane, bounds) < threshold {
+                    return None;
+                }
+                if COARSE && super::Frustum::support::<false>(plane, bounds) >= 0. {
+                    mask &= !(1 << index);
+                }
+            }
         }
-        let mut inside = COARSE;
-        for axis in &self.axes {
+        let mut axes = mask >> 6;
+        while axes != 0 {
+            let index = axes.trailing_zeros() as usize;
+            axes &= axes - 1;
+            let axis = &self.axes[index];
             let mut min = axis.base;
             let mut max = axis.base;
             for (j, c) in axis.coeff.into_iter().enumerate() {
@@ -188,32 +199,18 @@ impl Volume {
                 max += f64::from(b) * c;
             }
             if max < axis.lo || min > axis.hi {
-                return Coverage::Outside;
+                return None;
             }
-            inside &= min >= axis.lo && max <= axis.hi;
+            if COARSE && min >= axis.lo && max <= axis.hi {
+                mask &= !(1 << (6 + index));
+            }
         }
-        if inside
-            && self.frustum.planes.iter().all(|p| {
-                let mut distance = p[3];
-                for (axis, &coefficient) in p[..3].iter().enumerate() {
-                    let support = if coefficient < 0.0 {
-                        bounds.max[axis]
-                    } else {
-                        bounds.min[axis]
-                    };
-                    distance += support * coefficient;
-                }
-                distance >= 0.
-            })
-        {
-            Coverage::Inside
-        } else {
-            Coverage::Boundary
-        }
+        Some(mask)
     }
 
+    #[cfg(test)]
     fn disjoint(&self, bounds: &Bounds) -> bool {
-        self.classify::<false>(bounds) == Coverage::Outside
+        self.classify::<false>(bounds, ALL).is_none()
     }
 }
 

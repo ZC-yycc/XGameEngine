@@ -1,11 +1,15 @@
-//! 每个视口独立保存上一帧刚体姿态。只把发生相对运动的表面送入运动附件。
+//! 每个视口独立保存上一帧姿态与形变权重。只把发生相对运动的表面送入运动附件。
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::super::camera::{mul, Mat4};
 use crate::draw::DrawList;
+use crate::morph;
 use crate::{GpuContext, GpuMeshCache, MeshCache};
 use xgc_base::EntityId;
+
+#[cfg(test)]
+mod tests;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -22,10 +26,19 @@ struct Pose {
     matrix: Mat4,
 }
 
+fn write_instance(bytes: &mut Vec<u8>, now: Mat4, previous: Mat4) {
+    for matrix in [now, previous] {
+        bytes.extend_from_slice(matrix.map(f32::to_le_bytes).as_flattened());
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Motion {
     previous: Vec<Pose>,
     current: Vec<Pose>,
+    weights: HashMap<EntityId, Vec<f32>>,
+    next_weights: HashMap<EntityId, Vec<f32>>,
+    positions: Vec<u8>,
     bytes: Vec<u8>,
     surface: Option<Surface>,
 }
@@ -37,6 +50,13 @@ struct Surface {
     camera: wgpu::Buffer,
     bind: wgpu::BindGroup,
     instances: wgpu::Buffer,
+    shapes: Option<ShapeStream>,
+}
+
+struct ShapeStream {
+    pipeline: wgpu::RenderPipeline,
+    bind: wgpu::BindGroup,
+    buffer: wgpu::Buffer,
 }
 
 pub(super) struct Frame<'a> {
@@ -51,6 +71,8 @@ pub(super) struct Frame<'a> {
 impl Motion {
     pub fn forget(&mut self) {
         self.previous.clear();
+        self.weights.clear();
+        self.next_weights.clear();
     }
 
     pub fn rebase(&mut self, delta: [f64; 3]) {
@@ -72,14 +94,16 @@ impl Motion {
         let mut groups: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
         let mut old = 0;
         self.current.clear();
+        self.next_weights.clear();
         // DrawList 按持久编号排好序。并排推进，避免删除、重排、模型或 LOD 切换串用姿态。
         for item in &geometry.list.items {
-            if item.pose.is_some()
-                || item.animation.is_some()
-                || item.animated_morph.is_some()
-                || !item.morph_weights.is_empty()
-            {
+            if item.pose.is_some() || (item.animation.is_some() && item.animated_morph.is_none()) {
                 continue;
+            }
+            // 只记录显式权重。缺省值在需要绘制时按同一驻留模型解析。
+            let weights = morph::weight_source(item);
+            if let Some(values) = weights {
+                self.next_weights.insert(item.entity, values.to_vec());
             }
             while old < self.previous.len() && self.previous[old].entity < item.entity {
                 old += 1;
@@ -87,7 +111,9 @@ impl Motion {
             if let Some(last) = self.previous.get(old) {
                 if frame.previous.is_some()
                     && last.entity == item.entity
-                    && last.matrix != item.transform
+                    && (last.matrix != item.transform
+                        || ((!self.weights.is_empty() || weights.is_some())
+                            && self.weights.get(&item.entity).map(Vec::as_slice) != weights))
                     && last.model == item.model
                 {
                     groups
@@ -103,29 +129,83 @@ impl Motion {
             });
         }
         self.bytes.clear();
+        self.positions.clear();
         let mut draws = Vec::with_capacity(groups.len());
         if let Some(projection) = frame.previous {
             let mut groups: Vec<_> = groups.into_iter().collect();
             groups.sort_unstable_by_key(|(_, rows)| rows[0].0);
             for (key, rows) in groups {
+                let Some(source) = geometry.cpu.resident(key) else {
+                    continue;
+                };
+                if source.morph.is_some() {
+                    for (now, prior) in rows {
+                        let current = &self.current[now];
+                        let old = &self.previous[prior];
+                        let active = morph::resolve_weights(
+                            source,
+                            self.next_weights.get(&current.entity).map(Vec::as_slice),
+                        );
+                        let last = morph::resolve_weights(
+                            source,
+                            self.weights.get(&old.entity).map(Vec::as_slice),
+                        );
+                        if active == last && current.matrix == old.matrix {
+                            continue;
+                        }
+                        // 主通道在零权重时重新使用共享网格，过零的两帧也要计算运动。
+                        let deformed = morph::has_displacement(active.as_deref())
+                            .then(|| morph::deformation_key(current.entity, key));
+                        let Some(mesh) = geometry.gpu.get(deformed.as_deref().unwrap_or(key))
+                        else {
+                            continue;
+                        };
+                        let previous = if active == last {
+                            None
+                        } else {
+                            let start = self.positions.len() as u64;
+                            let end = start + u64::from(mesh.vertices) * 12;
+                            if mesh.vertices == 0
+                                || mesh.vertices as usize != source.positions.len()
+                                || end > gpu.device().limits().max_buffer_size
+                            {
+                                continue;
+                            }
+                            for vertex in source.deformed_positions(last.as_deref(), None).iter() {
+                                self.positions
+                                    .extend_from_slice(vertex.map(f32::to_le_bytes).as_flattened());
+                            }
+                            Some(start..end)
+                        };
+                        let instance = (self.bytes.len() / 128) as u32;
+                        // 形变时先在同一世界邻域判断每个顶点有没有移动。
+                        // 只变矩阵时沿用刚体管线，提前合成上帧裁剪矩阵。
+                        let prior = if previous.is_some() {
+                            old.matrix
+                        } else {
+                            mul(projection, old.matrix)
+                        };
+                        write_instance(&mut self.bytes, current.matrix, prior);
+                        draws.push((mesh, instance..instance + 1, previous));
+                    }
+                    continue;
+                }
                 let Some(mesh) = geometry.gpu.get(key) else {
                     continue;
                 };
-                if geometry.cpu.resident(key).is_none_or(|m| m.morph.is_some()) {
-                    continue;
-                }
                 let start = (self.bytes.len() / 128) as u32;
                 for (now, prior) in rows {
-                    let old_clip = mul(projection, self.previous[prior].matrix);
-                    for matrix in [self.current[now].matrix, old_clip] {
-                        self.bytes
-                            .extend_from_slice(matrix.map(f32::to_le_bytes).as_flattened());
-                    }
+                    write_instance(
+                        &mut self.bytes,
+                        self.current[now].matrix,
+                        mul(projection, self.previous[prior].matrix),
+                    );
                 }
-                draws.push((mesh, start..(self.bytes.len() / 128) as u32));
+                draws.push((mesh, start..(self.bytes.len() / 128) as u32, None));
             }
         }
         std::mem::swap(&mut self.current, &mut self.previous);
+        std::mem::swap(&mut self.next_weights, &mut self.weights);
         if draws.is_empty() {
             return None;
         }
@@ -141,16 +221,33 @@ impl Motion {
         if surface.instances.size() < len {
             surface.instances = instances(device, len);
         }
-        let mut camera = [0_f32; 20];
+        let mut camera = [0_f32; 36];
         camera[..16].copy_from_slice(&geometry.projection);
         camera[16..18].copy_from_slice(&[1. / frame.size.0 as f32, 1. / frame.size.1 as f32]);
-        camera[18..].copy_from_slice(&frame.jitter);
+        camera[18..20].copy_from_slice(&frame.jitter);
+        camera[20..].copy_from_slice(&frame.previous.unwrap());
         gpu.queue().write_buffer(
             &surface.camera,
             0,
             camera.map(f32::to_le_bytes).as_flattened(),
         );
         gpu.queue().write_buffer(&surface.instances, 0, &self.bytes);
+        if !self.positions.is_empty() {
+            let size = self.positions.len() as u64;
+            let shapes = surface.shapes.get_or_insert_with(|| {
+                let (pipeline, bind) =
+                    Surface::pipeline(device, frame.samples, &surface.camera, true);
+                ShapeStream {
+                    pipeline,
+                    bind,
+                    buffer: instances(device, size),
+                }
+            });
+            if shapes.buffer.size() < size {
+                shapes.buffer = instances(device, size);
+            }
+            gpu.queue().write_buffer(&shapes.buffer, 0, &self.positions);
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("xgc-rigid-motion-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -172,7 +269,21 @@ impl Motion {
         pass.set_pipeline(&surface.pipeline);
         pass.set_bind_group(0, &surface.bind, &[]);
         pass.set_vertex_buffer(1, surface.instances.slice(..));
-        for (mesh, range) in draws {
+        let mut morphing = false;
+        for (mesh, range, previous) in draws {
+            if let Some(slice) = previous {
+                let shapes = surface.shapes.as_ref().unwrap();
+                if !morphing {
+                    pass.set_pipeline(&shapes.pipeline);
+                    pass.set_bind_group(0, &shapes.bind, &[]);
+                }
+                pass.set_vertex_buffer(2, shapes.buffer.slice(slice));
+                morphing = true;
+            } else if morphing {
+                pass.set_pipeline(&surface.pipeline);
+                pass.set_bind_group(0, &surface.bind, &[]);
+                morphing = false;
+            }
             pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             if let Some(index) = &mesh.index_buffer {
                 index.bind(&mut pass);
@@ -214,33 +325,44 @@ pub(super) fn target(device: &wgpu::Device, size: (u32, u32), samples: u32) -> w
 }
 
 impl Surface {
-    fn new(device: &wgpu::Device, size: (u32, u32), samples: u32, len: u64) -> Self {
+    fn pipeline(
+        device: &wgpu::Device,
+        samples: u32,
+        camera: &wgpu::Buffer,
+        morph: bool,
+    ) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("xgc-rigid-motion"),
             source: wgpu::ShaderSource::Wgsl(include_str!("motion.wgsl").into()),
         });
+        let buffers = [
+            wgpu::VertexBufferLayout {
+                array_stride: 12,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+            },
+            wgpu::VertexBufferLayout {
+                array_stride: 128,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4,
+                    5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
+                ],
+            },
+            wgpu::VertexBufferLayout {
+                array_stride: 12,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![9 => Float32x3],
+            },
+        ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("xgc-rigid-motion"),
             layout: None,
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs"),
+                entry_point: Some(if morph { "vs_morph" } else { "vs" }),
                 compilation_options: Default::default(),
-                buffers: &[
-                    wgpu::VertexBufferLayout {
-                        array_stride: 12,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                    },
-                    wgpu::VertexBufferLayout {
-                        array_stride: 128,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![
-                            1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4,
-                            5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
-                        ],
-                    },
-                ],
+                buffers: &buffers[..if morph { 3 } else { 2 }],
             },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -256,7 +378,7 @@ impl Surface {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs"),
+                entry_point: Some(if morph { "fs_morph" } else { "fs" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: FORMAT,
@@ -267,12 +389,6 @@ impl Surface {
             multiview: None,
             cache: None,
         });
-        let camera = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("xgc-motion-camera"),
-            size: 80,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("xgc-motion-camera"),
             layout: &pipeline.get_bind_group_layout(0),
@@ -281,9 +397,21 @@ impl Surface {
                 resource: camera.as_entire_binding(),
             }],
         });
+        (pipeline, bind)
+    }
+
+    fn new(device: &wgpu::Device, size: (u32, u32), samples: u32, len: u64) -> Self {
+        let camera = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("xgc-motion-camera"),
+            size: 144,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let (pipeline, bind) = Self::pipeline(device, samples, &camera, false);
         Self {
             size,
             pipeline,
+            shapes: None,
             camera,
             bind,
             instances: instances(device, len),

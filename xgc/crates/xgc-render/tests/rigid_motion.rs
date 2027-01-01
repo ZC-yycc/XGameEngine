@@ -69,6 +69,21 @@ fn moving_coplanar_materials_follow_their_entities() {
         std::fs::write(dir.join("device.txt"), format!("{:?}", gpu.adapter_info())).unwrap();
     }
     let projection = orthographic_rh(-64., 64., -64., 64., 1., 2048.);
+    // 参考图使用同一机位、实际材质和显示转换。关闭抖动，每轴采八个子像素。
+    let mut reference = capture.as_ref().map(|dir| {
+        let mut renderer = Renderer::new(MeshCache::new("."));
+        renderer.set_sample_count(1);
+        let large = gpu
+            .create_resource(&ResourceDesc::texture2d(
+                "coplanar-reference",
+                "rgba8unorm",
+                1024,
+                1024,
+                vec![ResourceUsage::ColorAttachment],
+            ))
+            .unwrap();
+        (dir, renderer, large)
+    });
     let mut errors = [0_u64; 2];
     let mut accumulated = 0;
     for frame in 0_i32..if capture.is_some() { 96 } else { 24 } {
@@ -107,6 +122,13 @@ fn moving_coplanar_materials_follow_their_entities() {
             } else {
                 accumulated += usize::from(control != still);
             }
+        }
+        if let Some((dir, renderer, large)) = &mut reference {
+            let surface = large.as_texture().unwrap();
+            let view = SceneView::new(surface, (projection, [0.; 3]));
+            assert_eq!(renderer.render_view(&gpu, &world, view).unwrap().draws, 32);
+            let data = gpu.read_texture_rgba8(surface, 1024, 1024).unwrap();
+            std::fs::write(dir.join(format!("{frame}-reference.rgba")), data).unwrap();
         }
     }
     eprintln!("同深度条带逐通道绝对差 {errors:?}，静止历史混合帧数 {accumulated}");

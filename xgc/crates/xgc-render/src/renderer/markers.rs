@@ -15,6 +15,10 @@ pub struct RigidPackTimings {
     /// 与 tasks 同序，每项为执行线程在任务前后的累计周期、内核和用户时间。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clocks: Vec<[[u64; 3]; 2]>,
+    /// 从建立投射体段盒前开始计时。每级依次记录剔除数、压实段数、索引上传字节、
+    /// 选择开始、选择完成、编码完成、上传完成的相对纳秒。顺序索引没有后两段成本。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cascades: Vec<[u64; 7]>,
     #[serde(skip)]
     pub(super) clock: Option<fn() -> [u64; 3]>,
 }
