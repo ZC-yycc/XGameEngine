@@ -304,6 +304,7 @@ pub(super) struct Visibility {
     main: Indices,
     sun: [Indices; SHADOW_CASCADES],
     rigid_sun: [cascade::Layer; SHADOW_CASCADES],
+    caster_spans: Vec<Bounds>,
     captured_skips: Vec<usize>,
     scratch: Scratch,
 }
@@ -380,6 +381,7 @@ impl Visibility {
         self.captured_skips.clear();
         if self.groups.is_empty() {
             if let Some(rigid) = rigid {
+                cascade::collect_spans(&rigid, &mut self.caster_spans);
                 if self.capture.is_some() {
                     self.captured_skips
                         .resize(rigid.groups.iter().map(Vec::len).sum(), 0);
@@ -394,7 +396,7 @@ impl Visibility {
                         .capture
                         .is_some()
                         .then_some(self.captured_skips.as_mut_slice());
-                    layer.prepare(matrix, &rigid, capture);
+                    layer.prepare(matrix, &rigid, &self.caster_spans, capture);
                     if !layer.runs.is_empty() {
                         let bytes = &mut self.scratch.bytes;
                         bytes.clear();

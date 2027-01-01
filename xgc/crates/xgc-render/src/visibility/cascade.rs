@@ -13,6 +13,27 @@ pub(crate) struct RigidCasters<'a> {
     pub(crate) chunks: &'a [Bounds],
 }
 
+// 分段只引用当前帧的连续小组。每个模型各自收尾，不合并跨模型或跨任务的盒子。
+const SPAN: usize = 128 / CASTER_GROUP;
+
+pub(super) fn collect_spans(rigid: &RigidCasters<'_>, output: &mut Vec<Bounds>) {
+    output.clear();
+    let mut chunks = rigid.chunks;
+    for rows in rigid.groups {
+        let (group, rest) = chunks.split_at(rows.len().div_ceil(CASTER_GROUP));
+        chunks = rest;
+        output.extend(group.chunks(SPAN).map(|segment| {
+            let mut bounds = segment[0];
+            for part in &segment[1..] {
+                bounds.union_point(part.min);
+                bounds.union_point(part.max);
+            }
+            bounds
+        }));
+    }
+    debug_assert!(chunks.is_empty());
+}
+
 #[derive(Default)]
 pub(super) struct Layer {
     pub(super) clear_only: bool,
@@ -35,12 +56,13 @@ impl Layer {
         &mut self,
         matrix: Mat4,
         rigid: &RigidCasters<'_>,
+        mut spans: &[Bounds],
         mut capture: Option<&mut [usize]>,
     ) {
-        let Some(disjoint) = volume(matrix, rigid.scene) else {
+        let Some(volume) = volume(matrix, rigid.scene) else {
             return;
         };
-        if disjoint(&rigid.scene) {
+        if volume.disjoint(&rigid.scene) {
             self.clear_only = true;
             self.culled = rigid.groups.iter().map(Vec::len).sum();
             if let Some(counts) = capture {
@@ -56,20 +78,38 @@ impl Layer {
             chunks = rest;
             let begin = kept;
             let mut start = None;
-            for (i, bounds) in group.iter().enumerate() {
-                let offset = i * CASTER_GROUP;
-                if disjoint(bounds) {
+            let mut visit = |offset: usize, count: usize, skip: bool| {
+                let len = count.min(rows.len() - offset);
+                if skip {
                     if let Some(a) = start.take() {
                         self.runs.push(a..first + offset as u32);
                     }
                     if let Some(counts) = capture.as_deref_mut() {
-                        for &row in &rows[offset..(offset + CASTER_GROUP).min(rows.len())] {
+                        for &row in &rows[offset..offset + len] {
                             counts[row as usize] += 1;
                         }
                     }
                 } else {
                     start.get_or_insert(first + offset as u32);
-                    kept += CASTER_GROUP.min(rows.len() - offset) as u32;
+                    kept += len as u32;
+                }
+            };
+            for (i, children) in group.chunks(SPAN).enumerate() {
+                let offset = i * SPAN * CASTER_GROUP;
+                let (bounds, rest) = spans.split_first().unwrap();
+                spans = rest;
+                match volume.classify::<true>(bounds) {
+                    Coverage::Outside => visit(offset, SPAN * CASTER_GROUP, true),
+                    Coverage::Inside => visit(offset, SPAN * CASTER_GROUP, false),
+                    Coverage::Boundary => {
+                        for (j, child) in children.iter().enumerate() {
+                            visit(
+                                offset + j * CASTER_GROUP,
+                                CASTER_GROUP,
+                                volume.disjoint(child),
+                            );
+                        }
+                    }
                 }
             }
             if let Some(a) = start {
@@ -81,7 +121,7 @@ impl Layer {
             self.slots.push(begin..kept);
             first += rows.len() as u32;
         }
-        debug_assert!(chunks.is_empty());
+        debug_assert!(chunks.is_empty() && spans.is_empty());
         self.clear_only = kept == 0;
         self.culled = (first - kept) as usize;
         if self.runs.len() == self.slots.len() {
@@ -92,9 +132,75 @@ impl Layer {
     }
 }
 
+#[derive(PartialEq)]
+enum Coverage {
+    Outside,
+    Inside,
+    Boundary,
+}
+
+struct Axis {
+    coeff: [f64; 3],
+    base: f64,
+    lo: f64,
+    hi: f64,
+}
+
+struct Volume {
+    frustum: super::Frustum,
+    axes: [Axis; 3],
+}
+
+impl Volume {
+    // 粗判用父盒最大支撑点排除整段。只有最小支撑点也在每个半空间内，
+    // 且三个世界轴投影全部落在区间内时，才直接保留整段。小组只需要判外。
+    fn classify<const COARSE: bool>(&self, bounds: &Bounds) -> Coverage {
+        if !self.frustum.intersects(bounds) {
+            return Coverage::Outside;
+        }
+        let mut inside = COARSE;
+        for axis in &self.axes {
+            let mut min = axis.base;
+            let mut max = axis.base;
+            for (j, c) in axis.coeff.into_iter().enumerate() {
+                let a = f64::from(bounds.min[j]) * c;
+                let b = f64::from(bounds.max[j]) * c;
+                min += a.min(b);
+                max += a.max(b);
+            }
+            if max < axis.lo || min > axis.hi {
+                return Coverage::Outside;
+            }
+            inside &= min >= axis.lo && max <= axis.hi;
+        }
+        if inside
+            && self.frustum.planes.iter().all(|p| {
+                let mut distance = p[3];
+                for (axis, &coefficient) in p[..3].iter().enumerate() {
+                    let support = if coefficient < 0.0 {
+                        bounds.max[axis]
+                    } else {
+                        bounds.min[axis]
+                    };
+                    distance += support * coefficient;
+                }
+                distance >= 0.
+            })
+        {
+            Coverage::Inside
+        } else {
+            Coverage::Boundary
+        }
+    }
+
+    fn disjoint(&self, bounds: &Bounds) -> bool {
+        self.classify::<false>(bounds) == Coverage::Outside
+    }
+}
+
 /// 先用完整场景估计矩阵相消前的误差上界。每级只计算一次裁剪面和世界轴，
 /// 分组与整层沿用同一保守余量。只接受完成有限仿射拟合的子盒。
-fn volume(matrix: Mat4, scene: Bounds) -> Option<impl Fn(&Bounds) -> bool> {
+fn volume(matrix: Mat4, scene: Bounds) -> Option<Volume> {
     if matrix[3] != 0.
         || matrix[7] != 0.
         || matrix[11] != 0.
@@ -140,27 +246,16 @@ fn volume(matrix: Mat4, scene: Bounds) -> Option<impl Fn(&Bounds) -> bool> {
         let guard = margin * (xy + n[2].abs());
         let lo = -xy + n[2].min(0.) - guard;
         let hi = xy + n[2].max(0.) + guard;
-        (
-            [0, 1, 2].map(|j| dot(n, column(j))),
-            dot(n, column(3)),
+        Axis {
+            coeff: [0, 1, 2].map(|j| dot(n, column(j))),
+            base: dot(n, column(3)),
             lo,
             hi,
-        )
+        }
     });
-    let frustum = super::Frustum::new(matrix);
-    Some(move |bounds: &Bounds| {
-        !frustum.intersects(bounds)
-            || axes.iter().any(|&(coeff, base, lo, hi)| {
-                let mut min = base;
-                let mut max = base;
-                for (j, c) in coeff.into_iter().enumerate() {
-                    let a = f64::from(bounds.min[j]) * c;
-                    let b = f64::from(bounds.max[j]) * c;
-                    min += a.min(b);
-                    max += a.max(b);
-                }
-                max < lo || min > hi
-            })
+    Some(Volume {
+        frustum: super::Frustum::new(matrix),
+        axes,
     })
 }
 
@@ -169,7 +264,7 @@ mod tests {
     use super::*;
 
     fn separated(matrix: Mat4, bounds: Bounds) -> bool {
-        volume(matrix, bounds).is_some_and(|test| test(&bounds))
+        volume(matrix, bounds).is_some_and(|test| test.disjoint(&bounds))
     }
 
     #[test]
@@ -192,7 +287,9 @@ mod tests {
         };
         let mut layer = Layer::default();
         let mut marked = vec![0; n as usize + 3];
-        layer.prepare(tilted(), &rigid, Some(&mut marked));
+        let mut spans = Vec::new();
+        collect_spans(&rigid, &mut spans);
+        layer.prepare(tilted(), &rigid, &spans, Some(&mut marked));
         let k = CASTER_GROUP as u32;
         assert_eq!(layer.slots, [0..2 * k, 2 * k..2 * k, 2 * k..2 * k + 2]);
         assert_eq!(layer.runs, [k..2 * k, 3 * k..4 * k, n..n, n + 1..n + 3]);
@@ -210,7 +307,8 @@ mod tests {
             chunks: &[far, inside, inside, inside, far, far, inside],
             ..rigid
         };
-        layer.prepare(tilted(), &rigid, None);
+        collect_spans(&rigid, &mut spans);
+        layer.prepare(tilted(), &rigid, &spans, None);
         assert!(layer.runs.is_empty());
         assert_eq!(layer.slots, [k..4 * k, n..n, n + 1..n + 3]);
         assert_eq!(layer.culled, CASTER_GROUP + 2);
@@ -219,9 +317,97 @@ mod tests {
             chunks: &[inside; 7],
             ..rigid
         };
-        layer.prepare(tilted(), &rigid, None);
+        collect_spans(&rigid, &mut spans);
+        layer.prepare(tilted(), &rigid, &spans, None);
         assert_eq!(layer.slots, [0..n, n..n + 1, n + 1..n + 3]);
         assert_eq!(layer.culled, 0);
+    }
+
+    #[test]
+    fn shared_spans_preserve_every_leaf_slot_after_motion_and_origin_changes() {
+        // 模型尾段不对齐，行号逆序。跨任务后仍按矩阵槽升序比较每层保留和跳过的集合。
+        let mut n = 0;
+        let groups: Vec<Vec<u32>> = [1, 7, 8, 9, 1031, 2055, 771, 2]
+            .into_iter()
+            .map(|len| {
+                let rows = (n..n + len).rev().collect();
+                n += len;
+                rows
+            })
+            .collect();
+        let mut spans = Vec::new();
+        let mut layer = Layer::default();
+        for shift in [0., 131072., -65536.] {
+            for step in 0..4 {
+                let mut scene = Bounds::EMPTY;
+                let mut chunks = Vec::new();
+                for group in &groups {
+                    for (i, _) in group.chunks(CASTER_GROUP).enumerate() {
+                        let z = match (i / 32 + step) % 4 {
+                            0 => 0.,
+                            1 => 10.,
+                            2 => {
+                                if i % 4 == 0 {
+                                    -6.
+                                } else {
+                                    0.
+                                }
+                            }
+                            _ => std::f32::consts::SQRT_2,
+                        } + shift;
+                        let bounds = Bounds {
+                            min: [-0.05, -0.05, z],
+                            max: [0.05, 0.05, z + 0.05],
+                        };
+                        scene.union_point(bounds.min);
+                        scene.union_point(bounds.max);
+                        chunks.push(bounds);
+                    }
+                }
+                let rigid = RigidCasters {
+                    scene,
+                    groups: &groups,
+                    chunks: &chunks,
+                };
+                collect_spans(&rigid, &mut spans);
+                for delta in [0., 0.7, -3., 20.] {
+                    let mut m = tilted();
+                    m[12] = -m[8] * (shift + delta);
+                    m[14] = 0.5 - m[10] * (shift + delta);
+                    let clip = volume(m, scene).unwrap();
+                    let mut skip = vec![0; n as usize];
+                    layer.reset();
+                    layer.prepare(m, &rigid, &spans, Some(&mut skip));
+                    let packed: Vec<_> = layer.runs.iter().cloned().flatten().collect();
+                    let mut expected = Vec::new();
+                    let mut leaves = chunks.iter();
+                    let mut slot = 0;
+                    for (index, rows) in groups.iter().enumerate() {
+                        expected.clear();
+                        for group in rows.chunks(CASTER_GROUP) {
+                            let outside = clip.disjoint(leaves.next().unwrap());
+                            for &row in group {
+                                assert_eq!(skip[row as usize], usize::from(outside));
+                                if !outside {
+                                    expected.push(slot);
+                                }
+                                slot += 1;
+                            }
+                        }
+                        let actual = layer.slots.get(index).cloned().unwrap_or(0..0);
+                        assert!(actual
+                            .map(|i| if packed.is_empty() {
+                                i
+                            } else {
+                                packed[i as usize]
+                            })
+                            .eq(expected.iter().copied()));
+                    }
+                    assert_eq!(layer.culled, skip.iter().sum::<usize>());
+                    assert_eq!(layer.clear_only, layer.culled == n as usize);
+                }
+            }
+        }
     }
 
     // X/Z 旋转 45°，光源 Z 压到 WebGPU 的 [0, 1]。
