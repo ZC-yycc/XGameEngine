@@ -701,6 +701,23 @@ python -B -X utf8 bench/engines/coast_trace.py bench/evidence/cell-town-rigid/pr
 python -B -X utf8 bench/engines/coast_trace.py bench/evidence/cell-town-rigid/profile-large.jsonl
 ```
 
+### 混合模型的变换更新
+
+沿用[混合刚体](#混合刚体的阴影与主绘制)的独占时段、同一份海岸材质和上两版实窗程序。从 `90d547b` 构建 `grid-mr.exe`。对 20,736 与 24,336 两档各跑五轮，程序每轮正反序交替。每个普通目录归档 `samples.jsonl`，探针目录归档 `profile.jsonl`，文件名均取目录名加 `.jsonl`，见[原始记录](evidence/coast-motion)。`tile-coast` 两档为另一次已撤掉的网格顺序实验，复现条件见[决策记录](../../Docs/决策记录.md#混合模型的变换更新)。
+
+```powershell
+foreach ($count in 20736,24336) {
+    $suffix = if ($count -eq 20736) { "" } else { "-large" }
+    python -B -X utf8 bench/engines/window_shadows.py "$work/mr-coast$suffix" "$work/grid-sky.exe" "$work/grid-sh.exe" "$work/grid-mr.exe" --count $count --identical --rounds 5 --surface crates/xgc-render/examples/coast --surface-all
+    if ($LASTEXITCODE) { throw 'coast' }
+}
+foreach ($count in 20736,24336) {
+    $suffix = if ($count -eq 20736) { "" } else { "-large" }
+    python -B -X utf8 bench/engines/coast_trace.py "$work/mr-profile$suffix" --programs "$work/grid-sh.exe" "$work/grid-mr.exe" --count $count --surface crates/xgc-render/examples/coast
+    if ($LASTEXITCODE) { throw 'profile' }
+}
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

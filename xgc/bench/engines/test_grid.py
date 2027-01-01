@@ -1537,6 +1537,32 @@ class GridTests(unittest.TestCase):
             else:
                 self.assertEqual(shots, long_run)
 
+    def test_mixed_transform_refresh_matches_both_prior_programs(self):
+        folder = "coast-motion"
+        old = EVIDENCE / "cell-town-rigid/coast.jsonl"
+        previous = json.loads(old.read_text().splitlines()[0])["binaries"]
+        head = json.loads((EVIDENCE / folder / "mr-coast.jsonl").read_text().splitlines()[0])
+        versions = ["grid-sky", "grid-sh", "grid-mr"]
+        binaries = head["binaries"]
+        self.assertEqual(list(binaries), versions)
+        self.assertEqual(len(set(binaries.values())), 3)
+        self.assertEqual({v: binaries[v] for v in versions[:2]}, previous)
+        for tag, count in (("", 20736), ("-large", 24336)):
+            shots = self.check_shadow_windows(f"{folder}/mr-coast{tag}", versions, binaries, count,
+                                              5, "coast", surface_all=True)
+            profile = f"{folder}/mr-profile{tag}"
+            self.assertEqual(shots, self.check_shadow_windows(profile, versions[1:],
+                {v: binaries[v] for v in versions[1:]}, count, 5, "coast", surface_all=True))
+            samples = coast_trace.analyze(EVIDENCE / (profile + ".jsonl"))
+            self.assertEqual([sum(t*60 > 1_000_000 for t, _ in samples[v]) for v in versions[1:]],
+                             [25, 32] if count == 20736 else [29, 25])
+            # 未采用的经度带排序实验也保留原始帧时，不把测量波动当成稳定改善。
+            trial = f"{folder}/tile-coast{tag}"
+            meta = json.loads((EVIDENCE / (trial + ".jsonl")).read_text().splitlines()[0])
+            self.assertEqual(meta["binaries"]["grid-mr"], binaries["grid-mr"])
+            self.assertEqual(shots, self.check_shadow_windows(trial, ["grid-mr", "grid-tile"],
+                                                              meta["binaries"], count, 5, "coast", surface_all=True))
+
     def check_town_grids(self, folder, versions):
         images = {}
         binaries = None
