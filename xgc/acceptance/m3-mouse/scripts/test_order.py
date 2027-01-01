@@ -3,7 +3,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from verify_order import PORT, VALLEY, trace_hashes
+from unittest.mock import patch
+
+from verify_order import PORT, VALLEY
+from verify_projects import FIRST, END, replay_scenes, trace_hashes
 
 
 class SceneOrder(unittest.TestCase):
@@ -24,6 +27,37 @@ class SceneOrder(unittest.TestCase):
                     read([*rows[:29], wrong, *rows[30:]])
             with self.assertRaises(AssertionError):
                 read(rows[:-1])
+
+    def test_same_final_hash_does_not_hide_wrong_scene_or_intermediate_state(self):
+        # 包中第二关只在中途出错，原生回放与最终摘要保持正确。
+        def play(_, name, path, frames, *args):
+            self.assertEqual((name, frames), ("xgc-player", "60"))
+            scene = args[1] if args[0] == "--scene" else FIRST
+            digest = "1" * 16 if scene == FIRST else "2" * 16
+            rows = ["step\tgeneration\tscene\tentities\tworld_hash"]
+            for step in range(1, 61):
+                change = step == 30 and path == package and scene == END
+                actual = FIRST if change and defect == "scene" else scene
+                state = "3" * 16 if change and defect == "hash" else digest
+                rows.append(f'{step}\t0\t"{actual}"\t1\t{state}')
+            args[-1].mkdir()
+            (args[-1] / "trace.txt").write_text("\n".join(rows), encoding="utf-8")
+            return f"frames=60 entities=1 scripts=0 hash={digest}"
+
+        with patch("verify_projects.run_binary", play), TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+
+            def check():
+                return replay_scenes(Path("bin"), source, package, FIRST, (FIRST, END),
+                                     "frames=60 entities=1 scripts=0")
+
+            defect = None
+            package = Path(directory) / "control"
+            self.assertEqual(check(), {FIRST: "1" * 16, END: "2" * 16})
+            for defect in ("scene", "hash"):
+                package = Path(directory) / defect
+                with self.subTest(defect=defect), self.assertRaisesRegex(AssertionError, "30"):
+                    check()
 
 
 if __name__ == "__main__":

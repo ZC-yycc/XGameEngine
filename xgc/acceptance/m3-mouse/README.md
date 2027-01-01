@@ -656,32 +656,33 @@ cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib focus_short
 
 ## 从空目录到两个场景
 
-在仓库根目录执行。第一组编辑器回归覆盖新建、打开、最近工程、重定位、切换草稿、同名文件、跨窗口修改与编号水位。新建后给实体挂载 Lua，检查方向和跳跃，再只改键位文件，重开验证原键失效、新键生效。[组包回归](../../crates/xgc-cli/tests/native_project_check/localization.rs)核对六语键名、重绑和缺文件时的旧包保护。第二组需要 GPU 和[已准备的 XGame](../../../README.md#编辑项目源码)，从只读加载的示例窗口开始，在三个独立空目录里操作按钮和输入框，保存两关、调整顺序、Play 并重开。检查 `$env:XGC_WINDOWS_OUTPUT` 的三档截图。
+**UI02 可执行。** [清单回归](../../crates/xgc-editor/src/scene_ops/tests/projects/catalog.rs)先复现 `0a38286` 的三种误操作。第二次拖动开始后，前一次仍能提交。移除再加入某行后，旧行号能移动别的场景。两次保存把入口改回原值后，旧草稿又能新建场景。现在只有当前拖动可以提交一次，保存清单变更后旧草稿立即失效。切换当前场景不丢清单草稿。取消、无变化保存、同名未登记文件与外部修改分别核对文件、编号、选择和历史。
 
-新建回归覆盖目标原先非空和请求保存时被占用。复核原场景逐字节未变、撤销仍可用、用户文件无变化。检查三档 `new-blocked`、`new-picker`、`new-bottom`、`new-side`、`new-max`，验证选子目录后能输入多语言名称，切换、关闭并找回窗口后创建结果与预览相同。
-
-最近工程回归用三个同名目录和一个失效路径核对三档 `recent-all`、`recent-filter`、`recent-side`、`recent-max`。只固定检索到的目录，重启后核对顺序。将目标移走并在同一位置创建另一个游戏，核对 `recent-blocked` 保留原会话，`recent-refreshed` 显示新 ID。另测确认期间换源、两窗口交错固定、搬迁后重新定位和历史文件加锁失败。
+在仓库根按[同机互斥](../../../tools/README.md#同机验证互斥)使用本树工具。Windows 在隔离配置下准备[原生 XGame](../../../README.md#编辑项目源码)并指定 `XGC_SAVE_PROJECT`。示例只读，两个输出目录均须为空。工程名中的 1280、1440、1920 在本轮分别标记按名称下移、拖到行后与拖到行前，实窗尺寸留待新工作区验证。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::projects::
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_project_check new_project_controls
-cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-cli -p xgc-editor -p xgc-player
-$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
-$env:XGC_CREATE_OUTPUT = (New-Item -ItemType Directory -Path "tmp/projects-$([guid]::NewGuid())" -Force).FullName
-$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "$env:XGC_CREATE_OUTPUT-shots").FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_folder_review_three_sizes -- --ignored
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib recent_sources_three_sizes -- --ignored
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_workflow_at_three_widths -- --ignored
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CREATE_OUTPUT "$env:XGC_CREATE_OUTPUT-check" --windows
-$env:XGC_ORDER_OUTPUT = (New-Item -ItemType Directory -Path "$env:XGC_CREATE_OUTPUT-order").FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib scene_drag_at_three_sizes -- --ignored
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_order.py $env:XGC_ORDER_OUTPUT "$env:XGC_ORDER_OUTPUT-check" --bin xgc/target/debug --windows
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- scene_ops::tests::projects::
+if ($LASTEXITCODE) { throw '工程回归失败' }
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-cli -p xgc-editor -p xgc-player --bins
+if ($LASTEXITCODE) { throw '构建失败' }
+$kit = (Resolve-Path xgc/target/debug).Path
+$root = (New-Item -ItemType Directory -Path "outputs/UI02/scenes-$([guid]::NewGuid())").FullName
+$env:XGC_CREATE_OUTPUT = (New-Item -ItemType Directory -Path "$root/dual-scene").FullName
+$env:XGC_ORDER_OUTPUT = (New-Item -ItemType Directory -Path "$root/order-scene").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored --nocapture catalog_session_xgame_
+if ($LASTEXITCODE) { throw '生成工程失败' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CREATE_OUTPUT "$root/dual-check" --bin $kit
+if ($LASTEXITCODE) { throw '双场景验证失败' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_order.py $env:XGC_ORDER_OUTPUT "$root/order-check" --bin $kit
+if ($LASTEXITCODE) { throw '四场景验证失败' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/test_order.py
+if ($LASTEXITCODE) { throw '回放负例失败' }
 ```
 
-[复验脚本](scripts/verify_projects.py)检查每个工程的两个实体、场景登记、默认入口、按名称加载、两种运行方式各 60 帧的状态和原工程文件。入口应位于构建顺序的第二项。Windows 的 `--windows` 另需 Pillow、空闲图形桌面与 100% 缩放。它在副本中把第一项设为入口，退出后从另一个进程的最近列表重开，验证 Play 期间不能编辑、Stop 后保存只改变新入口。省略此参数仅执行文件和回放检查。详见[实测记录](../../../Docs/决策记录.md#验证与测量)。
+[双场景](scripts/verify_projects.py)默认进入索引第二项，显式改入口只改变重开选择。[四场景](scripts/verify_order.py)入口没有索引，仍能按登记名启动。三个空世界哈希相同，逐帧核对步号、代际、场景名与状态。原生工程和独立包共 48 段，每段 60 帧。原脚本仅比对双场景末帧，曾放过第 30 帧的错选与状态偏差，[负例](scripts/test_order.py)现覆盖两者及漏步。
 
-场景排序另建三份四场景工程。检查 `scene-list`、`scene-preview`、`scene-drop`、`scene-side`、`scene-max`、`scene-unindexed` 的拖动线、启动标记和数量。[回放脚本](scripts/verify_order.py)读包内清单，逐个按名对照启动与回放。三个空场景的状态哈希相同，须逐步检查 60 步的场景名、代际和状态，另用[错选负例](scripts/test_order.py)拦截中途选错和漏步。Windows 的 `--windows` 会短暂置前测试窗口并操作鼠标，分别取消和保存一次换序，在副本上检查仅清单变化。省略该选项可以只做打包和选关对照。
+**实窗待验。** UI21 在三档尺寸验证新建、最近工程、同名目录、失效重定位、重新指定入口与重启。验证新工程方向、跳跃和 Lua 重绑，另见[组包回归](../../crates/xgc-cli/tests/native_project_check/localization.rs)。UI22 复核拖动提示、越界、Esc、边缘滚动、停靠、最大化及无索引入口。UI24 在副本上跨进程重开，Play 时阻止编辑，Stop 后只保存当前场景。两个脚本的 `--windows` 仍待接新操作，旧坐标和截图不作为页面目标。
 
 ## 从空目录制作收集关
 

@@ -152,6 +152,8 @@ pub struct EditorState {
     reference_return: Option<Box<resource_ops::selection::Trail>>,
     /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
     project_context: Arc<()>,
+    /// 同一工程内多次保存后即使入口和顺序改回原值，旧清单草稿也不能再次提交。
+    catalog_revision: Arc<()>,
     opened_project: Option<Box<scene_ops::project::Opened>>,
     project_copy: Option<Box<scene_ops::copy::Session>>,
     leave: scene_ops::draft::Session,
@@ -193,6 +195,7 @@ impl EditorState {
             resource_picker: None,
             reference_return: None,
             project_context: Arc::new(()),
+            catalog_revision: Arc::new(()),
             opened_project: None,
             project_copy: None,
             leave: Default::default(),

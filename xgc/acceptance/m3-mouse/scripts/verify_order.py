@@ -2,74 +2,28 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
-import re
 import shutil
-import subprocess
 import time
 
-from verify_projects import snapshot
+from verify_projects import replay_scenes, run_binary, snapshot
 
 ENTRY, VALLEY, PORT, END = (f"levels/{name}.json" for name in ("启航", "河谷", "海港", "尾声"))
-
-
-def trace_hashes(trace, scene, final):
-    # 三个空场景的世界状态完全相同。必须核对每一步实际选中的名称，不能从哈希推断身份。
-    header, *lines = trace.read_text(encoding="utf-8").splitlines()
-    assert header.split("\t")[:5] == ["step", "generation", "scene", "entities", "world_hash"]
-    assert len(lines) == 60, (scene, len(lines))
-    hashes = []
-    for step, line in enumerate(lines, 1):
-        fields = line.split("\t")
-        assert len(fields) >= 5 and fields[:2] == [str(step), "0"], (scene, step, fields)
-        actual = json.loads(fields[2])
-        assert actual == scene, f"第 {step} 步场景不符，预期 {scene}，实际 {actual}"
-        assert re.fullmatch("[0-9a-f]{16}", fields[4]), (scene, step, fields[4])
-        hashes.append(fields[4])
-    assert hashes[-1] == final, (scene, hashes[-1], final)
-    return hashes
 
 
 def verify(binaries, project, out, indices):
     before = snapshot(project)
 
-    def run(name, *args):
-        exe = binaries / (name + (".exe" if os.name == "nt" else ""))
-        proc = subprocess.run([exe, *args], capture_output=True, text=True,
-                              encoding="utf-8", timeout=90)
-        assert proc.returncode == 0, (args, proc.stdout, proc.stderr)
-        return proc.stdout.strip()
-
-    traces = out.with_name(out.name + "-replay")
-    traces.mkdir(parents=True)
-    recording = traces / "input.txt"
-    recording.write_text("frames 60\n", encoding="utf-8")
-
-    def play(path, label, scene=None):
-        args = ["--scene", scene] if scene else []
-        target = traces / (label + "-" + (Path(scene).stem if scene else "default"))
-        response = run("xgc-player", path, "60", *args, "--replay", recording, target)
-        match = re.search(r"frames=60 .*hash=([0-9a-f]+)", response)
-        assert match, response
-        return trace_hashes(target / "trace.txt", scene or ENTRY, match[1])
-
-    check = run("xgc", "check", project)
+    check = run_binary(binaries, "xgc", "check", project)
     assert "scenes=4 " in check and "problems=0" in check, check
-    run("xgc", "pack", project, out)
+    run_binary(binaries, "xgc", "pack", project, out)
     content = json.loads((out / "cook.json").read_bytes())["content"]
     catalog = content["scene_catalog"]
     assert catalog["entry_scene"] == ENTRY
     assert catalog["build_order"] == indices, catalog
     assert {f["scene"] for f in catalog["files"]} == {ENTRY, VALLEY, PORT, END}
-    results = []
-    for label, path in [("source", project), ("packed", out)]:
-        baseline = play(path, label)
-        hashes = {name: play(path, label, name) for name in (ENTRY, VALLEY, PORT, END)}
-        assert hashes[ENTRY] == baseline and baseline[-1] != hashes[END][-1]
-        results.append(hashes)
-    assert results[0] == results[1] and snapshot(project) == before
-    final = {name: frames[-1] for name, frames in results[0].items()}
+    final = replay_scenes(binaries, project, out, ENTRY, (ENTRY, VALLEY, PORT, END), "frames=60 .*")
+    assert final[ENTRY] != final[END] and snapshot(project) == before
     print(project.name, "入口", ENTRY, "顺序", indices, "入包", len(final), final)
     return final
 

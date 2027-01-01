@@ -1,13 +1,14 @@
 //! 不依赖窗口，检查预览、提交、重定位和场景登记的完整文件结果。
 use super::*;
 use crate::scene_ops::{
-    catalog::{Edit, SceneList},
+    catalog::{DropAt, SceneList},
     form::ProjectForm,
     project::Template,
     recent::List,
 };
 use xgc_store::project::RecentProjects;
 
+mod catalog;
 mod collect;
 mod creation;
 mod location;
@@ -197,7 +198,7 @@ fn ordering_is_independent_of_startup_and_scene_history() {
     let tmp = Scratch::new();
     let mut state = create(&tmp.0, Template::Empty);
     let mut list = SceneList::open(&state).unwrap();
-    list.add = "结尾".into();
+    list.set_pending_name("结尾".into());
     list.save(&mut state).unwrap();
     assert!(!list.dirty());
     let manifest = tmp.0.join("project.xgc");
@@ -205,10 +206,13 @@ fn ordering_is_independent_of_startup_and_scene_history() {
     let before = fs::read(&manifest).unwrap();
     let draft = state.world().world_data();
     let drag = list.begin_drag(0).unwrap();
-    assert!(list.insertion(&drag, 0, true).is_none() && list.insertion(&drag, 2, false).is_none());
-    let change = list.insertion(&drag, 1, true).unwrap();
-    assert!(list.edit(change));
-    assert!(list.insertion(&drag, 1, false).is_none());
+    assert!(
+        list.insertion(&drag, DropAt::After(0)).is_none()
+            && list.insertion(&drag, DropAt::Before(2)).is_none()
+    );
+    assert_eq!(list.insertion(&drag, DropAt::After(1)), Some(1));
+    assert!(list.release(&drag, DropAt::After(1)));
+    assert!(list.insertion(&drag, DropAt::Before(1)).is_none());
     assert_eq!(list.rows()[0].scene, END);
     assert_eq!(fs::read(&manifest).unwrap(), before);
     list.save(&mut state).unwrap();
@@ -217,17 +221,17 @@ fn ordering_is_independent_of_startup_and_scene_history() {
     assert_eq!(saved.scene_catalog.build_order, [END, MAIN]);
     assert!(state.can_undo() && state.is_dirty());
     assert_eq!(state.world().world_data(), draft);
-    assert!(list.edit(Edit::Exclude(1)));
-    assert!(!list.edit(Edit::Include(END.into())));
-    assert!(!list.edit(Edit::Start("不存在".into())));
+    assert!(list.set_indexed(MAIN, false));
+    assert!(!list.set_indexed(END, true));
+    assert!(!list.set_startup("不存在"));
     assert_eq!(list.rows()[1].scene, MAIN);
     list.save(&mut state).unwrap();
     let saved = load_project(&manifest).unwrap().scene_catalog;
     assert_eq!(saved.entry_scene, MAIN);
     assert_eq!(saved.build_order, [END]);
     assert_eq!(saved.files.len(), 2);
-    assert!(list.edit(Edit::Include(MAIN.into())));
-    assert!(list.edit(Edit::Start(END.into())));
+    assert!(list.set_indexed(MAIN, true));
+    assert!(list.set_startup(END));
     list.save(&mut state).unwrap();
     assert_eq!(
         EditorState::open(&tmp.0).unwrap().current_scene(),
@@ -241,17 +245,17 @@ fn order_survives_scene_navigation_but_not_reopen_or_another_save() {
     let tmp = Scratch::new();
     let mut state = create(&tmp.0, Template::Empty);
     let mut first = SceneList::open(&state).unwrap();
-    first.add = "结尾".into();
+    first.set_pending_name("结尾".into());
     first.save(&mut state).unwrap();
     let mut second = SceneList::open(&state).unwrap();
     let drag = first.begin_drag(0).unwrap();
-    assert!(second.insertion(&drag, 1, true).is_none());
+    assert!(second.insertion(&drag, DropAt::After(1)).is_none());
     state.open_scene(END).unwrap();
-    assert!(first.edit(Edit::Start(END.into())));
+    assert!(first.set_startup(END));
     first.save(&mut state).unwrap();
-    second.add = "冲突".into();
+    second.set_pending_name("冲突".into());
     assert!(second.save(&mut state).is_err());
-    first.add = "旧决定".into();
+    first.set_pending_name("旧决定".into());
     let mut reopened = EditorState::open(&tmp.0).unwrap();
     assert!(first.save(&mut reopened).is_err());
     assert!(first.dirty() && second.dirty());
@@ -265,12 +269,20 @@ fn registration_preserves_reserved_ids_and_refuses_external_writes_and_play() {
     let path = tmp.0.join("project.xgc");
     let original = fs::read(&path).unwrap();
     let mut list = SceneList::open(&state).unwrap();
-    for bad in ["../outside", r"sub\level", "main", "a.prefab.json", ".."] {
-        list.add = bad.into();
+    for bad in [
+        "../outside",
+        r"sub\level",
+        "main",
+        "a.prefab.json",
+        "..",
+        "CON",
+        "a:stream",
+    ] {
+        list.set_pending_name(bad.into());
         assert!(list.save(&mut state).is_err());
     }
     assert_eq!(fs::read(&path).unwrap(), original);
-    list.add = "新关卡".into();
+    list.set_pending_name("新关卡".into());
     state.play(Default::default()).unwrap();
     assert!(list.save(&mut state).is_err());
     state.stop();
@@ -280,10 +292,10 @@ fn registration_preserves_reserved_ids_and_refuses_external_writes_and_play() {
     assert_eq!(load_project(&path).unwrap().next_entity_id, id.raw() + 1);
     let mut other = EditorState::open(&tmp.0).unwrap();
     let mut external = SceneList::open(&other).unwrap();
-    assert!(external.edit(Edit::Exclude(0)));
+    assert!(external.set_indexed(MAIN, false));
     external.save(&mut other).unwrap();
     let saved = fs::read(&path).unwrap();
-    list.add = "不能新建".into();
+    list.set_pending_name("不能新建".into());
     assert!(list.save(&mut state).is_err() && list.dirty());
     assert_eq!(fs::read(&path).unwrap(), saved);
     assert!(!tmp.0.join("scenes/不能新建.json").exists());

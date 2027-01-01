@@ -1,4 +1,4 @@
-"""对三档编辑器生成的双场景工程做只读体检，并在新目录核对原生与烘焙选关。"""
+"""对编辑器生成的双场景工程做只读体检，并在新目录核对原生与烘焙选关。"""
 import argparse
 import hashlib
 import json
@@ -18,24 +18,66 @@ def snapshot(root):
             for p in root.rglob("*") if p.is_file()}
 
 
+def trace_hashes(trace, scene, final):
+    # 不同场景可能包含相同的世界。必须核对每一步实际选中的名称，不能从哈希推断身份。
+    header, *lines = trace.read_text(encoding="utf-8").splitlines()
+    assert header.split("\t")[:5] == ["step", "generation", "scene", "entities", "world_hash"]
+    assert len(lines) == 60, (scene, len(lines))
+    hashes = []
+    for step, line in enumerate(lines, 1):
+        fields = line.split("\t")
+        assert len(fields) >= 5 and fields[:2] == [str(step), "0"], (scene, step, fields)
+        actual = json.loads(fields[2])
+        assert actual == scene, f"第 {step} 步场景不符，预期 {scene}，实际 {actual}"
+        assert re.fullmatch("[0-9a-f]{16}", fields[4]), (scene, step, fields[4])
+        hashes.append(fields[4])
+    assert hashes[-1] == final, (scene, hashes[-1], final)
+    return hashes
+
+
+def run_binary(binaries, name, *args):
+    exe = binaries / (name + (".exe" if os.name == "nt" else ""))
+    proc = subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", timeout=90)
+    assert proc.returncode == 0, (args, proc.stdout, proc.stderr)
+    return proc.stdout.strip()
+
+
+def replay_scenes(binaries, source, package, entry, scenes, summary):
+    traces = package.with_name(package.name + "-replay")
+    traces.mkdir(parents=True)
+    recording = traces / "input.txt"
+    recording.write_text("frames 60\n", encoding="utf-8")
+
+    def play(path, label, scene=None):
+        args = ["--scene", scene] if scene else []
+        target = traces / (label + "-" + (Path(scene).stem if scene else "default"))
+        response = run_binary(binaries, "xgc-player", path, "60", *args, "--replay", recording, target)
+        match = re.search(summary + r" hash=([0-9a-f]{16})\b", response)
+        assert match, response
+        return trace_hashes(target / "trace.txt", scene or entry, match[1])
+
+    original = {}
+    for label, path in [("source", source), ("packed", package)]:
+        baseline = play(path, label)
+        for scene in scenes:
+            frames = play(path, label, scene)
+            if scene == entry:
+                assert frames == baseline, (path, scene, "默认入口与显式选关不一致")
+            if label == "source":
+                original[scene] = frames
+            else:
+                for step, (a, b) in enumerate(zip(original[scene], frames, strict=True), 1):
+                    assert a == b, (scene, step, a, b)
+    return {scene: frames[-1] for scene, frames in original.items()}
+
+
 def verify(binaries, root, package):
-    def run(name, *args):
-        exe = binaries / (name + (".exe" if os.name == "nt" else ""))
-        return subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8",
-                              timeout=90, check=True).stdout.strip()
-
-    def play(folder, *args):
-        result = run("xgc-player", folder, "60", *args)
-        match = re.search(r"frames=60 entities=1 scripts=0 hash=([0-9a-f]+)", result)
-        assert match, result
-        return match[1]
-
     before = snapshot(root)
-    check = run("xgc", "check", root)
+    check = run_binary(binaries, "xgc", "check", root)
     assert "scenes=2 entities=2" in check and "problems=0" in check and "check: OK" in check, check
-    loaded = run("xgc-editor", root, "--headless")
+    loaded = run_binary(binaries, "xgc-editor", root, "--headless")
     assert loaded.replace("\\", "/").endswith(FIRST), loaded
-    run("xgc", "pack", root, package)
+    run_binary(binaries, "xgc", "pack", root, package)
     manifest = json.loads((package / "cook.json").read_bytes())
     controls = manifest["runtime"].get("input")
     assert controls == "input.ron", f"{root.name} 未随包登记基础键位"
@@ -45,15 +87,9 @@ def verify(binaries, root, package):
     assert content["next_entity_id"] == 3, content
     assert catalog["entry_scene"] == FIRST and catalog["build_order"] == [END, FIRST], catalog
     assert {f["scene"] for f in catalog["files"]} == {FIRST, END}
-    hashes = []
-    for folder in [root, package]:
-        entry = play(folder)
-        assert play(folder, "--scene", FIRST) == entry
-        other = play(folder, "--scene", END)
-        assert other != entry
-        hashes.append((entry, other))
-    assert hashes[0] == hashes[1] and snapshot(root) == before
-    return {"project": root.name, "entry": hashes[0][0], "other": hashes[0][1],
+    hashes = replay_scenes(binaries, root, package, FIRST, (FIRST, END), "frames=60 entities=1 scripts=0")
+    assert hashes[FIRST] != hashes[END] and snapshot(root) == before
+    return {"project": root.name, "entry": hashes[FIRST], "other": hashes[END],
             "input_sha256": before[Path(controls)][1].hex(), "check": check}
 
 
