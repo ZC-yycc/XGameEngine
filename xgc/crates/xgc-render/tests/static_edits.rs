@@ -194,7 +194,18 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
             2 => world.get_mut::<Material>(keys[1]).unwrap().base_color = [0., 1., 0., 1.],
             _ => *world.get_mut::<GlobalTransform>(keys[1]).unwrap() = pose([0., 0.5, 0.]),
         }
+        live.begin_rigid_pack_markers();
         let actual = draw(&mut live, &world, step < 2);
+        live.end_cpu_markers();
+        let pack = live.take_rigid_pack_timings();
+        if step < 2 {
+            assert!(pack.is_none());
+        } else {
+            let pack = pack.unwrap();
+            assert_eq!(pack.previous_bytes, if step == 2 { 0 } else { 3 * 96 });
+            assert_eq!(pack.requested_bytes, 3 * 96);
+            assert_eq!(pack.tasks.len(), 2);
+        }
         assert_eq!(
             live.last_batch_rebuilds().0,
             if step == 2 { 3 } else { 0 },
@@ -235,6 +246,38 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
     let changed = draw(&mut live, &world, false);
     assert_eq!(live.last_batch_rebuilds().0, 3);
     assert!(changed != rotated && changed == draw(&mut renderer(), &world, false));
+
+    // 关闭投影期间连续移动，主通道不能看到保留在工作区的旧矩阵。再开投影时全部重写。
+    env.lights[0].casts_shadow = false;
+    world.set_environment(env.clone());
+    let unlit = |r: &mut Renderer, w: &World| {
+        let stats = r.render(&gpu, &target, w).unwrap();
+        assert_eq!((stats.draw_calls, stats.directional_shadow_passes), (2, 0));
+        gpu.read_texture_rgba8(&target, 160, 120).unwrap()
+    };
+    let mut last = unlit(&mut live, &world);
+    for y in [0.4, -0.3] {
+        world.get_mut::<GlobalTransform>(keys[1]).unwrap().position[1] = y;
+        live.begin_rigid_pack_markers();
+        let next = unlit(&mut live, &world);
+        live.end_cpu_markers();
+        assert!(live.take_rigid_pack_timings().is_none());
+        assert!(last != next && next == unlit(&mut renderer(), &world));
+        last = next;
+    }
+    env.lights[0].casts_shadow = true;
+    world.set_environment(env);
+    live.begin_rigid_pack_markers();
+    let restored = live.render(&gpu, &target, &world).unwrap();
+    live.end_cpu_markers();
+    assert_eq!(restored.directional_shadow_passes, 4);
+    assert_eq!(
+        live.take_rigid_pack_timings().unwrap().previous_bytes,
+        3 * 96
+    );
+    assert!(
+        gpu.read_texture_rgba8(&target, 160, 120).unwrap() == draw(&mut renderer(), &world, false)
+    );
 }
 
 // 2,047 项走完整投射。增加一份重合球体触发大批次，范围与像素应当不变。

@@ -95,6 +95,7 @@ impl super::Renderer {
                             &self.workers,
                             self.markers.packing(),
                         )?;
+                        cache.instance_state = super::rigid::InstanceState::Full;
                         packed_casters = Some(casters);
                         Some(bounds)
                     }) {

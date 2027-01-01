@@ -163,7 +163,7 @@ struct StaticDrawCache {
     // 记录匹配的非空原型序号和行号，不持有跨帧引用。
     rows: Vec<(u32, u32)>,
     instances: Vec<u8>,
-    positions_only: bool,
+    instance_state: rigid::InstanceState,
     shapes: Vec<rigid::Shape>,
     boxes: Vec<Option<crate::shot::Bounds>>,
     selected: Option<xgc_base::EntityId>,
@@ -395,7 +395,7 @@ impl Renderer {
                 non_transform: world.non_transform_versions::<MeshRenderer>().collect(),
                 rows: Vec::new(),
                 instances: Vec::new(),
-                positions_only: false,
+                instance_state: rigid::InstanceState::Pending,
                 shapes: Vec::new(),
                 boxes: Vec::new(),
                 selected,
@@ -578,7 +578,7 @@ impl Renderer {
             positions_only: self
                 .static_draw_cache
                 .as_ref()
-                .is_some_and(|cache| cache.positions_only),
+                .is_some_and(|cache| cache.instance_state == rigid::InstanceState::PositionsOnly),
             markers: &mut self.markers,
             workers: &self.workers,
             view: scene_view,
@@ -588,8 +588,7 @@ impl Renderer {
             packed: self
                 .static_draw_cache
                 .as_ref()
-                .filter(|cache| !cache.instances.is_empty())
-                .map(|cache| cache.instances.as_slice()),
+                .and_then(StaticDrawCache::current_instances),
             meshes: &mut self.meshes,
             gpu_meshes: &mut self.gpu_meshes,
             view_proj,

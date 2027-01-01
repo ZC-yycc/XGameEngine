@@ -32,7 +32,19 @@ impl Shape {
     }
 }
 
+// 缓冲长度只反映已初始化的空间。混合模型可能跳过阴影阶段，不能用长度判断本帧是否可读。
+#[derive(PartialEq, Eq)]
+pub(super) enum InstanceState {
+    Pending,
+    Full,
+    PositionsOnly,
+}
+
 impl StaticDrawCache {
+    pub(super) fn current_instances(&self) -> Option<&[u8]> {
+        (self.instance_state != InstanceState::Pending).then_some(self.instances.as_slice())
+    }
+
     pub(super) fn refresh_transforms(
         &mut self,
         world: &World,
@@ -94,8 +106,8 @@ impl StaticDrawCache {
         self.versions
             .extend(world.archetype_versions::<MeshRenderer>());
         let Some(local) = local else {
-            // 本帧若关闭方向光，不会进入阴影拟合，主绘制不能读到上一帧的分组数据。
-            self.instances.clear();
+            // 保留整段空间供后续覆盖，避免按帧清零。没有方向光时由主通道自行打包。
+            self.instance_state = InstanceState::Pending;
             // 混合模型没有统一局部盒，各组按自己的槽序打包。这里只有矩阵需要更新。
             let update = |items: &mut [crate::draw::DrawItem], rows: &[(u32, u32)]| {
                 for (item, &(group, row)) in items.iter_mut().zip(rows) {
@@ -190,7 +202,11 @@ impl StaticDrawCache {
                 bases,
             )
         };
-        self.positions_only = !changed_basis;
+        self.instance_state = if changed_basis {
+            InstanceState::Full
+        } else {
+            InstanceState::PositionsOnly
+        };
         markers.mark("rigid");
         visibility.regroup(self.boxes.iter().copied());
         markers.mark("clusters");

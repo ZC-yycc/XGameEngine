@@ -58,9 +58,9 @@ impl Renderer {
             .and_then(super::hdr::HdrStage::scene_source)
             .ok_or_else(invalid)?;
         let casters = shadow.caster_bytes();
+        let instances = cache.current_instances().ok_or_else(invalid)?;
         if stats.directional_shadow_passes != crate::shadow::SHADOW_CASCADES
             || cache.models.rigid.is_none()
-            || cache.instances.is_empty()
             || frame.is_empty()
             || casters.len() != cache.list.len() * 64
             || scene.width() != target.width()
@@ -74,7 +74,7 @@ impl Renderer {
             stats,
             RigidFrameProbe {
                 frame,
-                instances: cache.instances.clone(),
+                instances: instances.to_vec(),
                 casters: casters.to_vec(),
                 shadow_size,
                 depth,
