@@ -230,8 +230,9 @@ fn main() {
         let mixed = moving == 3;
         assert!(moving <= 3);
         let layout = std::env::var("XGC_GRID_LAYOUT").unwrap_or_default();
-        let terraces = layout == "terraces";
-        assert!(layout.is_empty() || (mixed && matches!(layout.as_str(), "coast" | "terraces")));
+        let interleaved = layout == "interleaved";
+        let terraces = interleaved || layout == "terraces";
+        assert!(layout.is_empty() || (mixed && (terraces || layout == "coast")));
         assert!(!terraces || n > 284);
         let path = dir.join(format!("{n}-{moving}"));
         if project.is_some() {
@@ -302,7 +303,13 @@ fn main() {
             },
         ));
         let mut objects = Vec::with_capacity(n);
-        for i in 0..n {
+        for slot in 0..n {
+            // 仅改创建顺序。列优先让每一列的近景与远景相邻，逻辑格号仍决定模型、材质和运动。
+            let i = if interleaved {
+                (slot % rows) * cols + slot / rows
+            } else {
+                slot
+            };
             let x = (i % cols) as f32 - (cols - 1) as f32 * 0.5;
             let y = (i / cols) as f32 - (rows - 1) as f32 * 0.5;
             let (model, material) = if mixed {
@@ -338,7 +345,7 @@ fn main() {
                 },
                 material,
             ));
-            objects.push((key, y));
+            objects.push((key, y, i));
         }
         let setup = start.elapsed().as_micros();
         let mut stamps = Vec::with_capacity(samples + 1);
@@ -422,7 +429,7 @@ fn main() {
                 world.get_mut::<Transform>(eye).unwrap().position = position;
             }
             if mixed {
-                for (i, &(key, y)) in objects.iter().enumerate() {
+                for &(key, y, i) in &objects {
                     let x = (i % cols) as f32 - (cols - 1) as f32 * 0.5;
                     let (s, c) = (f as f32 * 0.041 + (i % 47) as f32 * 0.23).sin_cos();
                     let tr = world.get_mut::<Transform>(key).unwrap();
@@ -436,7 +443,7 @@ fn main() {
                 }
             }
             if moving == 1 {
-                for (i, &(key, y)) in objects.iter().enumerate() {
+                for &(key, y, i) in &objects {
                     let offset = (((f + i) % 24).abs_diff(12) as f32 - 6.0) * 0.02;
                     world.get_mut::<Transform>(key).unwrap().position[1] = y + offset;
                 }

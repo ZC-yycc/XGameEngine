@@ -71,13 +71,16 @@ def surface_digest(path):
 
 def check_cascades(layout, steps, count, frames):
     """严格计入独立预热、采样和 16 帧回读的投射工作。所有有效层都必须画齐三个模型。"""
-    if layout not in ("coast", "terraces") or len(steps) != 24 + frames + 16:
+    if layout not in ("coast", "terraces", "interleaved") or len(steps) != 24 + frames + 16:
         raise ValueError("场景布局或投射帧数异常")
     for i, (draws, culled) in enumerate(steps):
         lit = i - (24 + frames) not in range(4, 8)
         if not lit:
             if draws or culled:
                 raise ValueError("关闭方向光投影后仍有投射工作")
+        elif layout == "interleaved":
+            if draws != 12 or not 0 <= culled <= 3 * (count + 1 - 3):
+                raise ValueError("交错平台缺失模型或远层投射体")
         elif layout == "terraces":
             # 三种模型的近景都在各自首个 1,024 项分段中。远层完整提交。
             trimmed = 3 * (count + 1 - 3 * 1024)

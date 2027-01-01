@@ -138,7 +138,7 @@ if __name__ == "__main__":
     mode.add_argument("--verify", type=Path, nargs=2, help="按基线、候选传入两份 depth.jsonl")
     mode.add_argument("--compare", type=Path, help="传入同一配对的 profile.jsonl")
     p.add_argument("--surface", type=Path)
-    p.add_argument("--layout", choices=["coast", "terraces"])
+    p.add_argument("--layout", choices=["coast", "terraces", "interleaved"])
     p.add_argument("--count", type=int, choices=[20736, 24336])
     args = p.parse_args()
     if args.exe:
