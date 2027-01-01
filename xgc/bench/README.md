@@ -1488,6 +1488,56 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 分层重放记录帧参数、主实例、投射矩阵、四层深度、线性 HDR 及材质与光照分量。重放只用于定位。即使未复现，原始差异仍计入未通过项。
 
+## 项目材质管线复用
+
+在仓库根按[同机验证互斥](../../tools/README.md#同机验证互斥)执行。分别在 `8b87210` 和本轮源码的独立检出中，用 Cpu 锁运行 `cargo build --manifest-path xgc/Cargo.toml --release --locked -p xgc-render --example surface_updates`。将各自的 Release 程序复制到本机新目录 `$run`，分别命名 `surface-na.exe` 和 `surface-nb.exe`。示例直接使用构建时的海岸工程，保留两棵源树。实测前比较两边的示例和海岸资产，程序摘要由脚本逐次核对。
+
+先在改动前单独采集第一行测试，再用同样的 Measure 独占条件采集两批交替和连续保存。以下路径都在 `$run` 内且事先不存在。每一步检查退出码，失败保留原文件，换新目录重测。
+
+```powershell
+$probe = 'xgc/bench/engines/surface_variants.py'
+$old = "$run/surface-na.exe"
+$new = "$run/surface-nb.exe"
+python -B -X utf8 $probe "$run/before.jsonl" --before $old
+if ($LASTEXITCODE) { throw '基线失败' }
+python -B -X utf8 $probe "$run/normal.jsonl" --programs $old $new --baseline surface-na --pairs 5
+if ($LASTEXITCODE) { throw '正序失败' }
+python -B -X utf8 $probe "$run/reverse.jsonl" --programs $new $old --baseline surface-na --pairs 5
+if ($LASTEXITCODE) { throw '反序失败' }
+python -B -X utf8 $probe "$run/saves" --stress $new
+if ($LASTEXITCODE) { throw '连续保存失败' }
+python -B -X utf8 $probe "$run/fresh" --stress $new --fresh
+if ($LASTEXITCODE) { throw '第二组连续保存失败' }
+```
+
+只复核已存档数据时，在 Cpu 锁内运行 `python -B -X utf8 xgc/bench/engines/surface_variants.py xgc/bench/evidence/surface-variants --suite`。每种贴图边长、加载方式独立统计。每进程先预热、重复请求、改 UV 和一张基色图、写坏图片，再交替保存两版 WGSL 十次并写坏源码。首次切换需新建，后九次计入回访。取每对进程九次首帧中位数的相对变化，再取十对中位数。汇总 P95 取各侧 90 次回访排序后的第 86 项。连续保存另用 100 份不同源码，后台重复请求同一版本后提交坏文件，与同步程序逐步对照。第二组在海岸工程副本中改变岩石基色系数，再保存 100 份不同源码，逐帧核实两组图像不同。再次运行相同命令时两组都可能已被驱动缓存。
+
+计时从调用重载开始，含重新读取工程、排队、设备等待、绘制和整张 256 × 128 基色图读回。后台模式还会反复核对等待期间的旧图。写文件、文件监视和系统上屏不在其中。驱动缓存未清空。
+
+实窗使用 `e41fbba` 与 `130dcc3` 的 Release `grid_bench`，分别存成 `grid-mj.exe` 和 `grid-nb.exe`。同一 Measure 锁内按顺序执行，保持 `XGC_GRID_LAYOUT` 起始为空。命令中的 `$run` 沿用本机新目录。
+
+```powershell
+$a = "$run/grid-mj.exe"
+$b = "$run/grid-nb.exe"
+foreach ($n in 100000,175000,200000) {
+    $flags = @()
+    if ($n -ne 100000) { $flags = @('--threads','8') }
+    python -B -X utf8 xgc/bench/engines/stability.py "$run/grid-$n" $a $b --count $n @flags
+    if ($LASTEXITCODE) { throw "单模型 $n 未通过" }
+}
+$env:XGC_GRID_LAYOUT = 'interleaved'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+foreach ($n in 24336,32768) {
+    python -B -X utf8 xgc/bench/engines/window_shadows.py "$run/coast-$n" $a $b --identical --rounds 5 --surface-all --count $n --surface $surface
+    if ($LASTEXITCODE) { throw "海岸 $n 短测失败" }
+    python -B -X utf8 xgc/bench/engines/window_shadows.py "$run/coast-$n-long" $b --identical --long --count $n --surface $surface
+    if ($LASTEXITCODE) { throw "海岸 $n 长测失败" }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+在 Cpu 锁内对每一对 `samples.jsonl` 调用 [verify_replay](engines/coast_trace.py)。再按[分区统计命令](#检查四级投射范围的访问次数与同相位耗时)复核 `1-grid-nb`。对每张摘要不同的图，核对 `物体数-阴影尺寸-相位.rgba` 文件摘要后按 1280 像素行宽逐字节比较，保存从左上零起算的列、行、通道及两个字节值。[回归](engines/test_grid.py)要求原有严格校验能拒绝这些失败样本。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

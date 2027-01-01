@@ -54,6 +54,7 @@ import cascade_spans
 import caster_counts
 import town_reuse
 import surface_updates
+import surface_variants
 import window_shadows
 from analyze import summarize
 from parallel import check_workers, paired_delta
@@ -820,6 +821,70 @@ class GridTests(unittest.TestCase):
             self.assertLess(max(result["spatial"], result["motion"]), 0.05)
             self.assertLessEqual(max(f["peak"] for f in result["frames"]), 16)
             self.assertEqual(result["frames"], groups[("repeat", *cell)]["frames"])
+
+    def test_project_shader_variant_dynamic_controls(self):
+        folder = "surface-variants"
+        prior = EVIDENCE/"cascade-spans/mj-interleaved-32768.jsonl"
+        source = json.loads(prior.read_text().splitlines()[0])
+        names = ["grid-mj", "grid-nb"]
+        programs = None
+        images = {}
+        for n in (100000, 175000, 200000):
+            head = self.check_dynamic(f"{folder}/grid-{n}", names, 1 if n == 100000 else 8, n, images)
+            self.assertEqual(head["default_threads"], n == 100000)
+            if programs is None:
+                programs = head["binaries"]
+                self.assertEqual(programs["grid-mj"], source["binaries"]["grid-mj"])
+            self.assertEqual(head["binaries"], programs)
+        for n in (24336, 32768):
+            stem = f"{folder}/coast-{n}"
+            path = EVIDENCE / f"{stem}.jsonl"
+            head = json.loads(path.read_text().splitlines()[0])
+            self.assertEqual(head["layout"], "interleaved")
+            self.assertEqual(head["surface_sha256"], source["surface_sha256"])
+            self.check_shadow_windows(stem, names, programs, n, 5, "coast", surface_all=True)
+            self.check_shadow_windows(stem+"-long", ["grid-nb"], {"grid-nb": programs["grid-nb"]},
+                                      n, 1, "coast", frames=6000)
+            long_run = EVIDENCE / f"{stem}-long.jsonl"
+            # 保留逐像素失败，既不能把误差取整后相同当作通过，也不能接受别的错误。
+            keys, pixels = ({"1024-3", "4096-3"}, [[719, 150, "B", 35, 34]]) if n == 24336 else (
+                {"512-0", "1024-0", "4096-0"}, [[1176, 455, "B", 39, 38], [974, 658, "B", 200, 201]])
+            with self.assertRaisesRegex(ValueError, f"{len(keys)} 张长测回读与短测不一致"):
+                coast_trace.verify_replay(path, long_run)
+            records = [shadow_regions.inputs(f)[1] for f in (path, long_run)]
+            a, b = [r["rgba_sha256"] for r in records]
+            self.assertEqual({k for k in a if a[k] != b[k]}, keys)
+            delta = json.loads((EVIDENCE / f"{stem}-delta.jsonl").read_text())
+            self.assertEqual(delta["stem"], f"coast-{n}")
+            self.assertEqual(delta["changes"],
+                             {k: dict(hashes=[a[k], b[k]], pixels=pixels) for k in keys})
+            for f in (path, long_run):
+                data = json.loads(f.with_name(f.stem+"-regions.jsonl").read_text())
+                shadow_regions.verify(f, data)
+
+    def test_project_shader_revisits_match_uncached_frames(self):
+        folder = EVIDENCE / "surface-variants"
+        baseline, batches, stress = surface_variants.verify_suite(folder)
+        rock = EVIDENCE.parents[1] / "crates/xgc-render/examples/coast/Shaders/Rock.wgsl"
+        fresh = rock.read_text(encoding="utf8").replace("let tint = s.material.albedo",
+            "let tint = vec3<f32>(0.989,0.967,0.983) * s.material.albedo")
+        hashes = {hashlib.sha256(fresh.replace("\n", eol).encode()).hexdigest() for eol in ("\n", "\r\n")}
+        self.assertIn((folder/"fresh/source.sha256").read_text().strip(), hashes)
+        self.assertEqual(len(batches), 8)
+        self.assertTrue(all(len(runs) == 10 for runs in batches.values()))
+        self.assertGreater(sum(r["waiting_frames"] for r in stress), 0)
+        for (side, mode, name), runs in batches.items():
+            if name == baseline:
+                continue
+            self.assertEqual(sum(r["stats"]["variant_hit"] for run in runs for r in run), 90)
+            rows = runs[0]
+            visit = next(r for r in rows if r["op"] == "shader" and r["step"] == 1)
+            with patch.dict(visit["stats"], variant_compiled=True):
+                with self.assertRaisesRegex(ValueError, "命中"):
+                    surface_variants.check_frames(rows, side, mode, True, {}, set())
+            with patch.dict(visit, hash="0"*64):
+                with self.assertRaisesRegex(ValueError, "首个可见帧"):
+                    surface_variants.check_frames(rows, side, mode, True, {}, set())
 
     def test_material_updates_keep_pixels_and_bound_uploads(self):
         folder = EVIDENCE / "material-updates"
