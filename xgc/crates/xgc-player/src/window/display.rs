@@ -168,7 +168,7 @@ impl Screen {
         self.config.width > 0 && self.config.height > 0
     }
 
-    fn draw(&mut self, player: &mut PlayerApp) -> Result<Duration, String> {
+    fn draw(&mut self, player: &mut PlayerApp) -> Result<Instant, String> {
         #[cfg(all(test, windows))]
         if let Some(trace) = &mut self.cadence {
             trace.before_acquire(player.frames);
@@ -179,9 +179,11 @@ impl Screen {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 self.resize(player, self.window.inner_size());
-                return Ok(Duration::from_millis(16));
+                return Ok(Instant::now() + Duration::from_millis(16));
             }
-            Err(wgpu::SurfaceError::Timeout) => return Ok(Duration::from_millis(16)),
+            Err(wgpu::SurfaceError::Timeout) => {
+                return Ok(Instant::now() + Duration::from_millis(16))
+            }
             Err(err) => return Err(format!("获取游戏帧失败：{err}")),
         };
         let now = Instant::now();
@@ -288,7 +290,8 @@ impl Screen {
             ]
             .map(|v| v.as_nanos() as u64),
         );
-        Ok(wait)
+        // wait 是从取图后的固定步采样点算起的余量。绘制耗时已经计入当前步。
+        Ok(now + wait)
     }
 }
 
@@ -367,9 +370,8 @@ impl ApplicationHandler for Application<'_> {
                 player.last_update = None;
             }
             WindowEvent::RedrawRequested if screen.drawable() && !self.occluded => {
-                let start = Instant::now();
                 match screen.draw(player) {
-                    Ok(wait) => self.next_frame = start + wait,
+                    Ok(deadline) => self.next_frame = deadline,
                     Err(err) => {
                         player.fail(err);
                         events.exit();
