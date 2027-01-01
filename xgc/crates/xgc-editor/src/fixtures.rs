@@ -8,7 +8,9 @@ pub(crate) mod project;
 pub(crate) mod resources;
 
 use crate::scratch::Scratch;
+use serde_json::{json, Value as Json};
 use std::{fs, path::Path};
+use xgc_agent::Mcp;
 use xgc_base::EntityId;
 use xgc_store::{save_project, save_world, ProjectContent, ProjectManifest, SceneCatalog};
 use xgc_world::{Camera, GlobalTransform, MeshRenderer, Transform, World};
@@ -20,6 +22,20 @@ pub(crate) const CHILDREN: [(u64, [f32; 3]); 4] = [
     (23, [-9., 1.7, 0.]),
     (24, [-9., 2.9, 0.]),
 ];
+
+pub(crate) fn invoke_mcp(mcp: &mut Mcp, name: &str, arguments: Json) -> Json {
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    });
+    let response = mcp.handle_line(&request.to_string()).expect("MCP 应答");
+    let response: Json = serde_json::from_str(&response).unwrap();
+    let result = &response["result"];
+    assert_eq!(result["isError"], false, "{name}: {response}");
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
 
 pub(crate) fn showcase() -> &'static Path {
     Path::new(concat!(

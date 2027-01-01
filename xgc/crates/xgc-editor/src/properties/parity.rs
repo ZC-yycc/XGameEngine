@@ -14,6 +14,7 @@ use xgc_store::{
 use xgc_world::{AnimEvent, Animator, ComponentData, EntityData, Name, PrefabInstance, WorldData};
 
 use super::Details;
+use crate::fixtures::invoke_mcp as invoke;
 use crate::scratch::Scratch;
 use crate::{
     fixtures::project::{INSTANCE_ID, MANIFEST, PROJECT_NEXT_ID, SCENE, SCENE_NEXT_ID},
@@ -186,20 +187,6 @@ fn nested_prefab_revert_rejects_changed_source_without_touching_the_draft() {
     );
     assert!(state.undo().unwrap());
     assert_eq!(state.world().world_data(), draft);
-}
-
-fn invoke(mcp: &mut Mcp, name: &str, arguments: Json) -> Json {
-    let request = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": name, "arguments": arguments},
-    });
-    let response = mcp.handle_line(&request.to_string()).expect("MCP 应答");
-    let response: Json = serde_json::from_str(&response).unwrap();
-    let result = &response["result"];
-    assert_eq!(result["isError"], false, "{name}: {response}");
-    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
 fn assert_mcp_world(mcp: &mut Mcp, world: &WorldData, hash: u64) {

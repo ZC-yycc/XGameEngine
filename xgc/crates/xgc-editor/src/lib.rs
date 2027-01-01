@@ -10,6 +10,7 @@ pub mod build_ops;
 mod city;
 #[cfg(test)]
 mod city_bench;
+pub mod control_properties;
 #[cfg(test)]
 mod fixtures;
 pub mod game_view;
