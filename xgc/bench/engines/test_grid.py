@@ -22,6 +22,7 @@ import shadow_sweep
 import stability
 import surface_report
 import town_window
+import town_cadence
 import town_reuse
 import surface_updates
 import window_shadows
@@ -282,6 +283,50 @@ class GridTests(unittest.TestCase):
             (first / "1.png").write_bytes(b"broken")
             with self.assertRaisesRegex(ValueError, "画面变化"):
                 town_reuse.check_pictures(root, frames, package)
+
+    def test_town_fixed_step_deadlines_follow_acquisition(self):
+        template = json.loads((EVIDENCE / "cell-town-real.json").read_text(encoding="utf8"))
+        data = json.loads((EVIDENCE / "cell-town-cadence.json").read_text(encoding="utf8"))
+        self.assertEqual(data["sha256"]["archive"], template["sha256"]["archive"])
+        expected = template["trials"][0]["run"]
+        first = data["trials"][0]["run"]
+        for key in ("state", "gpu"):
+            self.assertEqual(first[key], expected[key])
+        self.assertEqual(first["cells"]["bytes_read"], expected["cells"]["bytes_read"])
+        pilot = json.loads((EVIDENCE / "cell-town-clock.json").read_text(encoding="utf8"))
+        self.assertEqual(pilot["sha256"], [data["sha256"][k] for k in ("before", "archive")])
+        for delayed, run in zip((False, True), pilot["runs"], strict=True):
+            stats = town_window.summary(run)
+            timing = town_cadence.cadence(run, delayed, False)
+            self.assertEqual(run["state"], expected["state"])
+            self.assertEqual(stats["repeat"], timing["repeated"])
+            self.assertGreater(timing["too_early"], 0)
+            if delayed:
+                self.assertGreater(stats["repeat"], 0)
+        groups = town_cadence.verify(data)
+        for mode in ("normal", "delay"):
+            for version in ("before", "after"):
+                samples = groups[mode][version]
+                self.assertEqual(len(samples), 5)
+                for result in samples:
+                    t = result["timing"]
+                    self.assertEqual(bool(t["delay_ms"]), mode == "delay")
+                    self.assertGreater(t["wakes"], 0)
+                    if version == "after":
+                        self.assertEqual((t["too_early"], t["offset_ms"][-1]), (0, 0))
+                    else:
+                        self.assertGreater(t["offset_ms"][-1], 0)
+        with self.assertRaisesRegex(ValueError, "定时提前"):
+            town_cadence.cadence(first, False, True)
+        candidate = data["trials"][1]["run"]
+        candidate["cadence"]["rows"][5][4] -= 1
+        with self.assertRaisesRegex(ValueError, "定时提前"):
+            town_cadence.cadence(candidate, False, True)
+        first["cadence"]["rows"][5][3] += 1
+        with self.assertRaisesRegex(ValueError, "剩余时间"):
+            town_cadence.cadence(first, False, False)
+        with self.assertRaisesRegex(ValueError, "压力档"):
+            town_cadence.cadence(first, True, False)
 
     def test_save_worker_trials(self):
         base, paired = [json.loads((EVIDENCE / name).read_text(encoding="utf8"))

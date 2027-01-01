@@ -577,6 +577,24 @@ python -B -X utf8 bench/engines/town_reuse.py "$work/real.json" @pair --window
 
 保留本机的 `reuse.work`，用 `python -B -X utf8 bench/engines/town_reuse.py "$work/reuse.json" --pictures bench/evidence/cell-town-frames.json` 复核第二次回读的 576 张 PNG。逐张比对先前移走源目录后的回放摘要，同时核对独立包身份。只在同一组资源、设备和驱动上要求逐字节一致。
 
+### 固定步采样和窗口截止
+
+沿用同一石廊单文件包、播放线程数、FIFO 和 1280 × 720 窗口。构建方法与[设备时间与静态分组](#设备时间与静态分组)相同，分开复制 `e21e93d` 与 `756e1a3` 的测试程序。先在 Cpu 模式构建，随后按 Measure 互斥执行下列命令。普通实窗和压力实窗分别轮换顺序，两个版本在同一档位内相邻跑完。每档五对，20 个新进程，实际测量约七分钟。此处不打开设备时间戳和场景内部分段。
+
+```powershell
+python -B -X utf8 bench/engines/town_cadence.py "$work/cadence.json" --package "$work/PorticoGame/Portico.xgpak" --before "$work/pace-old.exe" --after "$work/pace-new.exe"
+python -B -X utf8 bench/engines/town_cadence.py bench/evidence/cell-town-cadence.json
+```
+
+[测试入口](../crates/xgc-player/src/window/display/save_window.rs)调用正式调度。正常档不注入延迟，压力档在已完成 12 步后首次等待，其后每隔 24 步等一次，共 52 次。用睡眠请求 6 ms，发生在取交换链图像之前，单独记录实际睡眠，重绘间隔包含它，取图耗时不包含它。重复画面不会再次触发同一位置，追帧跨过位置也会在下一次重绘触发。
+
+[逐帧记录](../crates/xgc-player/src/window/display/save_window/cadence.rs)的 `cadence.rows` 与 `frames` 同序。六列都是纳秒，依次为定时唤醒、显式重绘请求返回、固定步采样、距下一步余量、实际设置的截止时刻、注入时长。第 4、6 列为时长，其余为相对本轮起点的时刻，没有对应的唤醒或显式请求时填零。
+
+[复算程序](engines/town_cadence.py)用相邻采样间隔、上次余量和四步上限逐行重建固定步数，校验每次余量。相邻两次采样之间，以上次采样时刻加上次余量为目标。请求返回早于目标记为提前请求，当前采样未推进模拟记为重复，推进至少两步记为追帧。各 `_ms` 数组依次为中位数、最近秩 P99 和最大值。
+
+- `offset_ms` 为采样加余量减实际截止，`wake_ms` 为定时唤醒减上次设置的截止，`request_ms` 和 `sample_ms` 分别为请求返回和本次采样相对目标的偏差。首绘不计入分位数。
+- `delay_ms` 仅汇总实际注入的时长。另统计提前请求的重复、紧接注入后的重复。两项可能重叠。不能把重复总数都归因于注入，也不能把两档混为同一组样本。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
