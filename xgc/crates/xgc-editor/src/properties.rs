@@ -12,6 +12,7 @@ pub mod compare;
 pub mod components;
 pub mod containers;
 pub(super) mod help;
+pub mod inspector;
 pub mod methods;
 pub mod numeric;
 pub mod plugins;

@@ -299,7 +299,7 @@ impl Preview {
 
 // 允许没有元数据的普通资产使用项目相对路径。已有 .meta 损坏、重复或被替换时
 // 不能退回路径，否则移动后会悄悄指向另一个文件。
-fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, String> {
+pub(crate) fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, String> {
     match root.join(format!("{path}.meta")).symlink_metadata() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path.into()),
         Err(e) => return Err(e.to_string()),

@@ -1,5 +1,8 @@
 //! Inspector 字段编辑走世界事务，历史快照和落盘都保留原生事件。
 
+#[path = "inspector/panel.rs"]
+mod panel;
+
 use xgc_base::EntityId;
 use xgc_editor::EditorState;
 use xgc_reflect::{Component, Value};
