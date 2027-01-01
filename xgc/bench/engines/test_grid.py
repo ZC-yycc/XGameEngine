@@ -41,6 +41,8 @@ import town_shadow
 import coast_trace
 import rigid_packing
 import rigid_motion
+import morph_motion
+import motion_silhouette
 import moving_panels
 import coast_probe
 import cascade_views
@@ -2222,10 +2224,10 @@ class GridTests(unittest.TestCase):
                 self.assertEqual(steps, work[0])
             self.check_shadow_windows(f"{prefix}/{stem}-long", [candidate],
                                       {candidate: programs[candidate]}, n, 1, "coast", frames=6000)
-            if stem in ("la-interleaved-32768", "la-terraces-24336"):
+            if stem in ("la-interleaved-32768", "la-terraces-24336", "lf-interleaved-24336"):
                 # 归档长测原始偏差。重放仍须在通过设备和投射量校验后拒绝这些图。
                 diffs = {r["stem"]: r["changes"] for r in map(
-                    json.loads, (root / "la-delta.jsonl").read_text().splitlines())}
+                    json.loads, (root / f"{new}-delta.jsonl").read_text().splitlines())}
                 changes = diffs[f"{layout}-{n}"]
                 with self.assertRaisesRegex(ValueError, f"{len(changes)} 张长测回读与短测不一致"):
                     coast_trace.verify_replay(pair, replay)
@@ -2704,6 +2706,171 @@ class GridTests(unittest.TestCase):
             _, long, _ = map(json.loads, replay.read_text().splitlines())
             for key, diff in prior.items():
                 self.assertEqual(diff["hashes"], [short[key], long["rgba_sha256"][key]])
+
+    def test_cascade_slots_account_for_holes_and_validate_clocks(self):
+        rows = [
+            [33, 0, 0, 5, 8, 8, 8],
+            [10, 4, 92, 9, 15, 25, 30],
+            [20, 5, 52, 32, 43, 46, 50],
+            [0, 0, 0, 53, 62, 62, 62],
+        ]
+        self.assertEqual(rigid_packing.cascade_cost(rows, 33, 70, 63), (11, 29, 13, 9, 8, 144))
+        for bad, outer, hidden in [(rows[:-1], 70, 63), (rows, 61, 63), (rows, 70, 62)]:
+            with self.assertRaises(ValueError):
+                rigid_packing.cascade_cost(bad, 33, outer, hidden)
+        for column, invalid in [(1, 3), (2, 88), (3, 7), (5, 14), (6, 33)]:
+            bad = [list(r) for r in rows]
+            bad[1][column] = invalid
+            with self.assertRaises(ValueError):
+                rigid_packing.cascade_cost(bad, 33, 70, 63)
+
+    def test_cascade_pruning_cost_and_draws(self):
+        prefix = "cascade-morph"
+        root = EVIDENCE / prefix
+        initial = root / "lc-before.jsonl"
+        old = json.loads(initial.read_text().splitlines()[0])["binaries"]
+        self.assertEqual(list(old), ["grid-lc"])
+        base = rigid_packing.cascade_samples(initial)["grid-lc"]
+        self.assertEqual((len(base), sum(us*60 > 10**6 for us, _ in base)), (500, 41))
+        profile = root / "le-index.jsonl"
+        programs = json.loads(profile.read_text().splitlines()[0])["binaries"]
+        self.assertEqual(list(programs), ["grid-lc", "grid-le"])
+        self.assertEqual(programs["grid-lc"], old["grid-lc"])
+        self.check_shadow_windows(f"{prefix}/le-index", list(programs), programs, 32768, 5,
+                                  "coast", surface_all=True)
+        data = rigid_packing.cascade_samples(profile)
+        self.assertEqual(list(data), list(programs))
+        for side, rows in data.items():
+            self.assertEqual(len(rows), 500)
+            self.assertEqual(sum(us*60 > 10**6 for us, _ in rows), 29)
+        left, right = data.values()
+        for start in range(0, 500, 100):
+            def med(rows, cost):
+                return median(cost(values) for _, values in rows[start:start+100])
+            for col in (lambda x: x[1], lambda x: sum(x[:5])):
+                self.assertLess(med(right, col), med(left, col))
+        with tempfile.TemporaryDirectory() as tmp:
+            # 只增加一段，仍满足每级字节计数和时钟顺序，必须由逐帧工作量校验发现。
+            path = Path(tmp) / "bad.jsonl"
+            rows = list(map(json.loads, profile.read_text().splitlines()))
+            records = next(row["packing"] for row in rows if "round" in row)
+            counts = next(part for frame in records for part in frame["cascades"] if part[1])
+            counts[1] += 1
+            path.write_text("\n".join(map(json.dumps, rows)), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "区间数"):
+                rigid_packing.cascade_samples(path)
+
+    def test_repeat_full_coast_layers(self):
+        root = EVIDENCE / "cascade-morph"
+        ref = EVIDENCE / "sphere-history/la-interleaved-32768.jsonl"
+        source = root / "lc-layers.jsonl"
+        data = list(map(json.loads, source.read_text().splitlines()))
+        self.assertTrue(all(r["key"] == "512-0" and r["program"] == "grid-la" and "layers" in r for r in data))
+        self.assertEqual(coast_probe.compare(source, ref),
+                         [(100, 8, [], []), (6000, 8, [], []), (6000, 8, [], [])])
+
+    def test_morph_motion_has_rigid_history_for_each_vertex(self):
+        root = EVIDENCE / "cascade-morph"
+        original = morph_motion.verify(root / "lc-morph.jsonl")
+        fixed = morph_motion.verify(root / "ld-morph.jsonl", original)
+        self.assertEqual(morph_motion.verify(root / "lf-morph.jsonl", original), fixed)
+        for (_, rows), expected in [(original, (95, 15227352, 14971152, 42099152, 222)),
+                                    (fixed, (0, 0, 0, 0, 0))]:
+            self.assertEqual((sum(r["full"] > 0 for r in rows),
+                              sum(r["bands"][0] for r in rows), sum(r["bands"][1] for r in rows),
+                              sum(r["full"] for r in rows), max(r["peak"] for r in rows)), expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            header, rows = fixed
+            rows[3]["images"][3] = rows[2]["images"][0]
+            path.write_text("\n".join(map(json.dumps, [header, *rows])), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "误差"):
+                morph_motion.verify(path, original)
+
+    def test_motion_rim_uses_coverage_and_same_reference(self):
+        root = EVIDENCE / "cascade-morph"
+        controls = EVIDENCE / "sphere-history"
+        rim = motion_silhouette.verify(root / "lc-rim.jsonl")
+        self.assertEqual(rim, motion_silhouette.verify(root / "lf-rim.jsonl", rim))
+        values = {(mode, group): scores for mode, group, *scores in motion_silhouette.summarize(rim)}
+        self.assertEqual(values["taa", "background"], [0]*4)
+        self.assertEqual(values["taa", "corners"], values["taa", "all"])
+        self.assertGreater(values["taa", "partial"][0], values["fresh", "partial"][0])
+        self.assertLess(values["taa", "partial"][1], values["fresh", "partial"][1])
+        self.assertEqual(values["taa", "partial"][3], 174.75)
+        for suffix in ("release-bars", "edges", "wall", "exposure"):
+            self.assertEqual((root / f"lf-{suffix}.jsonl").read_bytes(),
+                             (controls / f"la-{suffix}.jsonl").read_bytes())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            rim[3]["sums"][0] = 1
+            path.write_text("\n".join(map(json.dumps, rim)), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "覆盖"):
+                motion_silhouette.verify(path)
+
+    def test_cascade_morph_real_window_work(self):
+        prefix = "cascade-morph"
+        root = EVIDENCE / prefix
+        prior = EVIDENCE / "sphere-history"
+        programs, _ = self.check_draw_windows(prefix, "sphere-history", "la", "lf")
+        stages = root / "lf-32768.jsonl"
+        self.check_shadow_windows(f"{prefix}/lf-32768", list(programs), programs,
+                                  32768, 5, "coast", surface_all=True)
+        self.assertEqual(len(list(rigid_packing.samples(stages))), 10)
+        self.assertEqual(len(coast_trace.thread_samples(stages)["grid-lf"]), 500)
+        refs = json.loads((prior / "la-32768.jsonl").read_text().splitlines()[0])
+        self.assertEqual(programs["grid-la"], refs["binaries"]["grid-la"])
+        # 正式记录不带分段探针。用短测所有帧逐项核对投射数和静态回读。
+        def read(path):
+            _, *rows = map(json.loads, path.read_text().splitlines())
+            return next(r["rgba_sha256"] for r in rows if "rgba_sha256" in r), [
+                r["shadow_work"] for r in rows if "shadow_work" in r]
+        for layout, count in (("interleaved", 32768), ("interleaved", 24336),
+                              ("coast", 24336), ("terraces", 24336)):
+            suffix = f"{layout}-{count}.jsonl"
+            self.assertEqual(read(root / f"lf-{suffix}"), read(prior / f"la-{suffix}"))
+            if count == 32768:
+                self.assertEqual(read(stages), read(root / f"lf-{suffix}"))
+                self.assertEqual(read(stages), read(root / "le-index.jsonl"))
+
+    def test_morph_preserves_mixed_rigid_image(self):
+        path = EVIDENCE / "cascade-morph/lf-mixed.jsonl"
+        previous = EVIDENCE / "sphere-history/la-mixed.jsonl"
+        self.assertEqual(list(taa_mixed.verify(path)), ["mixed-la", "mixed-lf"])
+        header, *rows = map(json.loads, path.read_text().splitlines())
+        old, *controls = map(json.loads, previous.read_text().splitlines())
+        self.assertEqual(header["binaries"]["mixed-la"], old["binaries"]["mixed-la"])
+        ref = next(r for r in controls if r["side"] == "mixed-la")
+        for row in rows:
+            self.assertEqual(len(row["motion_ns"]), 100)
+            for key in ("device", "hdr", "rgba", "shadow_draws"):
+                self.assertEqual(row[key], ref[key])
+
+    def test_independent_shape_keeps_stationary_regions(self):
+        root = EVIDENCE / "cascade-morph"
+        first, debug, release = map(json.loads, (root / "lf-offset.jsonl").read_text().splitlines())
+        self.assertEqual([r["version"] for r in [first, debug, release]],
+                         ["le-offset", "lf-two", "lf-offset-release"])
+        for row in (first, debug, release):
+            self.assertEqual(len(row["regions"]), 34)
+            self.assertTrue(all(len(group) == 4 and min(group) >= 0 for group in row["regions"]))
+            self.assertEqual(row["full"], list(map(sum, row["regions"])))
+        self.assertEqual(first["full"][:4], [0]*4)
+        self.assertEqual(first["regions"][4], [0, 0, 265, 0])
+        self.assertEqual(debug["full"], [0]*34)
+        self.assertEqual(release["regions"], debug["regions"])
+
+    def test_repeat_interleaved_morph_windows(self):
+        prefix = "cascade-morph"
+        root = EVIDENCE / prefix
+        pair = root / "lf-interleaved-24336.jsonl"
+        programs = json.loads(pair.read_text().splitlines()[0])["binaries"]
+        for version in ("la", "lf"):
+            label = f"grid-{version}"
+            name = f"lg-{version}-interleaved-24336"
+            self.check_shadow_windows(f"{prefix}/{name}", [label], {label: programs[label]},
+                                      24336, 1, "coast", frames=6000)
+            coast_trace.verify_replay(pair, root / f"{name}.jsonl")
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"

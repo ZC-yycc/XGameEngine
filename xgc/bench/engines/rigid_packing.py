@@ -129,6 +129,63 @@ def report_task_clocks(source):
                        for i, x in enumerate(zip(*group, strict=True))])
 
 
+def cascade_cost(records, bodies, outer_ns, hidden):
+    """按刚体投射体原序，拆开段盒准备、筛选、压实槽号与设备写入。"""
+    if len(records) != 4 or sum(r[0] for r in records) != hidden:
+        raise ValueError("级联数量或总剔除数错误")
+    prep = select = encode = upload = size = prior = 0
+    for row in records:
+        culled, runs, written, start, ready, filled, end = row
+        if (any(type(n) is not int or n < 0 for n in row) or not prior <= start <= ready <= filled <= end <= outer_ns
+                or culled > bodies or (runs and (runs <= 3 or written != 4*(bodies-culled)))
+                or (not runs and (written or end != ready))):
+            raise ValueError("级联计时区间或索引数量错误")
+        prep += start-prior
+        select += ready-start
+        encode += filled-ready
+        upload += end-filled
+        size += written
+        prior = end
+    return prep, select, encode, upload, outer_ns-prior, size
+
+
+def cascade_samples(source):
+    head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
+    if head["models"] != 3 or head["receivers"] != 1 or head["shadow_labels"][2] != "targets":
+        raise ValueError("需要三模型与投影目标准备阶段")
+    result = {}
+    comparison = None
+    for row in rows:
+        if "round" not in row:
+            continue
+        frames = row["frame_us"]
+        n = len(frames) + WARM
+        if len(row["packing"]) != n or len(row["shadow_work"]) != n+16:
+            raise ValueError("级联记录帧数错误")
+        data = [cascade_cost(record.get("cascades", []), head["bodies"]+1, stages[2], hidden)
+                for record, (stages, _), (_, hidden) in zip(row["packing"], row["shadow_steps"],
+                                                             row["shadow_work"][:n], strict=True)]
+        work = (row["shadow_work"], [[part[:3] for part in rec["cascades"]] for rec in row["packing"]])
+        if comparison is not None and work != comparison:
+            raise ValueError("逐帧级联投射量、区间数或索引字节改变")
+        comparison = work
+        result.setdefault(row["side"], []).extend(zip(frames, data[WARM:], strict=True))
+    if set(result) != set(head["binaries"]) or any(len(v) != head["rounds"]*100 for v in result.values()):
+        raise ValueError("级联轮次不完整")
+    return result
+
+
+def report_cascades(source):
+    for name, samples in cascade_samples(source).items():
+        for late in (False, True):
+            group = [parts for us, parts in samples if (us*60 > 10**6) == late]
+            if group:
+                columns = [median(v) for v in zip(*group, strict=True)]
+                print(name, "超期" if late else "按时", len(group),
+                      "段盒和间隙、选取、编码、上传、其余中位微秒和索引字节",
+                      [round(ns/1000, 2) for ns in columns[:-1]], columns[-1])
+
+
 def report(source):
     print("主缓冲初始化、任务准备、派发到首任务、任务跨度、末任务到返回、"
           "并行写入与求盒总和、合并总和的中位 ms，参与线程中位数")

@@ -1265,6 +1265,35 @@ python -B -X utf8 bench/engines/taa_exposure.py $edgeLog $groups --capture $edge
 
 同深度条带的内部区域与外轮廓分开验。按[刚体运动测试](#刚体运动与驻留边界)取得两组原图和记录，再运行 `python -B -X utf8 bench/engines/rigid_motion.py $before $after --corners $oldImages $newImages $out`。每行先记帧号、扣除位移的 x 和 y，再按顺序记零历史、旧版、新版及同帧静止条带四组三通道值。上下两排相差 52 像素，先核对零历史颜色对齐，再按当前像素是否为黑色分组。静止历史衡量运动一致性，不能充当超采样参考。
 
+### 阴影筛选与形变运动
+
+保留同一输入的四份 Release 可执行文件。下文 `grid-la` 来自 `9f43c49`，`grid-lc` 在此基础上只给级联判空和压实加计时，`grid-le` 加入父盒掩码和形变历史，`grid-lf` 再修正形变内静止表面的运动标记。常规实窗比较 la 和 lf，计时分段比较 lc 和 le。按[网格遍历与移动遮挡](#网格遍历与移动遮挡)准备设备、窗口、锁和全新输出路径，先用 `$lc` 单独采一次，再做交替五轮。以下在 `xgc/` 下执行，`$out` 指向本轮空目录，`$lc`、`$le` 为对应程序的绝对路径。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 bench/engines/coast_trace.py "$out/le-index" --programs $lc $le --count 32768 --surface crates/xgc-render/examples/coast --packing --device --thread
+python -B -X utf8 -c "import sys,pathlib; sys.path.insert(0,'bench/engines'); import rigid_packing; rigid_packing.report_cascades(pathlib.Path(sys.argv[1]))" "$out/le-index/profile.jsonl"
+$env:XGC_GRID_LAYOUT = $null
+```
+
+每帧 `packing.cascades` 有四行。依次为剔除项数、需压实的连续区间数、写入字节、进入筛选、筛完、编码完、发完写入请求。后四项是从目标阶段起点计的纳秒，设备执行时间看 GPU 时间戳。沿用顺序索引时区间、字节和后两段耗时均为零。[校验器](engines/rigid_packing.py)检查每级时序、总剔除数和逐轮工作量，剔除预热后按整帧是否超过 1/60 秒分组。正式长测不要打开分段计时。
+
+形变对照用 16 个上下反向移动的网格和 32 个等价刚体。分别读回两份零历史和两份默认历史的 RGBA8，逐帧核对覆盖、指纹和上下两处 58 × 28 内部误差。基线需保留采集测试，使用修正前的运动通道，此时最后的历史断言应失败。对照和候选用不同的目录。候选另跑 `independent_weights_and_transforms_share_one_model`，覆盖两个运动相位、同权重平移和回到模型默认值。
+
+```powershell
+$env:XGC_MORPH_MOTION = "$out/lf-morph"
+cargo test --locked --release -p xgc-render --lib moving_morph_targets_track_previous_shape -- --test-threads=1
+Remove-Item Env:XGC_MORPH_MOTION
+python -B -X utf8 bench/engines/morph_motion.py "$out/lf-morph.jsonl" --capture "$out/lf-morph" --reference "$out/lc-morph.jsonl"
+$env:XGC_RIGID_MOTION = "$out/lf-bars"
+cargo test --locked --release -p xgc-render --test rigid_motion -- --test-threads=1
+Remove-Item Env:XGC_RIGID_MOTION
+python -B -X utf8 bench/engines/rigid_motion.py "$out/lf-bars.jsonl" --capture "$out/lf-bars"
+python -B -X utf8 bench/engines/motion_silhouette.py "$out/lf-rim.jsonl" --capture "$out/lf-bars" "$out/lf-bars.jsonl"
+```
+
+采集图像分析时用带 NumPy 的 Python。轮廓参考另渲 1024 × 1024 无抖动图，取 128 × 128 画面对应的每格 8 × 8 子样本。移动及静止两排分别取 36 行，四列预期覆盖为 0、48、16、0。跳过前 8 帧，按显示空间 RGB 计算平均绝对误差、残差的帧间绝对差、对齐静止图的绝对差和峰值。参考适用于这组平面纯色条带，无法评价复杂光照的物理准确性。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
