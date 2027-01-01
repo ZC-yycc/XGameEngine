@@ -156,7 +156,18 @@ impl super::Renderer {
             },
         ];
         if let Some(cascades) = prepared.cascades.as_ref() {
-            self.visibility.shadows(context, cascades);
+            // 仅对已完整拟合并写出实例流的分组刚体使用整层判空。
+            // 单网格组剔除、形变和小批次沿用各自的索引与投射规则。
+            let rigid = self
+                .static_draw_cache
+                .as_ref()
+                .filter(|cache| {
+                    list.len() >= crate::visibility::MIN_INSTANCES
+                        && cache.models.rigid.is_some()
+                        && !cache.instances.is_empty()
+                })
+                .and_then(|cache| cache.bounds);
+            self.visibility.shadows(context, cascades, rigid);
         }
         let target = self
             .shadow

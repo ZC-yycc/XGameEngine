@@ -10,6 +10,7 @@ use super::shot::Bounds;
 use std::ops::Range;
 
 mod capture;
+mod cascade;
 pub(crate) use capture::CameraSource;
 pub use capture::{InstanceVisibility, ViewVisibility, VisibilityCapture};
 
@@ -301,6 +302,7 @@ pub(super) struct Visibility {
     direct: Indices,
     main: Indices,
     sun: [Indices; SHADOW_CASCADES],
+    clear_only: [bool; SHADOW_CASCADES],
     scratch: Scratch,
 }
 
@@ -357,8 +359,36 @@ impl Visibility {
         }
     }
 
-    pub fn shadows(&mut self, context: &GpuContext, cascades: &ShadowCascades) {
+    pub fn clear_only(&self, level: usize) -> bool {
+        self.clear_only[level]
+    }
+
+    fn cleared_layers(&self, levels: usize) -> usize {
+        self.clear_only
+            .iter()
+            .take(levels)
+            .filter(|&&skip| skip)
+            .count()
+    }
+
+    pub fn shadows(
+        &mut self,
+        context: &GpuContext,
+        cascades: &ShadowCascades,
+        rigid: Option<Bounds>,
+    ) {
+        // 每帧重新使用实际投影矩阵测试，不能沿用上一个机位的空层。
+        self.clear_only.fill(false);
         if self.groups.is_empty() {
+            if let Some(bounds) = rigid {
+                for (empty, &matrix) in self
+                    .clear_only
+                    .iter_mut()
+                    .zip(&cascades.view_proj[..cascades.count])
+                {
+                    *empty = cascade::separated(matrix, bounds);
+                }
+            }
             return;
         }
         for (slots, matrix) in self
@@ -393,7 +423,7 @@ impl Visibility {
 
     pub fn culled(&self, count: usize, levels: usize) -> (usize, usize) {
         if self.groups.is_empty() {
-            return (0, 0);
+            return (0, count * self.cleared_layers(levels));
         }
         (
             count - self.main.count as usize,
@@ -561,7 +591,7 @@ mod tests {
             forward: [0., 0., -1.],
             view_range: [(0., 1.); 4],
         };
-        visibility.shadows(&gpu, &shadows);
+        visibility.shadows(&gpu, &shadows, None);
         assert!(!std::ptr::eq(
             visibility.shadow(Some(0)),
             &visibility.direct

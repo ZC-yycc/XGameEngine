@@ -55,6 +55,7 @@ impl Visibility {
         stats: RenderStats,
         eye: [f32; 3],
     ) {
+        let empty_layers = self.cleared_layers(stats.directional_shadow_passes);
         let Some(capture) = self.capture.as_mut() else {
             return;
         };
@@ -66,7 +67,7 @@ impl Visibility {
                 position: [item.transform[12], item.transform[13], item.transform[14]],
                 group: None,
                 culled: false,
-                shadow_culled: 0,
+                shadow_culled: empty_layers,
             })
             .collect();
         if !self.groups.is_empty() {

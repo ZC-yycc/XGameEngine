@@ -418,8 +418,6 @@ impl ShadowTarget {
         });
         let mut directional_draw_calls = 0;
         for cascade in 0..directional_passes {
-            let frame_bind =
-                self.write_frame(context, cascade, cascades.unwrap().view_proj[cascade]);
             {
                 let label = "xgc-shadow-pass";
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -436,6 +434,12 @@ impl ShadowTarget {
                     timestamp_writes: context.pass_timestamps(label),
                     occlusion_query_set: None,
                 });
+                // 跳过矩阵上传和几何绘制，仍须清空深度层并保留时间戳，避免上一帧残影。
+                if sources.visibility.clear_only(cascade) {
+                    continue;
+                }
+                let frame_bind =
+                    self.write_frame(context, cascade, cascades.unwrap().view_proj[cascade]);
                 directional_draw_calls += self.draw_casters(
                     &mut pass,
                     frame_bind,
