@@ -23,6 +23,7 @@ import stability
 import surface_report
 import town_window
 import town_cadence
+import town_batches
 import town_reuse
 import surface_updates
 import window_shadows
@@ -320,6 +321,26 @@ class GridTests(unittest.TestCase):
         probe["sha256"][1] = "0"*64
         with self.assertRaisesRegex(ValueError, "同一个单文件包"):
             town_cadence.device_groups(data, probe)
+
+    def test_town_batches_after_an_origin_change(self):
+        def read(name):
+            return json.loads((EVIDENCE / "cell-town-batches" / name).read_text(encoding="utf8"))
+        data, trace, windows = (read(name) for name in ("offline.json", "trace.json", "window.json"))
+        totals, groups, real = town_batches.verify(data, trace, windows)
+        self.assertEqual(totals["before"], [157, 180864, 958, 958, 17362944, 11575296])
+        self.assertEqual(totals["after"], [79, 91008, 482, 482, 8736768, 5824512])
+        self.assertEqual(town_batches.entry_cost(groups["native", "after"])[:3], (7.41, 3.015, 1.295))
+        self.assertEqual(town_batches.entry_cost(groups["archive", "after"])[:3], (6.8038, 2.854, 1.262))
+        older = json.loads((EVIDENCE / "cell-town-reuse.json").read_text(encoding="utf8"))
+        for source in ("native", "archive"):
+            self.assertEqual(data["sha256"][source], older["sha256"][source])
+            for version in ("before", "after"):
+                self.assertEqual(len(groups[source, version]), 5)
+                self.assertEqual(len(real[version]), 5)
+        self.assertEqual(older["trials"][0]["travel"], data["trials"][0]["travel"])
+        trace["after"][25][9] += 64
+        with self.assertRaisesRegex(ValueError, "第 26 步提取"):
+            town_batches.verify_trace(trace, data["sha256"])
 
     def test_town_fixed_step_deadlines_follow_acquisition(self):
         template = json.loads((EVIDENCE / "cell-town-real.json").read_text(encoding="utf8"))
@@ -1365,6 +1386,18 @@ class GridTests(unittest.TestCase):
         self.assertIsNone(next(samples, None))
         self.assertEqual(len(devices), 1)
         return ref["rgba_sha256"], final["rgba_sha256"], final["rgb_errors"]
+
+    def test_root_propagation_keeps_dynamic_grids_and_workload(self):
+        versions = ["grid-prior", "grid-keep"]
+        images = {}
+        binaries = None
+        for count in (100000, 175000, 200000):
+            threads = 1 if count == 100000 else 8
+            header = self.check_dynamic(f"cell-town-batches/grid-{count}", versions, threads,
+                                        count, images)
+            self.assertEqual(header["default_threads"], threads == 1)
+            binaries = binaries or header["binaries"]
+            self.assertEqual(header["binaries"], binaries)
 
     def test_dynamic_controls_use_the_same_programs(self):
         main = (EVIDENCE / "dynamic-window.jsonl").read_text().splitlines()

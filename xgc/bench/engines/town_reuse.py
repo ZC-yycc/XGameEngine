@@ -77,7 +77,7 @@ def metrics(trial):
             totals[5]/1e6, totals[6]/1e6, totals[4]/1e6, totals[7]]
 
 
-def check_pictures(folder, reference, package_digest):
+def check_pictures(folder, reference, package_digest, trial_order=schedule):
     # 另一次 GPU 回读生成 PNG。核对启动器搬迁后用播放器回放的同点截图。
     if reference["files"]["Portico.xgpak"] != package_digest:
         raise ValueError("截图使用的独立包不符")
@@ -86,7 +86,7 @@ def check_pictures(folder, reference, package_digest):
         raise ValueError("原工程与独立包的截图基线不一致")
     expected = dict(zip(steps, reference["archive"]["png"], strict=True))
     count = 0
-    for source, iteration, version in schedule():
+    for source, iteration, version in trial_order():
         path = folder / f"{source}-{iteration}-{version}"
         for step in cell_town.FRAMES:
             image = path / f"{step}.png"

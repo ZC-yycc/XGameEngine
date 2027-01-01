@@ -603,6 +603,22 @@ python -B -X utf8 bench/engines/town_cadence.py bench/evidence/cell-town-cadence
 
 每项输出慢帧中位数、逐帧对照的中位数和慢帧耗时更高的对数。窗口线程周期以百万计，其他时间均为 ms。七段 CPU 墙钟从列表到其余绘制，含提交调用。五次提交之和已在相应阶段内。设备跨度是八个通道最早开始到最晚结束的时间差，包含通道之间的空档。FXAA 前间隔单独取 FXAA 起点减色调映射终点，可能重叠。见[换区附近的实测](../../Docs/决策记录.md#换区相邻两步的窗口线程与设备跨度)。
 
+### 换区后的静态分组
+
+用[分组复验](engines/town_batches.py)核对主通道与四级投影是否只在网格内容变化时重建。沿用[石廊原生工程和单文件包](#固定步采样和窗口截止)，保留同一份 `Portico` 和 `PorticoGame/Portico.xgpak`。在各版的 `xgc/` 执行 `cargo test --release --locked -p xgc-player --lib --no-run`。按[互斥约定](../../tools/README.md#同机验证互斥)在 Cpu 模式分别构建 `7869002` 与 `65f1459`，将命令输出的测试程序各自复制为下列两个文件，工作路径为本树内绝对路径。再在 Measure 模式运行。
+
+```powershell
+python -B -X utf8 -u bench/engines/town_batches.py "$work/versions" --project "$work/Portico" --package "$work/PorticoGame/Portico.xgpak" --before "$work/batch-base.exe" --after "$work/batch-keep.exe"
+python -B -X utf8 bench/engines/town_batches.py bench/evidence/cell-town-batches
+```
+
+1. 单独为两次[工作量回放](../crates/xgc-player/src/view/town.rs)设置 `XGC_BATCH_TRACE`。离屏逐步遍历所有网格，比较前后行序、实体 ID 和全局变换的十个浮点位模式。不得把这两次回放的耗时混入性能对照。
+2. [逐步记录](evidence/cell-town-batches/trace.json)每行依次为原点 X 和 Z、网格列版本是否变化、非变换版本是否变化、网格行或变换是否变化、重新提取的绘制项数、重建主批次与阴影批次数、主实例与阴影矩阵上传字节、绘制项数、主绘制次数、视锥剔除实例数、级联数、投影绘制次数、各级剔除实例总数。阴影四级共享矩阵。用 8 米路线、单元边长、铜顶分界列和实例布局独立检查每行。
+3. 关闭逐行比较，[离屏](evidence/cell-town-batches/offline.json)分别采集原生和单文件包各五对，轮换来源和版本顺序。每次 1,249 步，按换区当步、后一步和其余步分别取模拟、绘制、排空的中位数。核对十二处回访记录，并与[搬迁后画面](evidence/cell-town-frames.json)逐张核对 PNG。
+4. [实窗](evidence/cell-town-batches/window.json)只用同一单文件包跑五对。重绘计时沿用[窗口定义](engines/town_window.py)，关闭设备探针和延迟注入。核对程序、包、终点世界哈希和分区读取量。见[分组实测](../../Docs/决策记录.md#换区后的重复分组与上传)。
+
+同两版用[动态实窗步骤](#十万动态物体的帧时)构建 `grid_bench`，分别保留为 `grid-prior.exe` 和 `grid-keep.exe`。独占测量，使用 `stability.py`。默认单线程 100,000 用默认参数。另两次传 `--threads 8 --count 175000` 和 `--threads 8 --count 200000`，分别使用独立的新目录。保留各次的 `samples.jsonl`，按物体数命名。五对 100 帧短测和候选各 6,000 帧长测均核对相同机位 PNG、独立物体数量、实际工作线程和原始微秒。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
