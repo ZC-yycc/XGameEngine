@@ -43,6 +43,7 @@ import rigid_packing
 import rigid_motion
 import morph_motion
 import actor_motion
+import lift_shadow
 import patrol_window
 import motion_silhouette
 import moving_panels
@@ -3142,6 +3143,107 @@ class GridTests(unittest.TestCase):
             misses = [i for i, row in enumerate(result["skin", "shape-lq"], 1)
                       if row[4]*60 > 10**9]
             self.assertEqual(misses, slow)
+
+    def test_pose_clocks_confirm_the_work_saved_in_shadow_bounds(self):
+        root = EVIDENCE / "pose-bounds"
+        self.assertEqual(len(actor_motion.timing_profile(root / "ls-before.jsonl")), 2)
+        traces = actor_motion.timing_profile(root / "lt-trace.jsonl")
+        for kind, step in (("skin", "inputs"), ("skin", "merge"), ("morph", "merge")):
+            before = traces[kind, "shape-ls"]
+            after = traces[kind, "shape-lt"]
+            self.assertEqual((len(before), len(after)), (5, 5))
+            for x, y in zip(before, after, strict=True):
+                self.assertEqual(tuple(y), actor_motion.PHASES)
+                for index in (0, 1):
+                    self.assertLess(y[step][index], x[step][index])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            for mode in ("missing", "reversed", "offset"):
+                rows = list(map(json.loads, (root / "ls-before.jsonl").read_text().splitlines()))
+                parts = rows[1]["detail"][0][0]
+                if mode == "missing":
+                    del parts["clock"]
+                elif mode == "reversed":
+                    parts["clock"][4][0] = parts["clock"][3][0] - 1
+                else:
+                    parts["inputs_ns"] = rows[1]["rows"][0][2]
+                path.write_text("\n".join(map(json.dumps, rows)), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    actor_motion.verify(path)
+        with self.assertRaises(ValueError):
+            actor_motion.timing_profile(root / "lt-total.jsonl")
+
+    def test_lift_shadow_requires_identical_geometry_and_reference(self):
+        root = EVIDENCE / "pose-bounds"
+        baseline = root / "lured-lift.jsonl"
+        for tag in ("lu", "lv"):
+            candidate = root / f"{tag}-lift.jsonl"
+            scores = lift_shadow.compare(baseline, candidate)
+            self.assertEqual(scores, [(23, 4576, 2496500), (0, 0, 0)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            for field in ("off", "clipoff", "reference", "error"):
+                rows = list(map(json.loads, candidate.read_text().splitlines()))
+                if field == "error":
+                    rows[1][field] = [1, 1, 1]
+                else:
+                    rows[1]["hashes"][field] = "ff"*32
+                path.write_text("\n".join(map(json.dumps, rows)), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    lift_shadow.compare(baseline, path)
+
+    def test_pose_bounds_keep_actor_history_when_order_is_reversed(self):
+        root = EVIDENCE / "pose-bounds"
+        hashes, images = {}, {}
+        for tag, order in (("ls-before", ["ls"]), ("lt-trace", ["ls", "lt"]),
+                           ("lt-total", ["lt", "ls"]), ("lv-total", ["ls", "lv"]),
+                           ("lv-reverse", ["lv", "ls"])):
+            path = root / f"{tag}.jsonl"
+            results = actor_motion.verify(path)
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(list(head["binaries"]), [f"shape-{v}" for v in order])
+            for side, value in head["binaries"].items():
+                self.assertEqual(hashes.setdefault(side, value), value)
+            for row in rows:
+                image = [row[k] for k in ("work", "device", "hdr", "rgba")]
+                self.assertEqual(images.setdefault(row["kind"], image), image)
+            if tag.startswith("lv-"):
+                self.assertNotIn("trace", head)
+                for kind in ("skin", "morph"):
+                    trials = results[kind, "shape-lv"]
+                    self.assertEqual(len(trials), 5)
+                    self.assertTrue(all(r[4]*60 <= 10**9 for r in trials))
+        self.assertEqual(len(set(hashes.values())), 3)
+        lift, _ = lift_shadow.verify(root / "lv-lift.jsonl")
+        self.assertEqual(hashes["shape-lv"], lift["sha256"])
+        control = morph_motion.verify(EVIDENCE / "skin-history/lk-morph.jsonl")
+        for group in ("skin", "morph", "combined"):
+            self.assertEqual(control, morph_motion.verify(root / f"lv-{group}.jsonl"))
+
+    def test_pose_bounds_patrol_uses_unchanged_outfits_and_lighting(self):
+        root = EVIDENCE / "pose-bounds"
+        final = None
+        for n, suffix in ((64, "64"), (16, "16"), (64, "long")):
+            path = root / f"lv-{suffix}.jsonl"
+            results = patrol_window.verify(path)
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            old = EVIDENCE / f"patrol/lq-{suffix}.jsonl"
+            reference, *shots = map(json.loads, old.read_text().splitlines())
+            self.assertEqual((head["actors"], head["models"]), (n, reference["models"]))
+            self.assertEqual(head["frames"], 600 if suffix == "long" else 100)
+            self.assertFalse(head.get("shading") or head.get("neutral"))
+            if suffix != "long":
+                self.assertEqual(head["binaries"]["grid-lq"], reference["binaries"]["grid-lq"])
+            final = final or head["binaries"]["grid-lv"]
+            self.assertEqual(final, head["binaries"]["grid-lv"])
+            for row in rows:
+                prior = next(r for r in shots if r["kind"] == row["kind"] and r["side"] == "grid-lq")
+                for k in ("work", "captures", "hdr", "rgba", "device"):
+                    self.assertEqual(row[k], prior[k])
+            for kind in patrol_window.KINDS:
+                trials = results["grid-lv", kind]
+                self.assertEqual(len(trials), 1 if suffix == "long" else 5)
+                self.assertTrue(all(r[0] >= 60 and r[2]*60 <= 1000 for r in trials))
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"

@@ -1369,6 +1369,24 @@ python -B -X utf8 bench/engines/actor_motion.py bench/evidence/pose-bounds/ls-be
 
 每帧在更新前后、绘制列表完成、阴影开始、场景包围输入完成、场景包围完成、阴影提交、渲染返回与等待设备结束时记录调用线程累计周期和内核、用户时间。整轮报告各段墙钟与周期中位数，内核与用户时间按轮累计。系统记账可能跨多帧，不能按单帧推算被抢占的时长。阴影开始至完成输入还包含少量通道准备，输入耗时本身由 `inputs_ns` 标记。正式比较关闭诊断，保留设备时间戳和末帧读回。
 
+### 模型剪辑与相同姿态的接影
+
+从 `xgc/` 运行。用有相同[升降平台测试](../crates/xgc-render/src/glb/animation/lift.rs)的两个 Release 渲染库测试程序。Window 锁下把 `$exe`、`$dir` 分别换成对应程序和未创建的输出目录。旧版最后应只因接影像素不同而失败，新版须通过。关闭阴影后的逐帧图像、场景骨骼投影与设备必须跨版本相同。单帧只读回 320 × 180 RGBA，不把图像读回算作性能测量。
+
+```powershell
+$env:XGC_LIFT_FRAMES = $dir
+& $exe animated_platform_receives_the_same_shadow_as_explicit_pose --nocapture --test-threads=1
+Remove-Item Env:XGC_LIFT_FRAMES
+python -B -X utf8 bench/engines/lift_shadow.py "$dir.jsonl" --capture $dir --program $exe
+```
+
+用 Cpu 锁复核留存的基线与最终结果。第一条报告不同帧数、累计不同像素数和 RGB 通道绝对差总和。第二条覆盖取景、空剪辑和主次模型的剪辑不同时的级联拟合。
+
+```powershell
+python -B -X utf8 bench/engines/lift_shadow.py bench/evidence/pose-bounds/lv-lift.jsonl --before bench/evidence/pose-bounds/lured-lift.jsonl
+& $exe animation_pose_matches_framing inactive_animator_keeps_unposed_bounds shadow_bounds_sample_the_primary_clip --test-threads=1
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
