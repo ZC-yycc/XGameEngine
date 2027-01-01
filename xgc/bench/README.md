@@ -718,6 +718,58 @@ foreach ($count in 20736,24336) {
 }
 ```
 
+### 刚体范围与实例流
+
+沿用[石廊和海岸的输入及构建方式](#混合刚体的阴影与主绘制)，在 `xgc/` 下执行。用 `4ae7f7c` 构建 Release 的 `grid-mx.exe` 和 `mx-player.exe`。海岸用 `90d547b` 为对照，石廊用 `16e6051`，单批平移用 `4c9f23c`。所有实窗均需独占。按顺序取不同输出目录，逐条核对退出码。短测先取不带探针的正式配对。两档各做一次独立长测，之后才开启分段记录。
+
+```powershell
+$surface = 'crates/xgc-render/examples/coast'
+foreach ($count in 20736,24336) {
+    $suffix = if ($count -eq 20736) { "" } else { "-large" }
+    python -B -X utf8 bench/engines/window_shadows.py "$work/mx-coast$suffix" "$work/grid-mr.exe" "$work/grid-mx.exe" --count $count --identical --rounds 5 --surface $surface --surface-all
+    if ($LASTEXITCODE) { throw 'coast' }
+}
+foreach ($count in 20736,24336) {
+    $suffix = if ($count -eq 20736) { "" } else { "-large" }
+    python -B -X utf8 bench/engines/window_shadows.py "$work/mx-coast$suffix-long" "$work/grid-mx.exe" --count $count --identical --long --surface $surface
+    if ($LASTEXITCODE) { throw 'long' }
+}
+foreach ($count in 20736,24336) {
+    $suffix = if ($count -eq 20736) { "" } else { "-large" }
+    python -B -X utf8 bench/engines/coast_trace.py "$work/mx-profile$suffix" --programs "$work/grid-mr.exe" "$work/grid-mx.exe" --count $count --surface $surface
+    if ($LASTEXITCODE) { throw 'profile' }
+}
+```
+
+石廊复用[对照探针](evidence/cell-town-rigid/before.json)。核对播放器、包、设备、终态与读取量。新一轮仍重跑两端的离屏与正式实窗。将新版设备探针放到本次输出目录的 `after.json`，三档平移仍各做五对，再单测候选 6,000 帧。
+
+```powershell
+python -B -X utf8 -u bench/engines/town_sky.py "$work/mx-route" --project "$work/Portico" --package "$work/PorticoGame/Portico.xgpak" --before "$work/sh-before.exe" --after "$work/mx-player.exe"
+python -B -X utf8 -u bench/engines/town_window.py "$work/mx-dev-after.json" --exe "$work/mx-player.exe" --archive "$work/PorticoGame/Portico.xgpak" --devices
+Copy-Item -LiteralPath "$work/mx-dev-after.json" -Destination "$work/mx-route/after.json"
+python -B -X utf8 bench/engines/town_shadow.py "$work/mx-route" --before-probe "$work/sh-dev-before.json"
+python -B -X utf8 bench/engines/stability.py "$work/mx-grid-100000" "$work/grid-sky.exe" "$work/grid-mx.exe"
+python -B -X utf8 bench/engines/stability.py "$work/mx-grid-175000" "$work/grid-sky.exe" "$work/grid-mx.exe" --threads 8 --count 175000
+python -B -X utf8 bench/engines/stability.py "$work/mx-grid-200000" "$work/grid-sky.exe" "$work/grid-mx.exe" --threads 8 --count 200000
+```
+
+单进程的 `--identical` 只比较本次调用中的画面，跨进程要再跑 [`--reference`](engines/coast_trace.py)。它会核对相同材质、同一二进制、设备、采样计划、全部 16 张回读和误差。24,336 档首轮长测差异保留在[差异清单](evidence/cell-town-packed/coast-large-delta.json)。用 `coast_trace.differences` 比较两次输出中的 `1-grid-mx`，保存坐标、通道、原值与哈希。再单独复跑两端。普通目录的 `samples.jsonl` 和探针目录的 `profile.jsonl` 按去掉 `mx-` 后的目录名加 `.jsonl` 归档。见[实测](../../Docs/决策记录.md#刚体范围与实例流)。
+
+```powershell
+python -B -X utf8 bench/engines/window_shadows.py "$work/mx-coast-large-reference" "$work/grid-mr.exe" --count 24336 --identical --long --surface $surface
+python -B -X utf8 bench/engines/window_shadows.py "$work/mx-coast-large-repeat" "$work/grid-mx.exe" --count 24336 --identical --long --surface $surface
+$ev = 'bench/evidence/cell-town-packed'
+python -B -X utf8 bench/engines/town_shadow.py $ev --before-probe bench/evidence/cell-town-rigid/before.json
+python -B -X utf8 bench/engines/coast_trace.py "$ev/coast-long.jsonl" --reference "$ev/coast.jsonl"
+foreach ($run in 'reference','repeat','long') {
+    python -B -X utf8 bench/engines/coast_trace.py "$ev/coast-large-$run.jsonl" --reference "$ev/coast-large.jsonl"
+    Write-Output "$run exit $LASTEXITCODE"
+}
+python -B -X utf8 bench/engines/test_grid.py
+```
+
+对归档中 `coast-large-long` 和 `coast-large-repeat` 的命令均应非零退出，指出 `512-0`，`coast-large-reference` 应通过。回归测试核对历史失败仍能检出。新采集出现任一差异都须报告，不能用复跑替换原始样本。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

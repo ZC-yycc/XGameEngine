@@ -94,9 +94,11 @@ def report(data, window, probes):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder", type=Path)
-    folder = p.parse_args().folder
+    p.add_argument("--before-probe", type=Path, help="复用同一对照播放器和包的设备记录")
+    args = p.parse_args()
 
     def read(name):
-        return json.loads((folder / (name + ".json")).read_text(encoding="utf8"))
+        path = args.before_probe if name == "before" and args.before_probe else args.folder / (name + ".json")
+        return json.loads(path.read_text(encoding="utf8"))
 
     report(read("offline"), read("window"), {k: read(k) for k in ("before", "after")})

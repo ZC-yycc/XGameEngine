@@ -440,6 +440,31 @@ class GridTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "顺序"):
             town_shadow.check_shadow(bad)
 
+    def test_packed_town_preserves_route_and_shadow_work(self):
+        old = EVIDENCE / "cell-town-rigid"
+        root = EVIDENCE / "cell-town-packed"
+
+        def read(path):
+            return json.loads(path.read_text(encoding="utf8"))
+
+        data, window = read(root / "offline.json"), read(root / "window.json")
+        probes = dict(before=read(old / "before.json"), after=read(root / "after.json"))
+        _, windows, stats = town_shadow.verify(data, window, probes)
+        original = read(old / "offline.json")
+        for key in ("native", "archive", "before"):
+            self.assertEqual(data["sha256"][key], original["sha256"][key])
+        self.assertNotEqual(data["sha256"]["after"], original["sha256"]["after"])
+        self.assertEqual(data["trials"][0]["travel"], original["trials"][0]["travel"])
+        for name, probe in probes.items():
+            self.assertEqual(len(stats[name]["rebuilt"]), 5)
+            self.assertEqual(len(windows[name]), 5)
+            for run in probe["runs"]:
+                batches = run["devices"]["batches"]
+                self.assertEqual(sum(b[3] for b in batches), 79*1152*64)
+        probes["before"]["sha256"][0] = data["sha256"]["after"]
+        with self.assertRaisesRegex(ValueError, "播放器"):
+            town_shadow.verify(data, window, probes)
+
     def test_town_fixed_step_deadlines_follow_acquisition(self):
         template = json.loads((EVIDENCE / "cell-town-real.json").read_text(encoding="utf8"))
         data = json.loads((EVIDENCE / "cell-town-cadence.json").read_text(encoding="utf8"))
@@ -1297,6 +1322,20 @@ class GridTests(unittest.TestCase):
         self.assertIsNone(next(rows, None))
         return base["rgba_sha256"], final["rgba_sha256"], final["errors"]
 
+    def test_shadow_replay_checks_the_same_binary_and_every_phase(self):
+        folder = EVIDENCE / "cell-town-rigid"
+        small = folder / "coast.jsonl"
+        large = folder / "coast-large.jsonl"
+        coast_trace.verify_replay(small, folder / "coast-control.jsonl")
+        coast_trace.verify_replay(large, folder / "coast-large-long.jsonl")
+        with self.assertRaisesRegex(ValueError, "8 张"):
+            coast_trace.verify_replay(small, folder / "coast-long.jsonl")
+        with self.assertRaisesRegex(ValueError, "配置"):
+            coast_trace.verify_replay(small, folder / "coast-large-long.jsonl")
+        with self.assertRaisesRegex(ValueError, "程序"):
+            coast_trace.verify_replay(EVIDENCE / "coast-motion/tile-coast.jsonl",
+                                      folder / "coast-control.jsonl")
+
     def test_signed_motion_residual(self):
         from PIL import Image
 
@@ -1562,6 +1601,59 @@ class GridTests(unittest.TestCase):
             self.assertEqual(meta["binaries"]["grid-mr"], binaries["grid-mr"])
             self.assertEqual(shots, self.check_shadow_windows(trial, ["grid-mr", "grid-tile"],
                                                               meta["binaries"], count, 5, "coast", surface_all=True))
+
+    def test_packed_rigid_motion_keeps_inputs_uploads_and_checks_long_runs(self):
+        folder = "cell-town-packed"
+        root = EVIDENCE / folder
+        binaries = self.check_town_grids(folder, ["grid-sky", "grid-mx"])
+
+        def header(path):
+            return json.loads(path.read_text().splitlines()[0])["binaries"]
+
+        prior = header(EVIDENCE / "cell-town-rigid/grid-100000.jsonl")
+        self.assertEqual(binaries["grid-sky"], prior["grid-sky"])
+        versions = ["grid-mr", "grid-mx"]
+        for suffix, count in (("", 20736), ("-large", 24336)):
+            tag = "coast" + suffix
+            previous = EVIDENCE / "coast-motion" / f"mr-{tag}.jsonl"
+            control = header(previous)["grid-mr"]
+            pair = {"grid-mr": control, "grid-mx": binaries["grid-mx"]}
+            short = root / (tag + ".jsonl")
+            shots = self.check_shadow_windows(f"{folder}/{tag}", versions, pair, count, 5,
+                                              "coast", surface_all=True)
+            baseline = next(t for t in map(json.loads, previous.read_text().splitlines())
+                            if t.get("side") == "grid-mr" and "errors" in t)
+            self.assertEqual(shots[1:], (baseline["rgba_sha256"], baseline["errors"]))
+            profile = "profile" + suffix
+            self.assertEqual(shots, self.check_shadow_windows(f"{folder}/{profile}", versions, pair,
+                                                              count, 5, "coast", surface_all=True))
+            samples = coast_trace.analyze(root / (profile + ".jsonl"))
+            self.assertEqual([sum(t*60 > 1_000_000 for t, _ in samples[v]) for v in versions],
+                             [20, 5] if count == 20736 else [43, 36])
+
+            def check_long(label, side):
+                return self.check_shadow_windows(f"{folder}/{tag}-{label}", [side], {side: pair[side]},
+                                                 count, 1, "coast", frames=6000)
+
+            long_run = check_long("long", "grid-mx")
+            path = root / (tag + "-long.jsonl")
+            if count == 20736:
+                self.assertEqual(coast_trace.verify_replay(short, path), [9, 16, 19, 18, 24, 24])
+                self.assertEqual(shots, long_run)
+                continue
+            # 两次长测都必须判失败。对照程序同条件通过，不能引入单通道容差。
+            control_run = check_long("reference", "grid-mr")
+            coast_trace.verify_replay(short, root / f"{tag}-reference.jsonl")
+            self.assertEqual(shots, control_run)
+            self.assertEqual(long_run, check_long("repeat", "grid-mx"))
+            for failed in (path, root / f"{tag}-repeat.jsonl"):
+                with self.assertRaisesRegex(ValueError, "1 张.*512-0"):
+                    coast_trace.verify_replay(short, failed)
+            delta = json.loads((root / "coast-large-delta.json").read_text())
+            changes = {k: [v, long_run[0][k]] for k, v in shots[0].items() if v != long_run[0][k]}
+            self.assertEqual(changes, {k: v["hashes"] for k, v in delta.items()})
+            self.assertEqual(set(changes), {"512-0"})
+            self.assertEqual(delta["512-0"]["pixels"], [[653, 167, "G", 142, 141]])
 
     def check_town_grids(self, folder, versions):
         images = {}

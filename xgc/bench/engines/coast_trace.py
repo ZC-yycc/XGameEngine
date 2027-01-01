@@ -29,6 +29,47 @@ def differences(left, right, count):
     return result
 
 
+def verify_replay(short, long_run):
+    """长测只有一个进程，必须与同一程序的短测另做跨进程回读核验。"""
+    def read(path):
+        header, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
+        captures = {r["side"]: r for r in rows if "rgba_sha256" in r}
+        frames = [r for r in rows if "frame_us" in r]
+        return header, captures, frames
+
+    ref, captures, samples = read(short)
+    meta, replay, data = read(long_run)
+    count = ref["bodies"]
+    config = ("threads", "bodies", "receivers", "models", "materials", "cascades",
+              "resolution", "surface_sha256")
+    if (any(ref[k] != meta[k] for k in config) or not ref["identical"] or not ref["surface_all"]
+            or ref["rounds"] < 5 or ref["plan"] != window_shadows.plan(count)
+            or meta["plan"] != window_shadows.plan(count, 6000) or meta["rounds"] != 1
+            or len(meta["binaries"]) != 1 or not meta["identical"]):
+        raise ValueError("长短测配置不符")
+    side, binary = next(iter(meta["binaries"].items()))
+    if ref["binaries"].get(side) != binary or side not in captures or set(replay) != {side}:
+        raise ValueError("长短测程序不符")
+    trials = [r for r in samples if r["side"] == side]
+    if (len(data) != 1 or data[0]["side"] != side or data[0]["round"] != 1
+            or len(data[0]["frame_us"]) != 6000
+            or [r["round"] for r in trials] != list(range(1, ref["rounds"] + 1))
+            or any(len(r["frame_us"]) != 100 or r["device"] != data[0]["device"] for r in trials)):
+        raise ValueError("长短测设备或采样帧不符")
+    before, after = captures[side], replay[side]
+    keys = {f"{size}-{f}" for size in window_shadows.SIZES for f in window_shadows.PHASES}
+    a, b = before["rgba_sha256"], after["rgba_sha256"]
+    if set(a) != keys or set(b) != keys:
+        raise ValueError("回读相位不完整")
+    changed = sorted(k for k in keys if a[k] != b[k])
+    if changed:
+        raise ValueError(f"{len(changed)} 张长测回读与短测不一致，阴影尺寸和相位 {changed}")
+    if before["errors"] != after["errors"]:
+        raise ValueError("空间或帧间误差不符")
+    frames = data[0]["frame_us"]
+    return [sum(t*60 > 1_000_000 for t in frames[i:i+1000]) for i in range(0, len(frames), 1000)]
+
+
 def capture(root, programs, surface, count):
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
         window_shadows.measure(root, programs, count, True, 5, surface, surface_all=True)
@@ -82,11 +123,17 @@ def report(samples):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
-    parser.add_argument("--programs", type=Path, nargs=2)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--programs", type=Path, nargs=2)
+    mode.add_argument("--reference", type=Path, help="指定同材质短测记录，核对长测全部回读")
     parser.add_argument("--count", type=int, default=20736, choices=window_shadows.GRIDS)
     parser.add_argument("--surface", type=Path)
     args = parser.parse_args()
     path = args.path
+    if args.reference:
+        late = verify_replay(args.reference, path)
+        print("长短测 16 张回读、空间及帧间误差一致，每千帧超期数", late)
+        raise SystemExit(0)
     if args.programs:
         capture(path, args.programs, args.surface, args.count)
         path = path / "profile.jsonl"
