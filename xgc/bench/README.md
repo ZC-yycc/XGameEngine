@@ -867,6 +867,55 @@ python -B -X utf8 bench/engines/stability.py "$work/grid-200000" $a $c --threads
 
 原始差异、空级联和计时断言都在 [test_grid.py](engines/test_grid.py) 中。运行该脚本会重算每帧是否超期及各轮 P99。单模型和海岸共用可执行文件，单模型档关闭阴影，不能用于推算多模型写实场景的上限。
 
+### 方向光空级联与分段投射
+
+在 `xgc/` 下，沿用[海岸投射体矩阵与设备时间戳](#海岸投射体矩阵与设备时间戳)的依赖、隔离、互斥和 Release 构建。三份程序名与源码依次为 `grid-ec`（`634ecc7`，完整投射）、`grid-es`（`3bd65e0`，整层判空）及 `grid-ef`（`5de9405`，分段投射）。使用本节对应的测量脚本。工作量文件保留预热、采样及截图期每帧的方向光绘制调用数和累计剔除实例数。执行前清除其它 `XGC_GRID_*` 变量。每次新采集用空目录，归档的[完整样本](evidence/coast-cascades/)只作只读复核。
+
+`XGC_GRID_LAYOUT=coast` 保留平铺的 20,736 或 24,336 个旋转和平移的物体及一面接影墙。`terraces` 取 24,336 档，将前 12、接着 72、再 200 个物体分别放到离相机 5、14、30 米的三层，保留原有运动与材质。各级仍清屏，平台每帧四级都需绘制三个模型。正式帧时、带 CPU 和 GPU 标记的分段、计时后的图像诊断分别运行。五轮短测每轮预热 24 帧、采样 100 帧，第二、四轮交换程序顺序。长测每进程另跑 6,000 帧。下例复跑 24,336 档平台的第二次优化，可替换场景、规模和两份程序。首次优化对应 `grid-ec` 与 `grid-es`。
+
+```powershell
+$n = 24336
+$env:XGC_GRID_LAYOUT = 'terraces'
+$surface = 'crates/xgc-render/examples/coast'
+$a = "$work/grid-es.exe"
+$b = "$work/grid-ef.exe"
+$trial = "$work/ef-depth"
+python -B -X utf8 bench/engines/coast_trace.py "$trial-before" --count $n --surface $surface --device --programs $a
+python -B -X utf8 bench/engines/window_shadows.py "$trial-pair" $a $b --count $n --identical --rounds 5 --surface-all --surface $surface
+python -B -X utf8 bench/engines/coast_trace.py "$trial-device" --count $n --surface $surface --device --programs $a $b
+foreach ($bin in $a,$b) {
+  $tag = [IO.Path]::GetFileNameWithoutExtension($bin)
+  python -B -X utf8 bench/engines/cascade_views.py "$trial-$tag" --exe $bin --surface $surface --layout $env:XGC_GRID_LAYOUT --count $n
+  python -B -X utf8 bench/engines/window_shadows.py "$trial-long-$tag" $bin --count $n --surface $surface --identical --long
+  python -B -X utf8 bench/engines/coast_trace.py "$trial-long-$tag/samples.jsonl" --reference "$trial-pair/samples.jsonl"
+}
+python -B -X utf8 bench/engines/cascade_views.py "$trial-pair/samples.jsonl" --compare "$trial-device/profile.jsonl"
+python -B -X utf8 bench/engines/cascade_views.py "$trial-pair/samples.jsonl" --verify "$trial-grid-es/depth.jsonl" "$trial-grid-ef/depth.jsonl"
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+[逐层核对](engines/cascade_views.py)对 1024² 的四个相位分别启动进程。覆盖 16 张最终图、帧参数、主实例、投射体、线性 HDR、深度分层及第 0 相位的 9 项材质和光照重放。逐层清屏值按整层浮点 1.0 的哈希核对。`--compare` 按程序、轮次与工作量比对独立组，只在无探针的一组计算整帧 P99，交换链取帧和设备各列来自另一组。空层和有内容的层分别检查，计时前后始终保留矩阵上传。完整投射程序出现 512 第 0 相位差异时，使用同一档 `coast` 配置与 `coast_probe.py` 的 `--key 512-0 --layers --runs 100/8 6000/8` 复查。对照使用当次短测的 `samples.jsonl`。
+
+分段程序若遇到同一差异，同样在海岸使用 `--key 512-0 --layers --runs 100/8 6000/8`，对照须换成包含该程序的短测。对平台另跑窗口线程长测。这里 `--long` 与 `--device` 互斥，现有时间戳采集上限为含预热 1,024 帧。单独记录 CPU，分析超期帧时核对每帧各段与原始时长。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'terraces'
+python -B -X utf8 bench/engines/coast_trace.py "$trial-call" --programs $b --count 24336 --surface $surface --long --shadows
+python -B -X utf8 bench/engines/coast_trace.py "$trial-call/profile.jsonl" --reference "$trial-pair/samples.jsonl"
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+两档海岸的第二次改动各增测 3 组五对，沿用正式配对命令，每组单独指定空目录。用[成对复算](engines/surface_report.py)合并完整进程，拒绝不同计划或同一文件重复计入。对现有证据执行下列命令。以整对为单位重采样 10,000 次，输出配对变化量和 95% 区间。
+
+```powershell
+foreach ($n in 20736,24336) {
+  $root = "bench/evidence/coast-cascades/ef-coast"
+  python -B -X utf8 bench/engines/surface_report.py --combine "$root-pair-$n.jsonl" "$root-repeat2-$n.jsonl" "$root-repeat3-$n.jsonl" "$root-repeat4-$n.jsonl"
+}
+```
+
+在仓库根运行 `python -B -X utf8 xgc/bench/engines/test_grid.py` 复验原始证据和失败判据。运行 `cargo test --release --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib --test static_edits` 检查边界、投射体原始序号、相机改变与空层重新出现。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

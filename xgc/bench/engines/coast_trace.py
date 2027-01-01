@@ -73,16 +73,19 @@ def verify_replay(short, long_run):
     return [sum(t*60 > 1_000_000 for t in frames[i:i+1000]) for i in range(0, len(frames), 1000)]
 
 
-def capture(root, programs, surface, count, shadows=False, device=False):
+def capture(root, programs, surface, count, shadows=False, device=False, long_run=False):
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
+    if long_run and (device or len(programs) != 1):
+        raise ValueError("长测仅支持单程序 CPU 分段，设备时间戳最多 1024 帧")
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
         os.environ.pop("XGC_GRID_PROBE", None)
         os.environ.pop("XGC_GRID_LAYERS", None)
         os.environ.pop("XGC_GRID_DEVICE", None)
         if device:
             os.environ["XGC_GRID_DEVICE"] = "1"
-        window_shadows.measure(root, programs, count, True, 5, surface, surface_all=len(programs) == 2)
+        window_shadows.measure(root, programs, count, True, 1 if long_run else 5, surface,
+                               long_run=long_run, surface_all=len(programs) == 2)
     key = f"{count}-3"
     with (root / "profile.jsonl").open("x", encoding="utf8", newline="\n") as out:
         for line in (root / "samples.jsonl").read_text(encoding="utf8").splitlines():
@@ -143,7 +146,12 @@ def analyze(source, *, shadows=False, device=False):
     head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
     count = head["bodies"]
     labels = head["phases"]
-    if labels != frame_phases.COMMON or head["plan"] != window_shadows.plan(count):
+    rounds = head["rounds"]
+    frames = 6000 if rounds == 1 else 100
+    if rounds == 1 and (len(head["binaries"]) != 1 or device or any("gpu" in r for r in rows)):
+        raise ValueError("长测应为单程序 CPU 分段")
+    if (rounds not in (1, 5) or labels != frame_phases.COMMON
+            or head["plan"] != window_shadows.plan(count, frames)):
         raise ValueError("分段或预热计划不符")
     if shadows and head.get("shadow_labels") != town_shadow.LABELS:
         raise ValueError("需要八段阴影计时")
@@ -151,14 +159,14 @@ def analyze(source, *, shadows=False, device=False):
     if (len(programs) not in (1, 2) or head["surface_all"] != (len(programs) == 2)
             or not head["identical"] or not head["surface_sha256"]):
         raise ValueError("须为单份基线或同材质、同画面的程序配对")
-    order = [(i, p) for i in range(1, 6) for p in (programs if i % 2 else reversed(programs))]
+    order = [(i, p) for i in range(1, rounds+1) for p in (programs if i % 2 else reversed(programs))]
     samples = {p: [] for p in programs}
     for (i, p), row in zip(order, (r for r in rows if "round" in r), strict=True):
-        if (row["round"], row["side"], row["case"], len(row["frame_us"])) != (i, p, f"{count}-3", 100):
+        if (row["round"], row["side"], row["case"], len(row["frame_us"])) != (i, p, f"{count}-3", frames):
             raise ValueError("采样顺序或长度异常")
         frame_phases.validate(row)
         if "layout" in head:
-            window_shadows.check_cascades(head["layout"], row["shadow_work"], count, 100)
+            window_shadows.check_cascades(head["layout"], row["shadow_work"], count, frames)
         if row["upload_bytes"] != [(count+1)*96]*len(row["phase_ns"]):
             raise ValueError("混合刚体的主通道实例上传量变化")
         if "shadow_labels" in head:
@@ -213,13 +221,17 @@ if __name__ == "__main__":
     parser.add_argument("--surface", type=Path)
     parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
     parser.add_argument("--device", action="store_true", help="同时记录 GPU 时间戳和队列提交")
+    parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
     args = parser.parse_args()
+    if args.long and not args.programs:
+        parser.error("--long 仅用于采集")
     path = args.path
     if args.reference:
         late = verify_replay(args.reference, path)
         print("长短测 16 张回读、空间及帧间误差一致，每千帧超期数", late)
         raise SystemExit(0)
     if args.programs:
-        capture(path, args.programs, args.surface, args.count, args.shadows or args.device, args.device)
+        capture(path, args.programs, args.surface, args.count, args.shadows or args.device,
+                args.device, args.long)
         path = path / "profile.jsonl"
     report(analyze(path, shadows=args.shadows, device=args.device))

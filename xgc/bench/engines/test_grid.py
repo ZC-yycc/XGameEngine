@@ -30,6 +30,7 @@ import town_sky
 import town_shadow
 import coast_trace
 import coast_probe
+import cascade_views
 import town_reuse
 import surface_updates
 import window_shadows
@@ -1484,6 +1485,170 @@ class GridTests(unittest.TestCase):
                 source = EVIDENCE / folder / f"{label}-{n}.jsonl"
                 self.assertEqual(json.loads(source.read_text().splitlines()[0])["binaries"],
                                  {name: versions[name]})
+
+    def test_coast_cascade_work_depth_and_device_samples(self):
+        folder = "coast-cascades"
+        root = EVIDENCE / folder
+        versions = {}
+        late_counts = {
+            "es-coast-long-20736": 0,
+            "es-coast-long-24336": 1,
+            "es-depth-long-24336": 460,
+            "ec-depth-long-24336": 467,
+            "ef-coast-long-20736": 1,
+            "ef-depth-long-24336": 18,
+        }
+
+        def check(stem, names, n, frames=100):
+            source = root / f"{stem}.jsonl"
+            meta, *rows = map(json.loads, source.read_text().splitlines())
+            self.assertEqual(list(meta["binaries"]), names)
+            for v, sha in meta["binaries"].items():
+                self.assertEqual(versions.setdefault(v, sha), sha)
+            scene = "terraces" if "depth" in stem or "terraces" in stem else "coast"
+            self.assertEqual(meta["layout"], scene)
+            for row in rows:
+                if "round" not in row:
+                    continue
+                version = row["side"]
+                work = [12, 0]
+                if scene == "coast" and version != "grid-ec":
+                    work = [3, (n+1)*3]
+                if scene == "terraces" and version == "grid-ef":
+                    work = [12, 63795]
+                cascade_views.work(row["shadow_work"], scene, n, frames, work)
+            return self.check_shadow_windows(
+                f"{folder}/{stem}", names, meta["binaries"], n, 1 if frames == 6000 else 5,
+                "coast", frames=frames, surface_all=len(names) == 2)
+
+        for tag, layout, n in [("coast", "coast", 20736), ("coast", "coast", 24336),
+                               ("depth", "terraces", 24336)]:
+            base = f"before-{layout}-{n}"
+            expected = check(base, ["grid-ec"], n)
+            coast_trace.analyze(root / f"{base}.jsonl", device=True)
+            if layout == "coast":
+                previous = EVIDENCE / f"coast-casters/pair-{n}.jsonl"
+                image = next(r for r in map(json.loads, previous.read_text().splitlines()) if "errors" in r)
+                self.assertEqual(expected[1:], (image["rgba_sha256"], image["errors"]))
+            for a, b in (("ec", "es"), ("es", "ef")):
+                names = [f"grid-{a}", f"grid-{b}"]
+                stub = f"{b}-{tag}"
+                pair = f"{stub}-pair-{n}"
+                timed = f"{stub}-device-{n}"
+                self.assertEqual(check(pair, names, n), expected)
+                self.assertEqual(check(timed, names, n), expected)
+                values = cascade_views.compare(root / f"{pair}.jsonl", root / f"{timed}.jsonl")
+                self.assertEqual(list(values), names)
+                views = [root / f"{v}-{layout}-{n}-views.jsonl" for v in (a, b)]
+                cascade_views.verify(root / f"{pair}.jsonl", views)
+                if (tag, b) in (("coast", "es"), ("depth", "ef")):
+                    for key in ("cascades_ns", "p99_us"):
+                        before, after = [values[name][key] for name in names]
+                        self.assertEqual(len(after), 5)
+                        for old, new in zip(before, after, strict=True):
+                            self.assertLess(new, old)
+
+            if layout == "coast":
+                primary = root / f"ef-coast-pair-{n}.jsonl"
+                header, _ = surface_report.load_batch(primary)
+                for index in range(2, 5):
+                    extra = f"ef-coast-repeat{index}-{n}"
+                    meta, _ = surface_report.load_batch(root / f"{extra}.jsonl")
+                    self.assertEqual(meta, header)
+                    self.assertEqual(check(extra, ["grid-es", "grid-ef"], n), expected)
+
+            for v in (["es", "ef"] if n == 20736 else ["ec", "es", "ef"]):
+                stem = f"{v}-{tag}-long-{n}"
+                replay = check(stem, ["grid-" + v], n, frames=6000)
+                short = root / f"{'ef' if v == 'ef' else 'es'}-{tag}-pair-{n}.jsonl"
+                long = root / (stem + ".jsonl")
+                if stem in ("ec-coast-long-24336", "ef-coast-long-24336"):
+                    with self.assertRaisesRegex(ValueError, "1 张.*512-0"):
+                        coast_trace.verify_replay(short, long)
+                    delta = json.loads((root / "ec-delta.json").read_text())
+                    self.assertEqual(delta, json.loads((root / "ef-coast-24336-delta.json").read_text()))
+                    self.assertEqual(json.loads(long.read_text().splitlines()[-1])["late"],
+                                     439 if v == "ec" else 2)
+                    changes = {k: [h, replay[0][k]] for k, h in expected[0].items() if h != replay[0][k]}
+                    self.assertEqual(changes, {k: d["hashes"] for k, d in delta.items()})
+                    self.assertEqual(delta["512-0"]["pixels"], [[653, 167, "G", 142, 141]])
+                else:
+                    self.assertEqual(replay, expected)
+                    late = coast_trace.verify_replay(short, long)
+                    self.assertEqual(sum(late), late_counts[stem])
+        self.assertEqual(len(set(versions.values())), 3)
+        line = (root / "ef-depth-long-24336.jsonl").read_text().splitlines()[-1]
+        frames = json.loads(line)["frame_us"]
+        self.assertEqual((frames.index(max(frames)) + 1, max(frames)), (315, 59203))
+        self.assertEqual(surface_report.long_stats(frames), dict(
+            p999_us=17150, max_streak=1, late_blocks=15, over_p99_blocks=3))
+
+    def test_invalid_cascade_work_and_missing_geometry_are_rejected(self):
+        root = EVIDENCE / "coast-cascades"
+        pair = root / "ef-depth-pair-24336.jsonl"
+        control = root / "es-terraces-24336-views.jsonl"
+        with self.assertRaisesRegex(ValueError, "配置不一致"):
+            cascade_views.compare(pair, root / "ef-coast-device-24336.jsonl")
+        rows = list(map(json.loads, (root / "ef-terraces-24336-views.jsonl").read_text().splitlines()))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            for obj, k, value in [(rows[0]["shadow_work"][24], 0, 9),
+                                  (rows[1]["shadow_work"][-1], 1, 63796),
+                                  (rows[2]["coverage"]["layers"][0], "covered", 0),
+                                  (rows[3]["planes"]["hdr"], 1, "0"*64)]:
+                saved, obj[k] = obj[k], value
+                path.write_text("\n".join(map(json.dumps, rows)))
+                with self.assertRaises(ValueError):
+                    cascade_views.verify(pair, [control, path])
+                obj[k] = saved
+
+    def test_complete_caster_replay_and_layout_guard(self):
+        root = EVIDENCE / "coast-cascades"
+        source = root / "ec-issue.jsonl"
+        ref = root / "es-coast-pair-24336.jsonl"
+        self.assertEqual(coast_probe.compare(source, ref), [(100, 8, [], []), (6000, 8, [], [])])
+        for frames, row in zip([100, 6000], map(json.loads, source.read_text().splitlines()), strict=True):
+            self.assertEqual((row["key"], row["program"]), ("512-0", "grid-ec"))
+            self.assertEqual(row["planes"]["hdr"][1], row["layers"]["restored"])
+            cascade_views.work(row["shadow_work"], "coast", 24336, frames, [12, 0])
+        source = root / "ef-issue.jsonl"
+        ref = root / "ef-coast-pair-24336.jsonl"
+        layers = ["hdr", "lit", "restored"]
+        self.assertEqual(coast_probe.compare(source, ref),
+                         [(100, 8, [], []), (6000, 8, layers, ["512-0"])])
+        delta = json.loads((root / "ef-issue-hdr.json").read_text())
+        baseline = json.loads((EVIDENCE / "coast-replay/hdr-delta.json").read_text())
+        self.assertEqual(delta, {key: baseline for key in layers})
+        pixel = json.loads((root / "ef-issue-rgba.json").read_text())
+        self.assertEqual(pixel, json.loads((root / "ec-delta.json").read_text()))
+        for i, row in enumerate(map(json.loads, source.read_text().splitlines())):
+            self.assertEqual((row["key"], row["program"]), ("512-0", "grid-ef"))
+            self.assertEqual(row["planes"]["hdr"][1], baseline["hashes"][i])
+            self.assertEqual(row["rgba_sha256"]["512-0"], pixel["512-0"]["hashes"][i])
+            cascade_views.work(row["shadow_work"], "coast", 24336, (100, 6000)[i], [3, 73011])
+        wrong = root / "es-depth-pair-24336.jsonl"
+        with self.assertRaisesRegex(ValueError, "布局"):
+            coast_probe.compare(source, wrong)
+        with self.assertRaisesRegex(ValueError, "配置不符"):
+            coast_trace.verify_replay(wrong, root / "es-coast-long-24336.jsonl")
+
+    def test_terrace_cpu_tail_replay(self):
+        root = EVIDENCE / "coast-cascades"
+        folder = root / "ef-depth-call-24336.jsonl"
+        short = root / "ef-depth-pair-24336.jsonl"
+        samples = coast_trace.analyze(folder, shadows=True)["grid-ef"]
+        self.assertEqual(len(samples), 6000)
+        self.assertEqual(coast_trace.verify_replay(short, folder), [3, 0, 0, 1, 1, 0])
+        late = [t for u, t in samples if u*60 > 1000000]
+        self.assertEqual(max(u for u, t in samples), 17441)
+        self.assertTrue(all(t[frame_phases.COMMON.index("acquire")] == max(t[:len(frame_phases.COMMON)])
+                            for t in late))
+        line = json.loads(folder.read_text().splitlines()[-1])
+        cascade_views.work(line["shadow_work"], "terraces", 24336, 6000, [12, 63795])
+        with self.assertRaisesRegex(ValueError, "单程序"):
+            coast_trace.analyze(folder, device=True)
+        with self.assertRaisesRegex(ValueError, "1024"):
+            coast_trace.capture(None, [None], True, 24336, device=True, long_run=True)
 
     def test_shadow_replay_checks_the_same_binary_and_every_phase(self):
         folder = EVIDENCE / "cell-town-rigid"
