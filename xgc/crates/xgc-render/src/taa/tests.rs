@@ -9,6 +9,11 @@ fn jitter_is_a_pure_function_of_the_frame() {
     assert_eq!(jitter_offset(0), jitter_offset(JITTER_SAMPLES));
     let samples: Vec<[f32; 2]> = (0..JITTER_SAMPLES).map(jitter_offset).collect();
     for (index, sample) in samples.iter().enumerate() {
+        for (offset, base) in sample.iter().zip([2, 3]) {
+            let ideal = halton(index as u32 + 1, base) - 0.5;
+            assert_eq!((offset * 256.0).fract(), 0.0);
+            assert!((offset - ideal).abs() <= 1.0 / 512.0);
+        }
         assert!(
             (-0.5..=0.5).contains(&sample[0]) && (-0.5..=0.5).contains(&sample[1]),
             "第 {index} 个抖动样本必须落在 (-0.5, 0.5] 像素内：{sample:?}"

@@ -179,6 +179,19 @@ fn check_history(gpu: &GpuContext, texture: &wgpu::Texture, home: xgc_world::Wor
         worst = worst.max(total as f64 / channels);
         worst_motion = worst_motion.max(motion as f64 / channels);
         worst_peak = worst_peak.max(peak);
+        // 直读当前场景线性颜色，不取 TAA 混合后的历史。将显著偏差定位到像素及其邻域。
+        if let Some(dir) = std::env::var_os("XGC_ORIGIN_PROBE") {
+            let dir = std::path::Path::new(&dir);
+            for (k, pixels) in pair.iter().enumerate() {
+                let path = dir.join(format!("{}-{}-{i}-{k}", home.x, home.z));
+                std::fs::write(path.with_extension("rgba"), pixels).unwrap();
+                std::fs::write(
+                    path.with_extension("hdr"),
+                    views[k].read_scene_hdr(gpu).unwrap(),
+                )
+                .unwrap();
+            }
+        }
         frames.push(
             serde_json::json!({"frame":i,"total":total,"motion":motion,"peak":peak,
             "hashes":pair.each_ref().map(|pixels|xgc_asset::content_digest(pixels))}),

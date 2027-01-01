@@ -48,7 +48,9 @@ pub(crate) fn halton(mut index: u32, base: u32) -> f32 {
 /// 第 `frame` 帧的抖动偏移（像素，y 朝下）：相位在 8 个 Halton 样本里循环。
 pub(crate) fn jitter_offset(frame: u32) -> [f32; 2] {
     let index = frame % JITTER_SAMPLES + 1;
-    [halton(index, 2) - 0.5, halton(index, 3) - 0.5]
+    // 以像素的二进制分数表示采样相位，避免三进制尾数参与不同原点的大平移相加。
+    // 场景、深度反投影和上一帧 UV 都从这里取同一份偏移，单轴偏差至多 1/512 像素。
+    [halton(index, 2) - 0.5, halton(index, 3) - 0.5].map(|offset| (offset * 256.0).round() / 256.0)
 }
 
 /// 像素偏移 → 裁剪空间偏移（`ndc = 2 * pixel / size`）。
