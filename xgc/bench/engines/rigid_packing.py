@@ -12,7 +12,9 @@ def phases(record, outer_ns, count, threads):
     resized, dispatch, joined = (record[k] for k in ("resized_ns", "dispatch_ns", "joined_ns"))
     if not 0 <= resized <= dispatch <= joined <= outer_ns:
         raise ValueError("分组打包超出包围盒计时")
-    groups = [count // 3 + 1, count // 3, count // 3]
+    # 实例按 i % 3 分配，余下的动态实例依次进入前两组，第一组再加接影墙。
+    each, tail = divmod(count, 3)
+    groups = [each + (i < tail) + (i == 0) for i in range(3)]
     expected = [min(1024, n-i) for n in groups for i in range(0, n, 1024)]
     tasks = record["tasks"]
     if [n for _, n, *_ in tasks] != expected:

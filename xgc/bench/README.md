@@ -1125,14 +1125,21 @@ python -B -X utf8 bench/engines/stability.py $large $oldGrid $newGrid --count 20
 
 [局部变换](../crates/xgc-world/tests/transform_dirty.rs)在同一 17.5 万实体世界分别按均匀间隔改 32、2,048、4,096 及全部局部位置。各自预热 24 帧，记录 100 帧逐键写入和取出变动键的纳秒数。逐帧检查首触顺序、数量、取键模式和轮换位置。复核合计耗时先逐帧相加再取中位。实窗单模型沿用各档原有工作线程、上传量、读回及 6,000 帧长测标准。三模型实窗沿用[四级阴影](engines/window_shadows.py)的交错场景，在 208×117 外增加 256×128，一格一个独立运动物体。两程序使用 `--identical --surface-all --surface crates/xgc-render/examples/coast`，长测仅传候选并把 `--surface-all` 换为 `--long`。
 
+登记轮次的回绕用 `cargo test --locked -p xgc-world --lib sparse_touch_survives_all_marker_values`。同一轮按同一顺序写两遍，两轮之间额外空取一次。隔满 65,535 个非空轮次再写稀疏实体。正式对照另测三档单模型和带阴影的混合实窗。诊断 32,768 体时将 `XGC_GRID_LAYOUT` 设为 `interleaved`，执行 `python -B -X utf8 bench/engines/coast_trace.py $out --programs $grid --surface crates/xgc-render/examples/coast --count 32768 --shadows --device`，结束清除该变量。按帧对齐调用线程和设备区间，设备与调用线程时间不得相加。
+
+复核任务分配时在 `--programs` 后按原版、候选顺序提供两个程序，并追加 `--packing`。对每帧按 `i % 3` 轮流分配 32,768 个动态体，第一组另有接影墙。三个模型末段各 684、683、682 个实例。检查任务区间和实际写入量，并保留 `profile.jsonl`。该诊断独立于无探针的正式实窗成绩。
+
 ```powershell
 $env:XGC_TAA_MOTION = $capture
 cargo test --release --locked -p xgc-render --test taa moving_edges
 Remove-Item Env:XGC_TAA_MOTION
+cargo test --release --locked -p xgc-render --test taa revealed_wall -- --nocapture
 python -B -X utf8 bench/engines/taa_edges.py $record --capture $capture
 python -B -X utf8 bench/engines/taa_edges.py $oldRecord $newRecord
 python -B -X utf8 bench/engines/taa_mixed.py $mixed --programs $oldMixed $newMixed
 ```
+
+蓝墙显露测试只比较上下边界之外的中央 16 行。对同一抖动的零历史画面，筛选从红色前景转为蓝色背景的像素，检查混合历史后红通道误差是否超过一级。另保留双原点回归 `cargo test --release --locked -p xgc-render --test shadows moving_origin -- --nocapture` 的两行 `ORIGIN` 数据，分别核对空间、相邻帧和单通道峰值。
 
 每版各运行一次上述[运动斜边](../crates/xgc-render/tests/taa.rs)采集。输出目录必须尚不存在，读取原始像素需要 NumPy。128² 同抖动、历史权重为零与默认权重两路，另用无抖动 1024² 画面按 8×8 子像素平均作显示值参考。逐帧保留摘要并核对两版控制画面。前 8 帧预热，后 56 帧分上下半屏统计每通道平均绝对差、同一屏幕位置的相邻帧有符号残差变化绝对值。参考从非黑变为纯黑的像素单列刚显露背景误差。该项是轮廓测试，不能据此推断同面运动矢量的精度。
 

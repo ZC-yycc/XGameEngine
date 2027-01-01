@@ -2044,6 +2044,18 @@ class GridTests(unittest.TestCase):
             pairs = [(x["p99_us"], y["p99_us"]) for x, y in zip(a, b, strict=True)]
             self.assertEqual(round(surface_report.compare(pairs)[0], 3), expected)
 
+    def test_interleaved_packing_includes_remainder_and_wall(self):
+        # 32,768 个动态实例轮流用三个模型，第一组另有一面接影墙。
+        sizes = [n for tail in (684, 683, 682) for n in [1024]*10 + [tail]]
+        tasks = [[0, n, 3*i, 3*i+1, 3*i+2] for i, n in enumerate(sizes)]
+        row = dict(previous_bytes=0, requested_bytes=32769*96, resized_ns=0,
+                   dispatch_ns=0, joined_ns=100, tasks=tasks)
+        self.assertEqual(rigid_packing.phases(row, 100, 32768, 8)[-1], 1)
+        tasks[10][1] -= 1
+        tasks[21][1] += 1
+        with self.assertRaisesRegex(ValueError, "模型尾段"):
+            rigid_packing.phases(row, 100, 32768, 8)
+
     def test_rigid_packing_checks_work_and_interval_nesting(self):
         tasks = [[0, 1024, 30, 43, 45], [0, 1, 46, 47, 48],
                  [1, 1024, 29, 42, 43], [0, 1024, 50, 68, 70]]
@@ -2076,8 +2088,146 @@ class GridTests(unittest.TestCase):
         self.assertEqual(now["shadow"]["change"], 510 * 6)
         self.assertEqual(now["rest"]["change"], 510 * 3)
 
+    def test_transform_round_dynamic_windows(self):
+        root = EVIDENCE / "transform-depth"
+        probe = root / "ko-175-trace.jsonl"
+        programs = json.loads(probe.read_text().splitlines()[0])["binaries"]
+        self.assertEqual(list(dynamic_pairs.verify(probe)), ["grid-jj", "grid-ko"])
+        images = {}
+        for n in (100000, 175000, 200000):
+            h = self.check_dynamic(f"transform-depth/ko-grid-{n}", list(programs),
+                                   1 if n == 100000 else 8, n, images)
+            self.assertEqual((h["binaries"], h["default_threads"]), (programs, n == 100000))
+            baseline = EVIDENCE / "transform-taa" / f"jj-grid-{n}.jsonl"
+            header, *rows = map(json.loads, baseline.read_text().splitlines())
+            self.assertEqual(programs["grid-jj"], header["binaries"]["grid-jj"])
+            for row in rows:
+                if "case" in row:
+                    self.assertEqual(images[row["case"]], row["png_sha256"])
+        for row in map(json.loads, probe.read_text().splitlines()[1:]):
+            self.assertEqual(row["png_sha256"], images[dynamic_pairs.KEY])
+
+        repeat = self.check_dynamic("transform-depth/ko-175-repeat", list(programs), 8, 175000,
+                                    images, short_frames=600, static_frames=600)
+        self.assertEqual(repeat["binaries"], programs)
+        self.assertFalse(repeat["default_threads"])
+
+    def test_transform_round_mixed_windows(self):
+        prefix = "transform-depth"
+        root = EVIDENCE / prefix
+        programs = json.loads((root / "ko-175-trace.jsonl").read_text().splitlines()[0])["binaries"]
+        for layout, n in [("interleaved", 32768), ("interleaved", 24336),
+                          ("terraces", 24336), ("coast", 24336)]:
+            stem = f"ko-{layout}-{n}"
+            pair = root / f"{stem}.jsonl"
+            header, *data = map(json.loads, pair.read_text().splitlines())
+            self.assertEqual(header["layout"], layout)
+            self.check_shadow_windows(f"{prefix}/{stem}", list(programs), programs,
+                                      n, 5, "coast", surface_all=True)
+            work = [r["shadow_work"] for r in data if "round" in r]
+            self.assertEqual(len(work), 10)
+            for steps in work:
+                window_shadows.check_cascades(layout, steps, n, 100)
+                self.assertEqual(work[0], steps)
+            self.check_shadow_windows(f"{prefix}/{stem}-long", ["grid-ko"],
+                                      {"grid-ko": programs["grid-ko"]}, n, 1, "coast", frames=6000)
+            replay = root / f"{stem}-long.jsonl"
+            if layout == "interleaved" and n == 24336:
+                with self.assertRaisesRegex(ValueError, "3 张.*1024-3.*4096-3.*512-3"):
+                    coast_trace.verify_replay(pair, replay)
+            else:
+                coast_trace.verify_replay(pair, replay)
+
+    def test_32768_worker_trace_stays_inside_shadow_bounds(self):
+        prefix = "transform-depth"
+        root = EVIDENCE / prefix
+        path = root / "ko-32768.jsonl"
+        reference = root / "ko-interleaved-32768.jsonl"
+        header, *rows = map(json.loads, reference.read_text().splitlines())
+        h, *trial = map(json.loads, path.read_text().splitlines())
+        self.assertEqual(h["layout"], header["layout"])
+        self.assertEqual([r for r in trial if "errors" in r], [r for r in rows if "errors" in r])
+        programs = header["binaries"]
+        self.check_shadow_windows(f"{prefix}/ko-32768", list(programs), programs, 32768,
+                                  5, "coast", surface_all=True)
+        pairs = coast_trace.analyze(path, device=True)
+        tasks = list(rigid_packing.samples(path))
+        self.assertEqual(len(tasks), 10)
+        for side in programs:
+            intervals = [r for name, _, _, _, parts in tasks if name == side for r in parts]
+            self.assertEqual((len(intervals), len(pairs[side])), (500, 500))
+            self.assertTrue(all(0 < r[-1] <= 8 for r in intervals))
+
+    def test_transform_round_markers(self):
+        root = EVIDENCE / "transform-depth"
+        base, trial = root / "kn-cpu.jsonl", root / "ko-cpu.jsonl"
+        recorded = EVIDENCE / "transform-taa/ji-cpu.jsonl"
+
+        def hashes(source):
+            return json.loads(source.read_text().splitlines()[0])["binaries"]
+
+        self.assertEqual(hashes(base)["dirty-ji"], hashes(recorded)["dirty-ji"])
+        self.assertEqual(hashes(base)["dirty-kn"], hashes(trial)["dirty-kn"])
+        self.assertEqual(list(transform_queue.verify(base)), ["dirty-ji", "dirty-kn"])
+        pair = transform_queue.verify(trial)
+        self.assertEqual(list(pair), ["dirty-kn", "dirty-ko"])
+        before, after = pair.values()
+        for n in (2048, 4096, 175000):
+            self.assertEqual(len(before[n]), 5)
+            # 对存档逐帧重算后核对方向。小于计时刻度的取键不单独求比值。
+            self.assertTrue(all(b[2] < a[2] for a, b in zip(before[n], after[n], strict=True)))
+
+    def test_depth_at_occlusion_changes_preserves_still_edges(self):
+        root = EVIDENCE / "transform-depth"
+        base = EVIDENCE / "transform-taa"
+        before, after = base / "jk-edges.jsonl", root / "ko-edges.jsonl"
+        values = {(key, band): (n, mae, motion, trail)
+                  for key, band, view, n, mae, motion, trail in taa_edges.compare([before, after])
+                  if view == "taa"}
+        self.assertEqual(values[(before.stem, "still")], values[(after.stem, "still")])
+        a, b = (values[(p.stem, "moving")] for p in (before, after))
+        self.assertEqual(a[0], 3339)
+        self.assertTrue(all(x < y for x, y in zip(b[1:], a[1:], strict=True)))
+        records = map(json.loads, (root / "ko-wall.jsonl").read_text().splitlines())
+        self.assertEqual(list(records), [
+            dict(program="kn", samples=320, ghost=268, peak=255),
+            dict(program="ko", samples=320, ghost=0, peak=0),
+        ])
+        reference = root / "kn-mixed.jsonl"
+        trial = root / "ko-mixed.jsonl"
+        self.assertEqual(list(taa_mixed.verify(reference)), ["mixed-kn"])
+        self.assertEqual(list(taa_mixed.verify(trial)), ["mixed-kn", "mixed-ko"])
+        first, control = map(json.loads, reference.read_text().splitlines())
+        head, *rows = map(json.loads, trial.read_text().splitlines())
+        self.assertEqual(first["binaries"]["mixed-kn"], head["binaries"]["mixed-kn"])
+        for r in rows:
+            for name in ("device", "shadow_draws", "hdr"):
+                self.assertEqual(r[name], control[name])
+            self.assertEqual(r["side"] == "mixed-kn", r["rgba"] == control["rgba"])
+
+    def test_interleaved_device_intervals_and_shadow_work(self):
+        prefix = "transform-depth/kn-32768"
+        profile = EVIDENCE / f"{prefix}.jsonl"
+        origin = EVIDENCE / "transform-taa/jj-interleaved-32768-long.jsonl"
+        header, control, _ = map(json.loads, origin.read_text().splitlines())
+        probe, capture, *rows = map(json.loads, profile.read_text().splitlines())
+        self.assertEqual(probe["layout"], "interleaved")
+        self.assertEqual(header["surface_sha256"], probe["surface_sha256"])
+        self.assertEqual(control, capture)
+        self.check_shadow_windows(prefix, ["grid-jj"], header["binaries"], 32768, 5, "coast")
+        phases = coast_trace.analyze(profile, device=True)["grid-jj"]
+        self.assertEqual(len(phases), 500)
+        self.assertTrue(all(steps["shadow_work"] == rows[0]["shadow_work"] for steps in rows))
+        late = [(t, a) for t, a in phases if t*60 > 1_000_000]
+        self.assertEqual(len(late), 37)
+        self.assertTrue(all(a[2] > 7_000_000 and a[5] > 3_000_000 for _, a in late))
+        self.assertTrue(all(a[-4]*60 <= 1_000_000_000 for _, a in phases))
+
     def test_taa_origin_after_jitter_correction(self):
-        path = EVIDENCE / "transform-taa/jk-origin.jsonl"
+        for sample in ("transform-taa/jk-origin", "transform-depth/ko-origin"):
+            self.check_taa_origin(EVIDENCE / f"{sample}.jsonl")
+
+    def check_taa_origin(self, path):
         records = list(map(json.loads, path.read_text().splitlines()))
         self.assertEqual(len({(r["adapter"], r["backend"]) for r in records}), 1)
         for row, (x, z) in zip(records, ((0, 0), (781, -782)), strict=True):
@@ -2665,7 +2815,7 @@ class GridTests(unittest.TestCase):
             self.assertIsNone(next(rows, None))
 
     def check_dynamic(self, file, names, threads, count, images, long_pass=True, missed=(),
-                      long_frames=6000, static_frames=100):
+                      long_frames=6000, static_frames=100, short_frames=100):
         rows = iter(map(json.loads, (EVIDENCE / f"{file}.jsonl").read_text().splitlines()))
         header = next(rows)
         self.assertEqual(list(header["binaries"]), names)
@@ -2673,7 +2823,7 @@ class GridTests(unittest.TestCase):
         self.assertEqual(header["threads"], threads)
         target = f"{count}d"
         counts = list(dict.fromkeys([target, *stability.CASES]))
-        expected = run.plan(counts[:-1], 24, 100) + run.plan(["100000s"], 24, static_frames)
+        expected = run.plan(counts[:-1], 24, short_frames) + run.plan(["100000s"], 24, static_frames)
         self.assertEqual(header["plan"], expected)
         self.assertEqual(header["long_plan"], run.plan([target], 24, long_frames))
         devices = set()
