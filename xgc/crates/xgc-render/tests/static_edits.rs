@@ -95,6 +95,10 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
         })
     };
     let eye = world.spawn((
+        Transform {
+            position: [0., 0., 4.],
+            ..Default::default()
+        },
         pose([0., 0., 4.]),
         Camera {
             active: true,
@@ -105,6 +109,10 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
     let mut keys = Vec::new();
     for (x, model) in [(-1.2, "cube"), (0., "sphere"), (1.2, "cube")] {
         keys.push(world.spawn((
+            Transform {
+                position: [x, 0., 0.],
+                ..Default::default()
+            },
             pose([x, 0., 0.]),
             MeshRenderer {
                 model: format!("builtin://{model}"),
@@ -128,6 +136,8 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
             (2, 8)
         );
         assert_eq!(r.last_instance_upload_bytes() == 0, reuse);
+        let work = if reuse { (0, 0, 0, 0) } else { (3, 2, 2, 192) };
+        assert_eq!(r.last_batch_rebuilds(), work);
         gpu.read_texture_rgba8(&target, 160, 120).unwrap()
     };
     let mut live = renderer();
@@ -154,4 +164,19 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
         );
         previous = actual;
     }
+    // 换区当步已绘制新坐标。下一步的根传播若未改值，主通道和四级阴影都应复用。
+    world.get_mut::<Transform>(eye).unwrap().position[0] = 0.35;
+    world.get_mut::<Transform>(keys[1]).unwrap().position[1] = 0.5;
+    world.rebase_coordinates(xgc_world::WorldCell { x: 1, z: 0 });
+    let shifted = draw(&mut live, &world, false);
+    assert!(world.try_write_root_globals());
+    let next = draw(&mut live, &world, true);
+    assert!(shifted == next && next == draw(&mut renderer(), &world, false));
+
+    // 即使局部写入后的版本已被绘制观察，只要全局值待更新，也必须刷新缓冲。
+    world.get_mut::<Transform>(keys[1]).unwrap().position[1] = -0.5;
+    assert!(draw(&mut live, &world, false) == next);
+    assert!(world.try_write_root_globals());
+    let moved = draw(&mut live, &world, false);
+    assert!(next != moved && moved == draw(&mut renderer(), &world, false));
 }

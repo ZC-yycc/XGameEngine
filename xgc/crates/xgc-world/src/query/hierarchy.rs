@@ -126,11 +126,19 @@ impl World {
         }
         for (index, last) in self.roots.versions.iter_mut().enumerate() {
             let arch = &self.archetypes[index];
-            if arch.entities.is_empty()
-                || !arch.columns.contains_key(&GlobalTransform::ID)
-                || arch.columns.stamp() == *last
-            {
+            if arch.entities.is_empty() || !arch.columns.contains_key(&GlobalTransform::ID) {
                 continue;
+            }
+            // 换区后渲染器已经看到当步的新原型。若派生值逐位一致，保留该次观察的版本。
+            // 常规动态更新先使版本失效，直接写回，不额外读一遍全局变换。
+            if let Some(seen) = arch.columns.observed_stamp() {
+                if seen == *last {
+                    continue;
+                }
+                if roots_match(&arch.columns) {
+                    *last = seen;
+                    continue;
+                }
             }
             let columns = &mut self.archetypes[index].columns;
             let (locals, globals) = columns.root_transforms();
@@ -190,6 +198,38 @@ impl World {
     }
 }
 
+// 普通浮点比较不能区分带符号零，也不能判断反射后 NaN 的有效位是否需要写回。
+fn roots_match(columns: &crate::ColumnMap) -> bool {
+    let Some(globals) = columns
+        .get(&GlobalTransform::ID)
+        .and_then(|c| c.as_any().downcast_ref::<Vec<GlobalTransform>>())
+    else {
+        return false;
+    };
+    let same = |current: &GlobalTransform, expected: GlobalTransform| {
+        current.position.map(f32::to_bits) == expected.position.map(f32::to_bits)
+            && current.rotation.map(f32::to_bits) == expected.rotation.map(f32::to_bits)
+            && current.scale.map(f32::to_bits) == expected.scale.map(f32::to_bits)
+    };
+    match columns
+        .get(&Transform::ID)
+        .and_then(|c| c.as_any().downcast_ref::<Vec<Transform>>())
+    {
+        Some(locals) => {
+            globals.len() == locals.len()
+                && globals.iter().zip(locals).all(|(global, local)| {
+                    same(
+                        global,
+                        reflected_global(&GlobalTransform::from_local(local)),
+                    )
+                })
+        }
+        None => globals
+            .iter()
+            .all(|global| same(global, GlobalTransform::default())),
+    }
+}
+
 /// 无 NaN 时逐字段 `reflected_float` 与整体保留位模式等价，批量判断避免每份变换做十次分支。
 #[inline(always)]
 fn reflected_global(value: &GlobalTransform) -> GlobalTransform {
@@ -235,4 +275,102 @@ fn reflected_float(value: f32) -> f32 {
 #[inline(never)]
 fn narrow_reflected_nan(value: f64) -> f32 {
     value as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{MeshRenderer, WorldCell};
+
+    fn stamp(world: &World) -> u64 {
+        world.archetype_versions::<MeshRenderer>().next().unwrap()
+    }
+
+    #[test]
+    fn unchanged_globals_after_cell_exchange_keep_observed_version() {
+        let mut world = World::new();
+        let spawn = |world: &mut World, x| {
+            let local = Transform {
+                position: [x, 0., 0.],
+                ..Default::default()
+            };
+            world.spawn((
+                MeshRenderer::default(),
+                local,
+                GlobalTransform::from_local(&local),
+            ))
+        };
+        let old = spawn(&mut world, 8.1);
+        let stayed = spawn(&mut world, 192.1);
+        assert!(world.try_write_root_globals());
+        let initial = stamp(&world);
+        world.rebase_coordinates(WorldCell { x: 1, z: 0 });
+        assert!(world.despawn(old));
+        spawn(&mut world, 200.1);
+        let exchanged = stamp(&world);
+        assert_ne!(initial, exchanged);
+        let revision = world.revision();
+        assert!(world.try_write_root_globals());
+        assert_eq!(world.revision(), revision + 6);
+        assert_eq!(
+            world.get::<GlobalTransform>(stayed).unwrap().position[0],
+            192.1_f32 - 128.
+        );
+        assert_eq!(
+            stamp(&world),
+            exchanged,
+            "全局变换未变，前一步已重建的分组仍有效"
+        );
+    }
+
+    #[test]
+    fn observed_versions_change_for_real_root_corrections() {
+        let mut world = World::new();
+        let keys = [0., 1.].map(|x| {
+            let local = Transform {
+                position: [x, 0., 0.],
+                ..Default::default()
+            };
+            world.spawn((
+                MeshRenderer::default(),
+                local,
+                GlobalTransform::from_local(&local),
+            ))
+        });
+        assert!(world.try_write_root_globals());
+        for value in [-0., 0., 7., f32::from_bits(0x7f80_0001)] {
+            world.get_mut::<Transform>(keys[1]).unwrap().position[1] = value;
+            let changed = stamp(&world);
+            assert!(world.try_write_root_globals());
+            assert_ne!(stamp(&world), changed);
+            let global = world.get::<GlobalTransform>(keys[1]).unwrap();
+            assert_eq!(
+                global.position[1].to_bits(),
+                reflected_float(value).to_bits()
+            );
+        }
+        world.get_mut::<GlobalTransform>(keys[0]).unwrap().rotation[2] = -0.;
+        let first = stamp(&world);
+        assert!(world.try_write_root_globals());
+        assert_ne!(stamp(&world), first);
+        assert_eq!(
+            world.get::<GlobalTransform>(keys[0]).unwrap().rotation[2].to_bits(),
+            0
+        );
+    }
+
+    #[test]
+    fn missing_local_still_resets_a_stale_global() {
+        let mut world = World::new();
+        let key = world.spawn((MeshRenderer::default(), GlobalTransform::default()));
+        assert!(world.try_write_root_globals());
+        world.get_mut::<GlobalTransform>(key).unwrap().scale[1] = 0.;
+        let changed = stamp(&world);
+        assert!(world.try_write_root_globals());
+        assert_eq!(
+            *world.get::<GlobalTransform>(key).unwrap(),
+            GlobalTransform::default()
+        );
+        assert_ne!(stamp(&world), changed);
+    }
 }

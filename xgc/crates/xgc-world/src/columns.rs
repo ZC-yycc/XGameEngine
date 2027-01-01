@@ -29,6 +29,11 @@ impl Columns {
         version(&self.stamp)
     }
 
+    // 尚无读者取过新版本时，派生写回无需先分配一个即将失效的版本。
+    pub(super) fn observed_stamp(&self) -> Option<u64> {
+        self.stamp.get().copied()
+    }
+
     /// 只返回已核对类型的切片。移动、增删行和未分类的写入仍经 DerefMut 同时失效。
     pub(super) fn component_slice_mut<T: Component>(&mut self) -> Option<&mut [T]> {
         // 查询通常会经过不含 T 的原型。确认能交出可写切片后再使对应版本失效。
