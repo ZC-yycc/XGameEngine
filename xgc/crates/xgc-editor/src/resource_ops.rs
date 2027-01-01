@@ -12,7 +12,9 @@ use xgc_host::prefab::ProjectPrefabs;
 use xgc_reflect::{Component, ComponentId, Value};
 use xgc_render::{MaterialAsset, Mesh};
 use xgc_world::{AudioSource, ComponentData, Material, MeshRenderer, Name, Script, WorldData};
+mod mounts;
 mod origins;
+pub use mounts::ScriptMount;
 pub mod selection;
 #[cfg(test)]
 mod tests;
@@ -781,24 +783,25 @@ impl EditorState {
         } else {
             String::new()
         };
-        // 替换提交精确路径。只有改变列表长度时才提交整个列表，不能把空串当作删除。
-        if let Binding::Script(index) = slot {
-            if index.is_none() || clearing {
+        // 替换只提交精确路径。删除走列表事务，追加只接受已经检查过的文件。
+        match slot {
+            Binding::Script(Some(index)) if clearing => {
+                return ScriptMount::capture(self, entity, index)?.remove(self);
+            }
+            Binding::Script(None) => {
+                if reference.is_empty() {
+                    return Err("Choose a script to add.".into());
+                }
                 let key = self.world().key(entity).ok_or("Script entity missing")?;
                 let scripts = self
                     .world()
                     .get::<Script>(key)
                     .ok_or("Script component missing")?;
                 let mut paths: Vec<_> = scripts.paths.iter().cloned().map(Value::String).collect();
-                match index {
-                    Some(i) => {
-                        paths.remove(i);
-                    }
-                    None if !reference.is_empty() => paths.push(Value::String(reference)),
-                    None => return Ok(()),
-                }
+                paths.push(Value::String(reference));
                 return self.edit_field(entity, Script::ID.0, slot.field(), Value::List(paths));
             }
+            _ => {}
         }
         if current == reference {
             return Ok(());

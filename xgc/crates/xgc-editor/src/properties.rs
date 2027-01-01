@@ -104,7 +104,8 @@ impl<T> Draft<T> {
     }
 }
 
-pub enum Change {
+pub enum Change<'a> {
+    Structure(containers::Structure<'a>),
     Adjust(Value),
     /// 本次输入的增量步数，键盘和拖动共用字段的步长与范围。
     Step(i32),
@@ -141,7 +142,7 @@ impl FieldTransaction {
         self.entity == entity && self.component == ComponentId(component) && self.path == path
     }
 
-    pub fn commit(&mut self, state: &mut EditorState, change: Change) -> Result<usize, String> {
+    pub fn commit(&mut self, state: &mut EditorState, change: Change<'_>) -> Result<usize, String> {
         if state.is_playing() {
             return Err("Read-only during Play".into());
         }
@@ -170,6 +171,9 @@ impl FieldTransaction {
                 .get_field(id, self.component, &self.path)
                 .ok_or("Missing property")?;
             let value = match change {
+                Change::Structure(operation) => operation
+                    .apply(schema, &current)
+                    .ok_or("Invalid change to this property.")?,
                 Change::Adjust(value) => numeric::checked(schema, value)?,
                 Change::Step(steps) => numeric::stepped(schema, &current, steps)?,
                 _ => return Err("Select a common field".into()),
@@ -199,7 +203,7 @@ impl FieldTransaction {
         Ok(count)
     }
 
-    fn group_plan(&self, state: &EditorState, change: Change) -> Result<(Plan, usize), String> {
+    fn group_plan(&self, state: &EditorState, change: Change<'_>) -> Result<(Plan, usize), String> {
         let ids = state.group();
         let Some(&first) = ids.first() else {
             return Err("Select the objects again".into());
@@ -231,6 +235,7 @@ impl FieldTransaction {
             Change::Use(id) if ids.contains(&id) => (None, read(id)?),
             Change::Use(_) => return Err("Select the source object first".into()),
             Change::Reset => (None, schema.default.clone()),
+            Change::Structure(_) => return Err("Select one object to edit this property.".into()),
         };
         let mut edits = Vec::new();
         for &id in ids {

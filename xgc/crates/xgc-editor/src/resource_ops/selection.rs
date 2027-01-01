@@ -2,7 +2,11 @@
 use super::{
     AssetEntry, AssetKind, Binding, EditorState, EntityId, Library, Preview, References, Script,
 };
-use crate::{authoring::ObjectDraft, WorldSource};
+use crate::{
+    assets_ops::browser::{Browser, Source},
+    authoring::ObjectDraft,
+    WorldSource,
+};
 use std::sync::Arc;
 
 pub mod create;
@@ -369,6 +373,27 @@ impl ReferenceClick {
             && self.field.entity == entity
             && self.field.slot == slot
             && self.current(state)
+    }
+
+    /// 第二次松开消费首次点击。定位只读原字段，不创建选择器或执行脚本。
+    pub fn locate(
+        self,
+        state: &EditorState,
+        browser: &mut Browser,
+        entity: EntityId,
+        slot: Binding,
+        now: f64,
+    ) -> Result<(), String> {
+        if !self.pairs(state, entity, slot, now) {
+            return Err("Select the resource field again.".into());
+        }
+        let reference = self
+            .field
+            .raw
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .ok_or("No file assigned to this field.")?;
+        browser.reveal_source(state, Source::Field(slot, reference))
     }
 
     /// 截止时刻仍归双击。只有等待结束且首次点击仍属于该字段，才允许单击打开选择器。

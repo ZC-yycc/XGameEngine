@@ -186,7 +186,7 @@ fn type_union_filters_selection_and_a_temporary_location_restores_it() {
     browser.filter("Ground", kinds.clone());
     let filtered = at(&browser, ground);
     browser.select(&filtered).unwrap();
-    browser.reveal_source(kit).unwrap();
+    browser.reveal_source(&state, Source::File(kit)).unwrap();
     assert_eq!(browser.count(), 1);
     assert_eq!(browser.selected().unwrap().path, kit);
     assert!(!browser.visit("Resources"));
@@ -196,7 +196,14 @@ fn type_union_filters_selection_and_a_temporary_location_restores_it() {
     assert_eq!(browser.query(), "Ground");
     assert_eq!(browser.kinds(), &kinds);
     assert_eq!(browser.selected().unwrap().path, ground);
-    assert!(browser.reveal_source("../missing").is_err());
+    fs::remove_file(tmp.0.join(kit)).unwrap();
+    assert!(
+        browser.reveal_source(&state, Source::File(kit)).is_err(),
+        "Deleted source was still revealed"
+    );
+    assert!(browser
+        .reveal_source(&state, Source::File("../missing"))
+        .is_err());
     assert_eq!(browser.selected().unwrap().path, ground);
     assert!(!state.is_dirty() && !state.can_undo());
 }

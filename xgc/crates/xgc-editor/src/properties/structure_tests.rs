@@ -317,23 +317,8 @@ fn structure(
     op: Structure<'_>,
 ) -> Result<usize, String> {
     let target = state.inspected().unwrap();
-    let parsed = FieldPath::parse(path).unwrap();
-    let root = state
-        .component_registry()
-        .get(id)
-        .unwrap()
-        .fields
-        .iter()
-        .find(|f| f.name == parsed.root())
-        .unwrap();
-    let schema = parsed.writable_schema(root)?;
-    let before = state
-        .world()
-        .get_field(target, id, path)
-        .ok_or("Missing field")?;
-    let next = op.apply(schema, &before).ok_or("Invalid operation")?;
     FieldTransaction::begin(state, Some(target), id.0, path.to_owned())
-        .commit(state, Change::Adjust(next))
+        .commit(state, Change::Structure(op))
 }
 
 #[test]

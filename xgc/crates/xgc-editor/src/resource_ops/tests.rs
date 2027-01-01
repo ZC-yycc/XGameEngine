@@ -1,6 +1,7 @@
-//! 用临时工程直接驱动资源选择、刷新、绑定与历史，测试不创建窗口或运行脚本。
+//! 用临时工程直接驱动资源选择、刷新、绑定与历史，仅分发顺序用例启动试玩。
 mod create;
 mod model;
+mod mounts;
 mod reader;
 mod references;
 

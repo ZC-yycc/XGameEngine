@@ -30,6 +30,12 @@ pub enum Scroll {
     Reveal(usize),
 }
 
+/// 已知文件按完整路径查找。对象字段的原始引用必须按资源类型重新解析。
+pub enum Source<'a> {
+    File(&'a str),
+    Field(Binding, &'a str),
+}
+
 struct Index {
     list: Listing,
     folders: BTreeSet<String>,
@@ -341,14 +347,35 @@ impl Browser {
         Ok(Scroll::Reveal(row))
     }
 
-    /// 临时定位来源不改原有选择、目录、搜索和滚动记录。
-    pub fn reveal_source(&mut self, path: &str) -> Result<(), &'static str> {
-        self.source = self.index.find(path).map(|_| path.to_owned());
+    /// 定位前重读清单和文件，短路径与 GUID 共用绑定时的解析规则。
+    /// 定位失败时退出上次的临时结果，保留原选择、目录、查询与滚动记录。
+    pub fn reveal_source(&mut self, state: &EditorState, source: Source<'_>) -> Result<(), String> {
+        self.check(state)?;
+        self.leave_source();
+        let project = state.project.as_ref().ok_or("Open a project first.")?;
+        let disk = crate::scene_ops::project::current_manifest(project)?;
+        let loaded = project.manifest();
+        if disk.content != loaded.content || disk.search_paths != loaded.search_paths {
+            return Err("Asset folders changed. Reopen the project.".into());
+        }
+        self.refresh(state)?;
+        let path = match source {
+            Source::File(path) => path,
+            Source::Field(slot, reference) => {
+                let library = &self.index.library;
+                let path = library
+                    .resolve(slot, reference)
+                    .ok_or_else(|| format!("Source unavailable: {reference}"))?;
+                library.reference(path)?;
+                path
+            }
+        };
+        if self.index.find(path).is_none() {
+            return Err(format!("Source unavailable: {path}"));
+        }
+        self.source = Some(path.to_owned());
         self.rebuild();
-        self.source
-            .as_ref()
-            .map(|_| ())
-            .ok_or("Source not in the asset list.")
+        Ok(())
     }
 
     pub fn leave_source(&mut self) {

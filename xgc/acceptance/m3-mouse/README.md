@@ -330,7 +330,16 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 双击引用定位
 
-沿用[属性目标锁定](#属性目标锁定)的环境变量和构建命令。从仓库根目录运行，实窗从 `XGC_SAVE_PROJECT` 复制已准备的 XGame，按组件搜索材质字段，使用 100% 缩放。
+从仓库根目录运行[引用定位回归](../../crates/xgc-editor/src/resource_ops/tests/mounts.rs)。临时工程 4 项检查原始槽位、锁定、同名文件和失效目标。另用已准备的 `XGC_SAVE_PROJECT` 检查 XGame 的 #12、#25、#16，返回后恢复查询，工程文件及修改时间不变。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored inspector_locate_ type_union_filters_selection
+```
+
+`2f8ab2a` 中删除文件后仍可按旧索引定位。现在 `Browser::reveal_source` 核对工程清单并刷新目录，按精确路径或原始字段引用查找。文件消失、标识重复或资源目录配置变化时退出临时结果。`leave_source` 返回原目录、选择、筛选与滚动位置。
+
+以下待 UI19、UI20 实窗接入后执行。沿用[属性目标锁定](#属性目标锁定)的环境变量和构建命令。从 `XGC_SAVE_PROJECT` 复制已准备的 XGame，按组件搜索材质字段，使用 100% 缩放。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture inspector_locate_ locate_source_by_guid_without_replacing_filters_or_placement
@@ -903,11 +912,11 @@ UI20 接入实窗后设置工程外空目录 `XGC_WINDOWS_OUTPUT`，对照三档
 
 ## 脚本挂载与切场
 
-在仓库根目录检查中间项替换、追加、删除、错误类型、重复 GUID、短路径、重复挂载和预制体反查。跨场景用例定位到第 25 项。保存顺序与运行时单步派发另验。
+在仓库根目录检查中间项替换、追加、删除、错误类型、重复 GUID、短路径、重复挂载和预制体反查。跨场景用例定位到第 25 项。[挂载行回归](../../crates/xgc-editor/src/resource_ops/tests/mounts.rs)让两段脚本在启动时分别将 X 写为 10 和 20。原顺序单步得到 20，调序保存并重开得到 10。停止后编辑世界不变。删除首项后只留一条，撤销恢复保存顺序，移除末项得到空列表。通用追加曾写入空字符串，现按列表元素的反射标记拒绝。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- resource_ops::tests::script_ resource_ops::tests::reader:: resource_ops::tests::references:: drop_checks_script_kind
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- resource_ops::tests::script_ script_mount_ resource_ops::tests::reader:: resource_ops::tests::references:: drop_checks_script_kind
 ```
 
 以下在 UI19 接入实窗后执行。三档交互需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每档在副本中为 Spinner 追加两个临时脚本，选中中间项，检查错误行高亮和禁用的应用按钮，再换成 Jumper。检查撤销、重做、保存重开和按下标定位 Bouncer。输出目录内的截图分别记录列表、语法错误、同名脚本、源码预览、替换、反查和资源面板。
