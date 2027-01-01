@@ -145,7 +145,7 @@ impl World {
                 .expect("已校验批字段组件")
                 .set_field(meta.row as usize, field, &Value::Vec3(*value))?;
             if component == Transform::ID {
-                self.mark_transform_dirty_by_id_no_invalidate(*entity);
+                self.mark_transform_dirty_by_id(*entity);
             }
             self.touch(*entity, revision);
         }
@@ -215,12 +215,8 @@ impl World {
             for &(key, _, row) in run {
                 transforms[row as usize].position = value_at(offset).map(|v| v as f32);
                 offset += 1;
-                let meta = &mut self.metas[key.index() as usize];
-                if !meta.transform_dirty {
-                    meta.transform_dirty = true;
-                    self.transform_dirty_keys.push(key);
-                }
-                meta.revision = revision;
+                self.transform_dirty.mark(key);
+                self.metas[key.index() as usize].revision = revision;
             }
         }
         Ok(true)
@@ -288,7 +284,7 @@ impl World {
                 .expect("已校验批字段组件")
                 .set_field(meta.row as usize, field, value)?;
             if *component == Transform::ID {
-                self.mark_transform_dirty_by_id_no_invalidate(*entity);
+                self.mark_transform_dirty_by_id(*entity);
             }
             self.touch(*entity, revision);
         }

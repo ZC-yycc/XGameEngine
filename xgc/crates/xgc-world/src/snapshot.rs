@@ -259,7 +259,6 @@ impl World {
         let meta = &mut self.metas[key.index() as usize];
         meta.id = id;
         meta.alive = true;
-        meta.transform_dirty = false;
         meta.archetype = archetype;
         meta.row = row;
         meta.revision = snapshot.revision;

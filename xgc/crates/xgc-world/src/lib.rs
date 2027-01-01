@@ -44,6 +44,7 @@ mod slope_components;
 mod snapshot;
 mod state_machine_components;
 mod transform_cache;
+mod transform_dirty;
 mod transform_plan;
 mod ui_components;
 mod ui_layout;
@@ -378,8 +379,6 @@ pub(crate) struct EntityMeta {
     id: EntityId,
     generation: u32,
     alive: bool,
-    /// 类型化可变访问 / 字段写入已触碰局部 Transform；下次层级收集按 key 增量刷新。
-    transform_dirty: bool,
     archetype: u32,
     row: u32,
     revision: u64,
@@ -406,7 +405,7 @@ pub struct World {
     /// Script 组件集合或挂载路径的变更计数。批脚本稳态用它跳过每帧的挂载扫描。
     script_epoch: u64,
     /// 局部 Transform 可能被改写的实体 key（`get_mut` / 反射写入逐个登记）。
-    transform_dirty_keys: Vec<EntityKey>,
+    transform_dirty: transform_dirty::TransformDirty,
     /// 整列级可变访问（遍历 / 查询 / 并行写视图）要求全量重读局部变换。
     transform_dirty_all: bool,
     /// `Transform` 字段分列读缓存；代际与列内容分开存，锁只在重建或取 `Arc` 时持有。
@@ -467,7 +466,7 @@ impl World {
             hierarchy_epoch: 0,
             roots: query::RootTransforms::default(),
             script_epoch: 0,
-            transform_dirty_keys: Vec::new(),
+            transform_dirty: transform_dirty::TransformDirty::default(),
             transform_dirty_all: false,
             transform_cache_generation: 0,
             transform_cache: std::sync::Mutex::new(Arc::new(
@@ -593,7 +592,6 @@ impl World {
             self.bump_hierarchy_epoch();
         }
         if T::ID == Transform::ID {
-            self.mark_transform_dirty(key);
             self.invalidate_transform_cache();
         }
         if T::ID == PhysicsBody::ID {
@@ -603,6 +601,9 @@ impl World {
             self.script_epoch = self.script_epoch.wrapping_add(1);
         }
         let meta = self.meta(key)?;
+        if T::ID == Transform::ID {
+            self.transform_dirty.mark(key);
+        }
         let arch = self.archetypes.get_mut(meta.archetype as usize)?;
         arch.columns
             .component_slice_mut::<T>()?
@@ -757,47 +758,17 @@ impl World {
         self.hierarchy_epoch = self.hierarchy_epoch.wrapping_add(1);
     }
 
-    fn mark_transform_dirty(&mut self, key: EntityKey) {
-        let Some(meta) = self.meta(key) else { return };
-        if meta.transform_dirty {
-            return;
-        }
-        let index = key.index() as usize;
-        self.metas[index].transform_dirty = true;
-        self.transform_dirty_keys.push(key);
-    }
-
-    /// 反射字段写入在知道实体 ID 时登记脏 key。
+    /// 反射字段写入和批写入各自负责读缓存失效，这里只记录有效键。
     pub(crate) fn mark_transform_dirty_by_id(&mut self, id: EntityId) {
         if let Some(key) = self.key_of(id) {
-            self.mark_transform_dirty(key);
-        }
-    }
-
-    /// 批字段写入已经统一完成一次缓存失效，逐实体只登记脏 key，避免重复清空队列。
-    pub(crate) fn mark_transform_dirty_by_id_no_invalidate(&mut self, id: EntityId) {
-        if let Some(key) = self.key_of(id) {
-            if let Some(meta) = self.meta(key) {
-                if !meta.transform_dirty {
-                    self.metas[key.index() as usize].transform_dirty = true;
-                    self.transform_dirty_keys.push(key);
-                }
-            }
+            self.transform_dirty.mark(key);
         }
     }
 
     /// 取出本帧局部 Transform 脏登记：返回是否需要全量重读，`out` 为逐实体脏 key。
     #[doc(hidden)]
     pub fn take_hierarchy_transform_dirty(&mut self, out: &mut Vec<EntityKey>) -> bool {
-        out.clear();
-        out.append(&mut self.transform_dirty_keys);
-        for &key in out.iter() {
-            if let Some(meta) = self.metas.get_mut(key.index() as usize) {
-                if meta.alive && meta.generation == key.generation() {
-                    meta.transform_dirty = false;
-                }
-            }
-        }
+        self.transform_dirty.take(out);
         std::mem::take(&mut self.transform_dirty_all)
     }
 
@@ -845,15 +816,15 @@ impl World {
             let meta = &mut self.metas[index as usize];
             meta.generation = meta.generation.wrapping_add(1);
             meta.alive = true;
-            meta.transform_dirty = false;
+            self.transform_dirty.reuse_slot(index);
             EntityKey::new(index, meta.generation)
         } else {
             let index = self.metas.len() as u32;
+            self.transform_dirty.add_slot(index);
             self.metas.push(EntityMeta {
                 id: EntityId::from_raw(0),
                 generation: 0,
                 alive: true,
-                transform_dirty: false,
                 archetype: 0,
                 row: 0,
                 revision: 0,
