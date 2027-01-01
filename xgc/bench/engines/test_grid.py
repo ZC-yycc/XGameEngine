@@ -301,6 +301,26 @@ class GridTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "五轮"):
             town_cadence.matched_tail(trials[:-4])
 
+    def test_town_device_phases_at_matching_steps(self):
+        def read(name):
+            return json.loads((EVIDENCE / name).read_text(encoding="utf8"))
+        data = read("cell-town-cadence.json")
+        probe = read("cell-town-deadline.json")
+        groups = town_cadence.device_groups(data, probe)
+        all_rows = groups["全部"]
+        self.assertEqual([row["paired"] for row in groups.values()], [65, 21, 23, 21])
+        self.assertEqual((all_rows["missing"], all_rows["three"]), (0, 0))
+        self.assertEqual(all_rows["对照"]["线程百万周期"], (35.2758, 8.0593, 65))
+        self.assertEqual(all_rows["对照"]["设备跨度"], (2.8568, 2.3042, 54))
+        self.assertEqual(groups["后一步"]["对照"]["上传"], (0.8764, 0.1615, 22))
+        for row in town_window.verify(probe):
+            self.assertEqual((row["repeat"], row["catchup"]), (0, 0))
+        older = town_cadence.device_groups(data, read("cell-town-sky.json"))["全部"]
+        self.assertEqual((older["paired"], older["missing"]), (52, 13))
+        probe["sha256"][1] = "0"*64
+        with self.assertRaisesRegex(ValueError, "同一个单文件包"):
+            town_cadence.device_groups(data, probe)
+
     def test_town_fixed_step_deadlines_follow_acquisition(self):
         template = json.loads((EVIDENCE / "cell-town-real.json").read_text(encoding="utf8"))
         data = json.loads((EVIDENCE / "cell-town-cadence.json").read_text(encoding="utf8"))
