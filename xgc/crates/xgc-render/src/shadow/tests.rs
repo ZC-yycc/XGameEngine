@@ -121,6 +121,12 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
     let models = compose_colors(&mut meshes, &mut list, None, true).unwrap();
     let groups = models.rigid.as_deref().unwrap();
     assert_eq!(groups, [vec![0, 2], vec![1, 3, 4]]);
+    for (i, item) in list.items.iter_mut().enumerate() {
+        item.color = [i as f32 * 0.125, 0.25, 0.75, 1.];
+        item.metallic = 0.625;
+        item.roughness = 0.375;
+        item.surface = [i as f32 + 1., -0.0];
+    }
     let full = crate::shot::scene_bounds(&world, &mut meshes)
         .unwrap()
         .unwrap();
@@ -142,11 +148,15 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
     for group in groups {
         let mut bases = Vec::new();
         for &i in group {
-            let mut pos = [0; 16];
-            let mut base = [0; 80];
-            crate::instanced::stream::pack_instance(&mut pos, &mut base, &list.items[i as usize]);
-            reference.extend(pos);
-            bases.extend(base);
+            // 按着色器字段顺序独立构造期望值，避免测试与被测代码共用打包实现。
+            let item = &list.items[i as usize];
+            reference.extend(item.transform[12..].iter().flat_map(|x| x.to_le_bytes()));
+            let fields = item.transform[..12]
+                .iter()
+                .chain(&item.color)
+                .chain([&item.metallic, &item.roughness])
+                .chain(&item.surface);
+            bases.extend(fields.flat_map(|x| x.to_le_bytes()));
         }
         reference.extend(bases);
     }

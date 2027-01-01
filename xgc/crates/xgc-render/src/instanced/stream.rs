@@ -9,19 +9,18 @@ pub(crate) const BASIS_BYTES: usize = 80;
 pub(crate) const INSTANCE_BYTES: usize = POSITION_BYTES + BASIS_BYTES;
 
 pub(crate) fn pack_instance(position: &mut [u8], basis: &mut [u8], item: &DrawItem) {
-    for (word, v) in position.chunks_exact_mut(4).zip(&item.transform[12..]) {
-        word.copy_from_slice(&v.to_le_bytes());
-    }
+    // 固定长度的连续字段直接写到各自的区间，保留 GPU 协议的小端字节序。
+    let matrix = item.transform.map(f32::to_le_bytes);
+    position.copy_from_slice(matrix[12..].as_flattened());
+    basis[..48].copy_from_slice(matrix[..12].as_flattened());
+    basis[48..64].copy_from_slice(item.color.map(f32::to_le_bytes).as_flattened());
     let tail = [
         item.metallic,
         item.roughness,
         item.surface[0],
         item.surface[1],
     ];
-    let values = item.transform[..12].iter().chain(&item.color).chain(&tail);
-    for (word, v) in basis.chunks_exact_mut(4).zip(values) {
-        word.copy_from_slice(&v.to_le_bytes());
-    }
+    basis[64..].copy_from_slice(tail.map(f32::to_le_bytes).as_flattened());
 }
 
 pub(super) fn pack_group<'a>(
