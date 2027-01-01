@@ -835,14 +835,18 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 ## 模型比例与剪辑
 
-在仓库根目录设置 `RUST_TEST_THREADS=1`，`XGC_SAVE_PROJECT` 指向已准备的 XGame，`XGC_WINDOWS_OUTPUT` 指向工程外已创建的空目录。
+在仓库根目录设置 `RUST_TEST_THREADS=1`，`XGC_SAVE_PROJECT` 指向本树准备的 XGame 副本。运行[模型预览回归](../../crates/xgc-editor/src/resource_ops/tests/model.rs)并对照渲染采样。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib model_clip_positions
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored model_clips_
 ```
 
-比较三档 `fox`、`walk`、`survey`、`run` 的 Fox 尺寸与标尺，确认取消后世界和历史未变。用临时工程对照 `rest`、`start`、`scrub` 和右侧的 `side`，核对隐藏暂停、换模后拾取包围盒与撤销。真实换模和重新打开见下节。
+- 对照 Fox 的 Survey、Walk、Run 在起点、0.21 秒、末尾的投影和拾取三角形。手动拖到末尾停在末帧，继续播放才循环。重名片段不可播放，隐藏后保留创建草稿，旧窗口事件失效。换模与撤销不附加动画组件。
+- 另查 XGame 的 #25。原尺寸约为 25.185 × 79.029 × 154.720，目标缩放为 0.01。分别在 0.2 秒核对三段动作的尺寸，前后比对工程文件内容与修改时间。去掉临时工程目标的世界变换后，验证反射修复、撤销、重做与重开。
+- 用下节几何回归复验两个反例。原先默认形变缩略图有 2809 个像素与静止姿态不同，未引用的远处顶点使投影比例从 134.23715 降至约 0.000065。修复后要求图像、取景和标尺分别与对照相同。
+
+UI18、UI20 接入实窗后将 `XGC_WINDOWS_OUTPUT` 指向工程外的空目录，比较三档 `fox`、`walk`、`survey`、`run` 的 Fox 尺寸与标尺，确认取消后世界和历史未变。用临时工程对照 `rest`、`start`、`scrub` 和右侧的 `side`，核对隐藏暂停、换模后拾取包围盒与撤销。真实换模和重新打开见下节。
 
 ## 模型绑定与几何复验
 

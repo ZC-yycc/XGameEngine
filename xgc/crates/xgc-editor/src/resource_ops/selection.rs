@@ -5,6 +5,7 @@ use super::{
 use crate::{authoring::ObjectDraft, WorldSource};
 use std::sync::Arc;
 
+pub mod model;
 mod picker;
 mod references;
 pub(crate) use references::Trail;
@@ -108,6 +109,7 @@ pub struct Candidate {
     path: String,
     identity: Result<String, String>,
     preview: Result<Preview, String>,
+    model: Option<Box<model::Session>>,
 }
 
 impl Candidate {
@@ -117,9 +119,12 @@ impl Candidate {
         slot: Binding,
         path: String,
     ) -> Self {
+        let preview = state.preview_resource(slot, &path);
+        let model = matches!(&preview, Ok(Preview::Model(_))).then(Box::default);
         Self {
             identity: library.reference(&path).map(str::to_owned),
-            preview: state.preview_resource(slot, &path),
+            preview,
+            model,
             path,
         }
     }

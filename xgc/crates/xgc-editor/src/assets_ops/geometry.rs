@@ -31,8 +31,13 @@ fn render(mesh: &Mesh, yaw: f32, pitch: f32) -> ImageData {
     project::<WIDTH, HEIGHT>(mesh, &mesh.positions, yaw, pitch).0
 }
 
+pub(crate) fn rest_pose(mesh: &Mesh) -> std::borrow::Cow<'_, [[f32; 3]]> {
+    mesh.preview_positions(None)
+        .expect("不指定剪辑时始终有静止姿态")
+}
+
 pub fn thumbnail(mesh: &Mesh) -> ImageData {
-    project::<168, 108>(mesh, &mesh.positions, DEFAULT_YAW, DEFAULT_PITCH).0
+    project::<168, 108>(mesh, &rest_pose(mesh), DEFAULT_YAW, DEFAULT_PITCH).0
 }
 
 // 正交投影后按三角形的重心坐标插值深度和 UV。未索引的 glTF 直接使用顶点顺序。
@@ -64,7 +69,6 @@ pub fn project<const WIDTH: usize, const HEIGHT: usize>(
     {
         return (image, 0.);
     }
-    let mut extent = Bounds::EMPTY;
     let mut points = Vec::with_capacity(vertices.len());
     for &[x, y, z] in vertices {
         let (x, z) = (cy * x + sy * z, cy * z - sy * x);
@@ -72,19 +76,20 @@ pub fn project<const WIDTH: usize, const HEIGHT: usize>(
         if point.iter().any(|v| !v.is_finite()) {
             return (image, 0.);
         }
-        extent.union_point(point);
-        points.push(([point[0], point[1]], point[2]));
+        points.push(point);
     }
+    // 投影和尺寸都只计算实际组面的顶点，未引用的离群点不能改变取景。
+    let extent = bounds(mesh, &points);
     let size = |axis: usize| extent.max[axis] - extent.min[axis];
     let scale = 0.86 * (WIDTH as f32 / size(0)).min(HEIGHT as f32 / size(1));
     if !scale.is_finite() || scale <= 0. {
         return (image, 0.);
     }
     let center = |axis: usize| (extent.min[axis] + extent.max[axis]) * 0.5;
-    for (point, z) in &mut points {
+    for point in &mut points {
         point[0] = WIDTH as f32 / 2. + (point[0] - center(0)) * scale;
         point[1] = HEIGHT as f32 / 2. + (point[1] - center(1)) * scale;
-        *z *= scale;
+        point[2] *= scale;
     }
     let mut depth = vec![f32::NEG_INFINITY; WIDTH * HEIGHT];
     let index = |i: usize| mesh.indices.get(i).map_or(i, |&v| v as usize);
@@ -92,7 +97,10 @@ pub fn project<const WIDTH: usize, const HEIGHT: usize>(
     let cross = |a: [f32; 2], b: [f32; 2]| a[0] * b[1] - a[1] * b[0];
     for i in (0..corners(mesh)).step_by(3) {
         let ids = [index(i), index(i + 1), index(i + 2)];
-        let [(a, za), (b, zb), (c, zc)] = ids.map(|id| points[id]);
+        let [(a, za), (b, zb), (c, zc)] = ids.map(|id| {
+            let [x, y, z] = points[id];
+            ([x, y], z)
+        });
         let e = minus(b, a);
         let f = minus(c, a);
         let area = cross(e, f);
@@ -147,6 +155,46 @@ pub fn project<const WIDTH: usize, const HEIGHT: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unused_vertices_do_not_shrink_the_projection_or_its_ruler() {
+        let mut cube = Mesh::cube();
+        let draw = |mesh: &Mesh| {
+            project::<WIDTH, HEIGHT>(mesh, &mesh.positions, DEFAULT_YAW, DEFAULT_PITCH)
+        };
+        let (before, ruler) = draw(&cube);
+        assert!(!cube.indices.is_empty() && ruler > 0.);
+        let original = bounds(&cube, &cube.positions);
+        cube.positions.push([1.0e6, -2.0e6, 3.0e6]);
+        assert_eq!(bounds(&cube, &cube.positions), original);
+        let (after, actual) = draw(&cube);
+        assert_eq!(actual, ruler);
+        assert!(before == after);
+    }
+
+    #[test]
+    fn thumbnail_matches_the_picker_rest_pose_with_default_morph_weights() {
+        let mut mesh = Mesh::new(
+            vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            vec![0, 1, 2],
+        );
+        mesh.morph = Some(xgc_render::MorphTargets {
+            defaults: vec![0.75],
+            positions: vec![vec![[0.; 3], [0.; 3], [1., 0., 0.]]],
+            ..Default::default()
+        });
+        let rest = mesh.preview_positions(None).unwrap();
+        assert_ne!(&*rest, mesh.positions.as_slice());
+        let expected = project::<168, 108>(&mesh, &rest, DEFAULT_YAW, DEFAULT_PITCH).0;
+        let actual = thumbnail(&mesh);
+        let changed = actual
+            .rgba
+            .iter()
+            .zip(expected.rgba.iter())
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(changed, 0);
+    }
 
     #[test]
     fn rotating_textured_fox_changes_preview_without_indices() {
