@@ -8,3 +8,6 @@ description = "XGC 编辑器的保留式控件树与交互"
 
 [dependencies]
 xgc-reflect = { path = "../xgc-reflect" }
+wgpu = "23.0.1"
+pollster = "0.4"
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }

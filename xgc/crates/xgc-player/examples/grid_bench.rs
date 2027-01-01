@@ -53,7 +53,7 @@ fn main() {
     let _ = window.request_inner_size(PhysicalSize::new(W, H));
     events.pump_app_events(Some(Duration::ZERO), &mut screen);
     assert_eq!(window.inner_size(), PhysicalSize::new(W, H));
-    let (adapter, surface) =
+    let (_, adapter, surface) =
         GpuContext::request_adapter(|instance| instance.create_surface(window.clone()).map(Some))
             .unwrap();
     let surface = surface.unwrap();

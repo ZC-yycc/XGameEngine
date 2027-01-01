@@ -19,9 +19,9 @@ xgc-asset = { path = "../xgc-asset" }
 serde.workspace = true
 serde_json.workspace = true
 object = { version = "0.37.3", default-features = false, features = ["read_core", "pe", "unaligned"] }
+wgpu = "23.0.1"
 
 [dev-dependencies]
-wgpu = "23.0.1"
 xgc-agent = { path = "../xgc-agent" }
 
 [[bin]]

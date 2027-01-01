@@ -56,7 +56,7 @@ impl Screen {
             .with_min_inner_size(PhysicalSize::new(640, 360))
             .with_resizable(player.replay.is_none());
         let window = Arc::new(events.create_window(attrs).map_err(|e| e.to_string())?);
-        let (adapter, surface) = GpuContext::request_adapter(|instance| {
+        let (_, adapter, surface) = GpuContext::request_adapter(|instance| {
             instance.create_surface(window.clone()).map(Some)
         })
         .map_err(|e| e.to_string())?;

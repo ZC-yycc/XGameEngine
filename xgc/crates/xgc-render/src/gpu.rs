@@ -58,9 +58,10 @@ impl GpuContext {
     /// 运行时实窗和无头取证共用选择顺序。Windows 上 wgpu 23 先枚举 Vulkan，
     /// HighPerformance 再按设备类型稳定排序。此时独显已是全量枚举的首选，
     /// 不必为未使用的后端创建实例。若只见核显或无可用表面，仍跨后端选卡。
+    /// 返回实际选中的实例，供后开的窗口和重建的表面继续使用。
     pub fn request_adapter<'a>(
         surface: impl Fn(&wgpu::Instance) -> Result<Option<wgpu::Surface<'a>>, wgpu::CreateSurfaceError>,
-    ) -> Result<(wgpu::Adapter, Option<wgpu::Surface<'a>>), GpuError> {
+    ) -> Result<(wgpu::Instance, wgpu::Adapter, Option<wgpu::Surface<'a>>), GpuError> {
         let select = |backends| {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 backends,
@@ -74,12 +75,12 @@ impl GpuContext {
                     force_fallback_adapter: false,
                 }))
                 .ok_or_else(|| GpuError::NoAdapter("没有匹配的适配器".to_string()))?;
-            Ok((adapter, target))
+            Ok((instance, adapter, target))
         };
         #[cfg(windows)]
-        if let Ok(pair) = select(wgpu::Backends::VULKAN) {
-            if pair.0.get_info().device_type == wgpu::DeviceType::DiscreteGpu {
-                return Ok(pair);
+        if let Ok(selected) = select(wgpu::Backends::VULKAN) {
+            if selected.1.get_info().device_type == wgpu::DeviceType::DiscreteGpu {
+                return Ok(selected);
             }
         }
         select(wgpu::Backends::all())
@@ -95,7 +96,7 @@ impl GpuContext {
     }
 
     fn headless_with_features(required_features: wgpu::Features) -> Result<Self, GpuError> {
-        let (adapter, _) = Self::request_adapter(|_| Ok(None))?;
+        let (_, adapter, _) = Self::request_adapter(|_| Ok(None))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {

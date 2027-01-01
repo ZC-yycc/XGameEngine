@@ -17,6 +17,7 @@ pub mod gizmo;
 pub mod hierarchy;
 mod history;
 pub mod hud_ops;
+pub mod native;
 pub mod particle_ops;
 pub mod personal;
 pub mod play;
