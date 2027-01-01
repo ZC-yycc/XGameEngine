@@ -591,6 +591,13 @@ fn main() {
         }
         if mixed {
             assert_eq!(shadow_work.len(), finish);
+            // 16 张正式画面都已读取并呈现。此后才查开关，仅取最后一帧仍驻留的线性颜色。
+            if std::env::var_os("XGC_GRID_FINAL_HDR").is_some() {
+                assert!(probe.is_none() && !trace && !extra);
+                let size = shots.last().unwrap();
+                let bytes = renderer.read_scene_hdr(&gpu).unwrap();
+                fs::write(dir.join(format!("{n}-{size}-3.hdr")), bytes).unwrap();
+            }
             fs::write(
                 path.with_extension("cascades"),
                 serde_json::to_vec(&(layout, shadow_work)).unwrap(),

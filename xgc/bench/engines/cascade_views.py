@@ -202,7 +202,10 @@ def compare(pair, device):
             stats.append(frame_stats(r["frame_us"]))
         values[side] = dict(p99_us=[s["p99_us"] for s in stats],
                             late=sum(s["late"] for s in stats))
+        # 阴影目标阶段包含本帧的级联剔除及可见索引更新，不能把整段都算作纯几何运算。
         for label, col in [("acquire_ns", meta["phases"].index("acquire")),
+                           ("shadows_ns", meta["phases"].index("shadows")),
+                           ("targets_ns", len(meta["phases"]) + meta["shadow_labels"].index("targets")),
                            ("gpu_ns", -4), ("cascades_ns", -3)]:
             values[side][label] = [median(v[col] for _, v in samples[side][i:i+100])
                                    for i in range(0, 500, 100)]
@@ -239,7 +242,7 @@ if __name__ == "__main__":
                 print(json.dumps(record, separators=(",", ":")), file=output)
     elif args.compare:
         a, b = compare(args.path, args.compare).values()
-        for k in ("p99_us", "acquire_ns", "gpu_ns", "cascades_ns"):
+        for k in ("p99_us", "acquire_ns", "shadows_ns", "targets_ns", "gpu_ns", "cascades_ns"):
             unit = 1e3 if k == "p99_us" else 1e6
             print(k, "五轮中位 ms", median(a[k])/unit, median(b[k])/unit,
                   "配对变化 % 和改善轮数", comparison(a[k], b[k]))

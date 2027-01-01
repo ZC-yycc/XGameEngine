@@ -104,7 +104,9 @@ def hdr_delta(left, right):
     return dict(hashes=[digest(left), digest(right)], pixels=pixels)
 
 
-def capture(root, exe, surface, count, trials, key, layers=False):
+def capture(root, exe, surface, count, trials, key, layers=False, final_hdr=False):
+    if final_hdr and (key or layers):
+        raise ValueError("尾帧读回不能与中途探针或分层回放混用")
     if layers and not key:
         raise ValueError("分层回放需要指定阴影尺寸和相位")
     root.mkdir(parents=True)
@@ -116,6 +118,9 @@ def capture(root, exe, surface, count, trials, key, layers=False):
         os.environ.pop("XGC_GRID_DEVICE", None)
         os.environ.pop("XGC_GRID_PROBE", None)
         os.environ.pop("XGC_GRID_LAYERS", None)
+        os.environ.pop("XGC_GRID_FINAL_HDR", None)
+        if final_hdr:
+            os.environ["XGC_GRID_FINAL_HDR"] = "1"
         if key:
             os.environ["XGC_GRID_PROBE"] = key
         if layers:
@@ -141,6 +146,11 @@ def capture(root, exe, surface, count, trials, key, layers=False):
                 row.update(layout=layout, shadow_work=steps)
             if key:
                 row.update(key=key, planes=planes(folder, count, key))
+            if final_hdr:
+                file = folder / f"{count}-4096-3.hdr"
+                if file.stat().st_size != 1280*720*8:
+                    raise ValueError("尾帧颜色尺寸错误")
+                row["final_hdr"] = ["4096-3", file.stat().st_size, digest(file)]
             if layers:
                 row["layers"] = {}
                 for layer in LAYERS:
@@ -163,6 +173,8 @@ def compare(source, reference):
     if not rows:
         raise ValueError("没有诊断记录")
     first = rows[0]
+    if "final_hdr" in first and first["program"] not in meta["binaries"]:
+        raise ValueError("尾帧诊断需要对应的正式实窗程序")
     if meta["binaries"].get(first["program"], first["sha256"]) != first["sha256"]:
         raise ValueError("与短测同名的程序内容发生变化")
     changes = []
@@ -180,6 +192,15 @@ def compare(source, reference):
                 or ("key" in row) != ("planes" in row) or ("layers" in row) != ("layers" in first)):
             raise ValueError("诊断输入或回读不一致")
         changed = []
+        if ("final_hdr" in row) != ("final_hdr" in first):
+            raise ValueError("尾帧诊断模式不一致")
+        if "final_hdr" in row:
+            name, size, sha = row["final_hdr"]
+            if ("key" in row or name != "4096-3" or size != 1280*720*8 or len(sha) != 64
+                    or any(c not in "0123456789abcdef" for c in sha)):
+                raise ValueError("尾帧回读格式错误")
+            if row["final_hdr"] != first["final_hdr"]:
+                changed.append("final_hdr")
         if "key" in first:
             if first["key"] not in KEYS or set(row["planes"]) != set(PLANES):
                 raise ValueError("场景中间结果不完整")
@@ -212,6 +233,7 @@ if __name__ == "__main__":
     p.add_argument("--surface", type=Path)
     p.add_argument("--key", help="采样分辨率和相位，如 512-0")
     p.add_argument("--layers", action="store_true", help="完成正式读回后重放各材质和光照分量")
+    p.add_argument("--final-hdr", action="store_true", help="16 张画面全部呈现后仅读最后一张的场景 HDR")
     p.add_argument("--runs", nargs="+", help="依次指定帧数和线程，如 100/8 6000/8")
     p.add_argument("--hdr-delta", nargs=2, type=Path, help="逐通道比较这两份 HDR 读回并打印差异")
     p.add_argument("--depth-coverage", type=Path, help="逐级统计指定原始深度回读的非清屏纹素")
@@ -222,7 +244,8 @@ if __name__ == "__main__":
             p.error("采集需要场景材质和帧数线程清单")
         count = json.loads(args.reference.read_text().splitlines()[0])["bodies"]
         capture(src, args.exe, args.surface, count,
-                [tuple(map(int, trial.split("/"))) for trial in args.runs], args.key, args.layers)
+                [tuple(map(int, trial.split("/"))) for trial in args.runs], args.key, args.layers,
+                args.final_hdr)
         src = src / "probe.jsonl"
     results = compare(src, args.reference)
     if args.depth_coverage:
@@ -239,7 +262,12 @@ if __name__ == "__main__":
     if args.hdr_delta:
         delta = hdr_delta(*args.hdr_delta)
         records = list(map(json.loads, src.read_text(encoding="utf8").splitlines()))
-        channels = {"hdr": {r["planes"]["hdr"][1] for r in records}}
+        if "final_hdr" in records[0]:
+            channels = {"final_hdr": {r["final_hdr"][2] for r in records}}
+        elif "planes" in records[0]:
+            channels = {"hdr": {r["planes"]["hdr"][1] for r in records}}
+        else:
+            raise ValueError("本组没有 HDR 读回记录")
         if "layers" in records[0]:
             channels.update({k: {r["layers"][k] for r in records} for k in LAYERS})
         if not any(set(delta["hashes"]) <= values for values in channels.values()):

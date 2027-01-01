@@ -13,8 +13,19 @@ pub(crate) struct RigidCasters<'a> {
     pub(crate) chunks: &'a [Bounds],
 }
 
-// 分段只引用当前帧的连续小组。每个模型各自收尾，不合并跨模型或跨任务的盒子。
-const SPAN: usize = 128 / CASTER_GROUP;
+// 1,024 项并行任务按模型拆成 256 项大段和 32 项小段。每段都不越过任务边界。
+const SPAN: usize = 256 / CASTER_GROUP;
+const BRANCH: usize = 32 / CASTER_GROUP;
+const _: () = assert!(crate::workers::CHUNK % (SPAN * CASTER_GROUP) == 0 && SPAN % BRANCH == 0);
+
+fn enclose(children: &[Bounds]) -> Bounds {
+    let mut bounds = children[0];
+    for part in &children[1..] {
+        bounds.union_point(part.min);
+        bounds.union_point(part.max);
+    }
+    bounds
+}
 
 pub(super) fn collect_spans(rigid: &RigidCasters<'_>, output: &mut Vec<Bounds>) {
     output.clear();
@@ -22,14 +33,13 @@ pub(super) fn collect_spans(rigid: &RigidCasters<'_>, output: &mut Vec<Bounds>) 
     for rows in rigid.groups {
         let (group, rest) = chunks.split_at(rows.len().div_ceil(CASTER_GROUP));
         chunks = rest;
-        output.extend(group.chunks(SPAN).map(|segment| {
-            let mut bounds = segment[0];
-            for part in &segment[1..] {
-                bounds.union_point(part.min);
-                bounds.union_point(part.max);
-            }
-            bounds
-        }));
+        // 一段写成大盒紧跟若干小盒。四级共用，复用现有的模型顺序和 8 项底层盒。
+        for segment in group.chunks(SPAN) {
+            let index = output.len();
+            output.push(Bounds::EMPTY);
+            output.extend(segment.chunks(BRANCH).map(enclose));
+            output[index] = enclose(&output[index + 1..]);
+        }
     }
     debug_assert!(chunks.is_empty());
 }
@@ -96,19 +106,26 @@ impl Layer {
             };
             for (i, children) in group.chunks(SPAN).enumerate() {
                 let offset = i * SPAN * CASTER_GROUP;
-                let (bounds, rest) = spans.split_first().unwrap();
+                let (segment, rest) = spans.split_at(1 + children.len().div_ceil(BRANCH));
                 spans = rest;
-                match volume.classify::<true>(bounds) {
-                    Coverage::Outside => visit(offset, SPAN * CASTER_GROUP, true),
-                    Coverage::Inside => visit(offset, SPAN * CASTER_GROUP, false),
-                    Coverage::Boundary => {
-                        for (j, child) in children.iter().enumerate() {
-                            visit(
-                                offset + j * CASTER_GROUP,
-                                CASTER_GROUP,
-                                volume.disjoint(child),
-                            );
-                        }
+                let cover = volume.classify::<true>(&segment[0]);
+                if cover != Coverage::Boundary {
+                    visit(offset, SPAN * CASTER_GROUP, cover == Coverage::Outside);
+                    continue;
+                }
+                for (j, block) in children.chunks(BRANCH).enumerate() {
+                    let begin = offset + j * BRANCH * CASTER_GROUP;
+                    let cover = volume.classify::<true>(&segment[1 + j]);
+                    if cover != Coverage::Boundary {
+                        visit(begin, BRANCH * CASTER_GROUP, cover == Coverage::Outside);
+                        continue;
+                    }
+                    for (k, child) in block.iter().enumerate() {
+                        visit(
+                            begin + k * CASTER_GROUP,
+                            CASTER_GROUP,
+                            volume.disjoint(child),
+                        );
                     }
                 }
             }
