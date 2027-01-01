@@ -358,6 +358,36 @@ mod tests {
     }
 
     #[test]
+    fn sky_rays_preserve_rotation_aspect_and_projection_offset() {
+        use super::{length, normalize, orthographic_rh, sky_inverse, sub, transform_point};
+        use crate::taa::jitter_projection;
+
+        let eye = [113., -31., 76.];
+        let up = [0., 1., 0.];
+        let here = look_at_rh(eye, [116., -29., 72.], up);
+        let centered = look_at_rh([0.; 3], [3., 2., -4.], up);
+        for projection in [
+            perspective_rh_zo(1.2, 1.7, 0.1, 1000.),
+            orthographic_rh(-7., 9., -5., 3., 0.1, 80.),
+        ] {
+            for offset in [[0., 0.], [0.001, -0.002]] {
+                let matrix = jitter_projection(mul(projection, here), offset);
+                let actual = sky_inverse(matrix, eye);
+                // 在原点对完整相机矩阵求逆，直接取远平面的方向作独立参考。
+                let reference =
+                    invert(jitter_projection(mul(projection, centered), offset)).unwrap();
+                for ndc in [[0., 0., 1., 1.], [-1., 1., 1., 1.], [0.7, -0.9, 1., 1.]] {
+                    let [x, y, z, w] = transform_point(reference, ndc);
+                    let want = normalize([x / w, y / w, z / w]);
+                    let [a, b, c, _] = transform_point(actual, ndc);
+                    let got = normalize([a, b, c]);
+                    assert!(length(sub(got, want)) < 1e-5, "{got:?} != {want:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn singular_matrix_has_no_inverse() {
         assert!(invert([0.0; 16]).is_none());
     }

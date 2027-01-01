@@ -1,7 +1,7 @@
 //! 天空盒 pass：背景由解析天空填满（渐变 + 太阳盘），几何照常遮挡。
 //!
-//! 像素期望值全部由 CPU 镜像现算：方向用同一条 `inv(view_proj)` 从 NDC 反推，
-//! 与 GPU 天空盒片元的路径逐项一致。
+//! 相机位于原点。CPU 用完整的 `inv(view_proj)` 从 NDC 反推远平面方向，
+//! 独立核对 GPU 去除平移后求出的天空射线。
 
 use xgc_render::{
     display_u8, invert, look_at_rh, mul, perspective_rh_zo, sky_color, transform_point, GpuContext,

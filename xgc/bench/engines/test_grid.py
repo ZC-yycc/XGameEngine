@@ -23,6 +23,7 @@ import dynamic_pairs
 import transform_queue
 import taa_mixed
 import taa_edges
+import sky_motion
 import shadow_filter
 import shadow_motion
 import shadow_sweep
@@ -2092,15 +2093,21 @@ class GridTests(unittest.TestCase):
         self.assertEqual(now["rest"]["change"], 510 * 3)
 
     def test_caster_endpoints_trace_matches_worker_coverage(self):
-        prefix = "caster-endpoints"
+        self.check_interleaved_trace("caster-endpoints", "transform-depth", "ko", "kp", "kq")
+
+    def test_index_width_trace_matches_worker_coverage(self):
+        self.check_interleaved_trace("index-sky", "caster-endpoints", "kq", "kr", "kt")
+
+    def check_interleaved_trace(self, prefix, prior, old, baseline, new):
         root = EVIDENCE / prefix
-        control = EVIDENCE / "transform-depth" / "ko-interleaved-32768-long.jsonl"
+        control = EVIDENCE / prior / f"{old}-interleaved-32768-long.jsonl"
         header, capture, _ = map(json.loads, control.read_text().splitlines())
-        for stem, names in [("kp-32768", ["grid-ko"]), ("kq-32768", ["grid-ko", "grid-kq"])]:
+        before = f"grid-{old}"
+        for stem, names in [(f"{baseline}-32768", [before]), (f"{new}-32768", [before, f"grid-{new}"])]:
             path = root / f"{stem}.jsonl"
             meta, *rows = map(json.loads, path.read_text().splitlines())
             self.assertEqual(meta["layout"], "interleaved")
-            self.assertEqual(meta["binaries"]["grid-ko"], header["binaries"]["grid-ko"])
+            self.assertEqual(meta["binaries"][before], header["binaries"][before])
             self.assertIn(capture, rows)
             self.check_shadow_windows(f"{prefix}/{stem}", names, meta["binaries"],
                                       32768, 5, "coast", surface_all=len(names) == 2)
@@ -2169,23 +2176,36 @@ class GridTests(unittest.TestCase):
     def test_caster_endpoints_windows_keep_draws_and_motion(self):
         prefix = "caster-endpoints"
         root = EVIDENCE / prefix
-        programs = json.loads((root / "kq-32768.jsonl").read_text().splitlines()[0])["binaries"]
-        self.assertEqual(list(programs), ["grid-ko", "grid-kq"])
-        images = {}
-        for n in (100000, 175000, 200000):
-            checked = self.check_dynamic(f"{prefix}/kq-grid-{n}", list(programs),
-                                         1 if n == 100000 else 8, n, images)
-            self.assertEqual((checked["binaries"], checked["default_threads"]), (programs, n == 100000))
-            ref = EVIDENCE / "transform-depth" / f"ko-grid-{n}.jsonl"
-            for row in map(json.loads, ref.read_text().splitlines()[1:]):
-                if "case" in row:
-                    self.assertEqual(images[row["case"]], row["png_sha256"])
+        programs, images = self.check_draw_windows(prefix, "transform-depth", "ko", "kq")
         repeat = self.check_dynamic(f"{prefix}/kq-175-repeat", list(programs), 8, 175000,
                                     images, short_frames=600, static_frames=600)
         self.assertEqual(repeat["binaries"], programs)
+        tail = root / "kq-terraces-tail.jsonl"
+        self.check_shadow_windows(f"{prefix}/kq-terraces-tail", ["grid-kq"],
+                                  {"grid-kq": programs["grid-kq"]}, 24336, 1, "coast", frames=6000)
+        self.assertEqual(len(coast_trace.analyze(tail, shadows=True)["grid-kq"]), 6000)
+        coast_trace.verify_replay(root / "kq-terraces-24336.jsonl", tail)
+
+    def test_index_width_windows_keep_draws_and_motion(self):
+        self.check_draw_windows("index-sky", "caster-endpoints", "kq", "kt")
+
+    def check_draw_windows(self, prefix, prior, old, new):
+        root = EVIDENCE / prefix
+        candidate = f"grid-{new}"
+        programs = json.loads((root / f"{new}-32768.jsonl").read_text().splitlines()[0])["binaries"]
+        self.assertEqual(list(programs), [f"grid-{old}", candidate])
+        images = {}
+        for n in (100000, 175000, 200000):
+            checked = self.check_dynamic(f"{prefix}/{new}-grid-{n}", list(programs),
+                                         1 if n == 100000 else 8, n, images)
+            self.assertEqual((checked["binaries"], checked["default_threads"]), (programs, n == 100000))
+            ref = EVIDENCE / prior / f"{old}-grid-{n}.jsonl"
+            for row in map(json.loads, ref.read_text().splitlines()[1:]):
+                if "case" in row:
+                    self.assertEqual(images[row["case"]], row["png_sha256"])
         for layout, n in [("interleaved", 32768), ("interleaved", 24336),
                           ("coast", 24336), ("terraces", 24336)]:
-            stem = f"kq-{layout}-{n}"
+            stem = f"{new}-{layout}-{n}"
             pair, replay = root / f"{stem}.jsonl", root / f"{stem}-long.jsonl"
             meta, *rows = map(json.loads, pair.read_text().splitlines())
             self.assertEqual(meta["layout"], layout)
@@ -2196,14 +2216,165 @@ class GridTests(unittest.TestCase):
             for steps in work:
                 window_shadows.check_cascades(layout, steps, n, 100)
                 self.assertEqual(steps, work[0])
-            self.check_shadow_windows(f"{prefix}/{stem}-long", ["grid-kq"],
-                                      {"grid-kq": programs["grid-kq"]}, n, 1, "coast", frames=6000)
-            coast_trace.verify_replay(pair, replay)
-        tail = root / "kq-terraces-tail.jsonl"
-        self.check_shadow_windows(f"{prefix}/kq-terraces-tail", ["grid-kq"],
-                                  {"grid-kq": programs["grid-kq"]}, 24336, 1, "coast", frames=6000)
-        self.assertEqual(len(coast_trace.analyze(tail, shadows=True)["grid-kq"]), 6000)
-        coast_trace.verify_replay(root / "kq-terraces-24336.jsonl", tail)
+            self.check_shadow_windows(f"{prefix}/{stem}-long", [candidate],
+                                      {candidate: programs[candidate]}, n, 1, "coast", frames=6000)
+            if stem == "kt-interleaved-24336":
+                # 归档这次失败，严格重放仍须报错。原版分层重放也复现过相同的两组整图摘要。
+                with self.assertRaisesRegex(ValueError, "3 张长测回读与短测不一致"):
+                    coast_trace.verify_replay(pair, replay)
+                short = next(r for r in rows if r["side"] == candidate and "errors" in r)
+                _, long, _ = map(json.loads, replay.read_text().splitlines())
+                delta = json.loads((root / "kt-rgba-delta.json").read_text())
+                original = json.loads((EVIDENCE / prior / "kp-rgba-delta.json").read_text())
+                self.assertEqual(sorted(delta, key=lambda d: d["key"]), original)
+                for diff in delta:
+                    self.assertEqual(diff["hashes"], [r["rgba_sha256"][diff["key"]]
+                                                      for r in (short, long)])
+            else:
+                coast_trace.verify_replay(pair, replay)
+        return programs, images
+
+    def test_sky_motion_follows_rotation_through_cell_changes(self):
+        root = EVIDENCE / "index-sky"
+        base = sky_motion.verify(root / "kr-sky.jsonl")
+        partial = sky_motion.verify(root / "ks-sky.jsonl", base)
+        final = sky_motion.verify(root / "kt-sky.jsonl", base)
+        before, mid, after = [
+            {key: values for key, *values in sky_motion.summarize(rows)}
+            for _, rows in (base, partial, final)
+        ]
+        self.assertEqual(before["128-1"], [299, 4474676, 28001506, 8, 4880895])
+        self.assertEqual(before["2-1"], [299, 940213, 1079608, 6, 1609572])
+        self.assertEqual(mid["2-1"], [24, 25, 25, 1, 50])
+        for key in sky_motion.KEYS[2:]:
+            self.assertEqual(after[key], [0] * 5)
+        for key in sky_motion.KEYS[:2]:
+            self.assertLessEqual(after[key][3], 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "broken.jsonl"
+            header, rows = final
+            rows[1]["views"]["128-1"][1] = rows[0]["views"]["0-1"][0]
+            bad.write_text("\n".join(map(json.dumps, [header, *rows])), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "天空对照"):
+                sky_motion.verify(bad, base)
+
+    def test_mesh_index_buffer_sizes_and_draw_counts(self):
+        root = EVIDENCE / "index-sky"
+        a, b = (json.loads((root / f"{v}-index.jsonl").read_text()) for v in ("kr", "kt"))
+        lhs, rhs = a.pop("meshes"), b.pop("meshes")
+        self.assertEqual(a, b)
+        self.assertEqual([r[2] for r in rhs], [None, 23, 133, 824, 65535, 65536, 65535, 66048])
+        for old, new in zip(lhs, rhs, strict=True):
+            self.assertEqual(old[:3], new[:3])
+            vertices, count, top, size = new
+            self.assertEqual(old[3], count * 4)
+            if top is None:
+                self.assertEqual((count, size), (0, 0))
+            else:
+                self.assertLess(top, vertices)
+                self.assertEqual(size, ((count + 1) // 2 if top <= 65535 else count) * 4)
+
+    def test_index_width_preserves_layers_and_shadow_depth(self):
+        root = EVIDENCE / "index-sky"
+        ref = root / "kt-32768.jsonl"
+        programs = json.loads(ref.read_text().splitlines()[0])["binaries"]
+        captures = []
+        for stem, side in [("kr", "grid-kq"), ("kt", "grid-kt")]:
+            path = root / f"{stem}-view.jsonl"
+            self.assertEqual(coast_probe.compare(path, ref), [(100, 8, [], [])])
+            row = json.loads(path.read_text())
+            self.assertEqual(row.pop("program"), side)
+            self.assertEqual(row.pop("sha256"), programs[side])
+            self.assertEqual(row["key"], "1024-3")
+            self.assertEqual(set(row["layers"]), set(coast_probe.LAYERS))
+            self.assertEqual(row["planes"]["depth"][0], 4 * 1024 * 1024 * 4)
+            captures.append(row)
+        self.assertEqual(captures[0], captures[1])
+
+    def test_sky_direction_preserves_edge_and_origin_controls(self):
+        root = EVIDENCE / "index-sky"
+        baseline = EVIDENCE / "transform-depth"
+        for stem in ("origin", "edges"):
+            before = baseline / f"ko-{stem}.jsonl"
+            after = root / f"kt-{stem}.jsonl"
+            self.assertEqual(list(map(json.loads, before.read_text().splitlines())),
+                             list(map(json.loads, after.read_text().splitlines())))
+        trial = root / "kt-mixed.jsonl"
+        self.assertEqual(list(taa_mixed.verify(trial)), ["mixed-ko", "mixed-kt"])
+        old, *controls = map(json.loads, (baseline / "ko-mixed.jsonl").read_text().splitlines())
+        ref = next(row for row in controls if row["side"] == "mixed-ko")
+        head, *rows = map(json.loads, trial.read_text().splitlines())
+        self.assertEqual(head["binaries"]["mixed-ko"], old["binaries"]["mixed-ko"])
+        for row in rows:
+            for key in ("device", "shadow_draws", "hdr", "rgba"):
+                self.assertEqual(row[key], ref[key])
+
+    def test_device_intervals_and_same_process_neighbors(self):
+        root = EVIDENCE / "index-sky"
+        pair = coast_trace.neighbors(root / "kt-32768.jsonl")
+        for side, late in [("grid-kq", 38), ("grid-kt", 44)]:
+            samples = pair[side]
+            self.assertEqual(len(samples), 500)
+            self.assertEqual([i for i, r in enumerate(samples) if r[3] is None],
+                             list(range(99, 500, 100)))
+            self.assertTrue(all(0 < ns * 60 <= 10**9 for _, ns, _, _ in samples))
+            following = [r[3] for r in samples if r[0] * 60 > 10**6]
+            self.assertEqual(len(following), late)
+            self.assertTrue(all(t * 60 <= 10**6 for t, _ in following))
+            for i, (_, _, _, after) in enumerate(samples):
+                if after is not None:
+                    self.assertEqual(after, (samples[i+1][0], samples[i+1][2]))
+        # 第 100 帧后的下一进程首帧不能拿上一进程的末帧当对照。
+        data = list(map(json.loads, (root / "kt-32768.jsonl").read_text().splitlines()))
+        for row in data:
+            if "round" not in row:
+                continue
+            first = frame_phases.WARM * 6
+            passes = row["gpu"]["passes"]
+            stop = max(b for _, _, b in passes[first:first+6])
+            start = max(b for _, _, b in passes[first-6:first])
+            self.assertEqual(pair[row["side"]][100 * (row["round"] - 1)][1], stop - start)
+
+    def test_repeated_interleaved_draws_with_and_without_probes(self):
+        prefix = "index-sky"
+        root = EVIDENCE / prefix
+        reference = root / "kt-interleaved-32768.jsonl"
+        header, *base = map(json.loads, reference.read_text().splitlines())
+        shots = [row for row in base if "errors" in row]
+        programs = header["binaries"]
+        for stem in ("kt-recheck-start", "kt-recheck", "kt-recheck-end"):
+            path = root / f"{stem}.jsonl"
+            meta, *rows = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(meta["layout"], header["layout"])
+            self.assertEqual([row for row in rows if "errors" in row], shots)
+            self.check_shadow_windows(f"{prefix}/{stem}", list(programs), programs, 32768,
+                                      5, "coast", surface_all=True)
+            for row in rows:
+                if "round" in row:
+                    self.assertEqual(row["shadow_work"], next(
+                        sample["shadow_work"] for sample in base if "round" in sample))
+            if stem != "kt-recheck":
+                for data in coast_trace.neighbors(path).values():
+                    self.assertEqual(len(data), 500)
+                self.assertEqual(len(list(rigid_packing.samples(path))), 10)
+        self.check_shadow_windows(f"{prefix}/kt-recheck-long", ["grid-kt"],
+                                  {"grid-kt": programs["grid-kt"]}, 32768, 1, "coast", frames=6000)
+        coast_trace.verify_replay(root / "kt-recheck.jsonl", root / "kt-recheck-long.jsonl")
+
+    def test_continuous_layout_second_series(self):
+        prefix = "index-sky"
+        root = EVIDENCE / prefix
+        pair = root / "kt-confirm-coast.jsonl"
+        header, *base = map(json.loads, (root / "kt-coast-24336.jsonl").read_text().splitlines())
+        programs = header["binaries"]
+        meta, *rows = map(json.loads, pair.read_text().splitlines())
+        self.assertEqual(meta, header)
+        self.assertEqual([r for r in rows if "errors" in r], [r for r in base if "errors" in r])
+        self.check_shadow_windows(f"{prefix}/kt-confirm-coast", list(programs), programs, 24336,
+                                  5, "coast", surface_all=True)
+        self.check_shadow_windows(f"{prefix}/kt-confirm-coast-long", ["grid-kt"],
+                                  {"grid-kt": programs["grid-kt"]}, 24336, 1, "coast", frames=6000)
+        coast_trace.verify_replay(pair, root / "kt-confirm-coast-long.jsonl")
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"

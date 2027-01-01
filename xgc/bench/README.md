@@ -1162,6 +1162,30 @@ cargo test --locked -p xgc-render --lib half_float_to_srgb -- --nocapture
 
 分层重放发现差异时 `coast_probe.py` 以非零状态退出。保留 `probe.jsonl`，传 `--hdr-delta` 和同一相位两份原始 `.hdr`，逐像素对照 `.rgba`。离屏测试将 0 到 0x3cff 的半精度位型直接送入同一条显示转换管线，关闭曲线和光晕，曝光为 1。每条 `XGC_SRGB` 之后的 JSON 按 0 到 255 顺序记录设备首次输出该值时的输入位型。按不大于输入的最大阈值还原该机的字节结果。两种目标格式分别记录，不能用其他设备的阈值替换。整图摘要仍严格比较。[本轮证据](evidence/caster-endpoints)由 `python -B -X utf8 bench/engines/test_grid.py` 复核。
 
+### 网格索引与跨区天空
+
+从 `xgc/` 按[互斥约定](../../tools/README.md#同机验证互斥)执行。沿用[运动斜边](#局部变换登记与运动斜边)的三档实窗、混合着色器和双原点对照，在[投射体端点](#投射体端点与显示取整)的 `interleaved` 32,768 体五对设备记录上做分层重放。用 `Measure`，两版各执行一次下列第一条命令，`$grid` 分别指向这两版程序，`$view` 每次用新目录。第二条只读复核，可在 `Cpu` 锁下使用。
+
+```powershell
+python -B -X utf8 bench/engines/coast_probe.py $view $trace/profile.jsonl --exe $grid --surface crates/xgc-render/examples/coast --key 1024-3 --layers --runs 100/8
+python -B -X utf8 bench/engines/coast_trace.py $trace/profile.jsonl --neighbors
+```
+
+`--neighbors` 先核验全部设备记录，每帧取六个通道结束时间的最大值，减去同进程前一帧的最大值。每轮起点用最后一个预热帧，末帧不与下一轮配对。调用线程按整帧是否超过 1/60 秒分组，复算本帧和紧接一帧的更新、层级、取帧和阴影中位数。两只时钟各自求差。设备结束间隔无法代表最终扫描上屏时间。正式验收仍逐帧使用无探针实窗。
+
+在 `Window` 下执行以下独立命令。用本树临时数据目录和单测试线程。天空原始输出目录必须尚不存在。复现改前时把同一份 [sky_motion.rs](../crates/xgc-render/tests/sky_motion.rs) 放入独立的原版测试树，保留其断言失败前写出的全部文件。索引对照只用同一测试的网格生成和测量部分，在原版读取 `b.size()` 并检查每索引四字节。候选读取 `b.buffer.size()` 并额外检查位宽。保留 `XGC_INDEX` 后的 JSON。
+
+```powershell
+cargo test --locked -p xgc-render --lib mesh_index_storage_follows_referenced_vertices -- --nocapture
+$env:XGC_SKY_TRAVEL = $capture
+cargo test --locked -p xgc-render --test sky_motion -- --nocapture
+Remove-Item Env:XGC_SKY_TRAVEL
+```
+
+以 `--release` 重跑天空采集，目录分开。离线读原始图时需要 NumPy。以旧版的静止位置旋转镜头作第一组，每一组独立比较同朝向的移动路线。用 `python -B -X utf8 bench/engines/sky_motion.py $before $after --capture $oldFolder $newFolder` 生成两份新记录。每行保留当前图和参考图 SHA-256、不同像素数、RGB 绝对差之和、峰值、相邻帧有符号残差变化绝对值之和。每帧核验覆盖、路线、历史参与和帧序。用 `python -B -X utf8 bench/engines/sky_motion.py bench/evidence/index-sky/kr-sky.jsonl bench/evidence/index-sky/ks-sky.jsonl bench/evidence/index-sky/kt-sky.jsonl` 复核原版、仅部分修复版与最终版。[原始计时与回读摘要](evidence/index-sky)的跨版本检查随 `test_grid.py` 执行。
+
+本轮追加复测在同一次 `Measure` 独占中执行。先用 `interleaved` 32,768 体按顺序运行带设备和任务探针的五对、无探针五对、候选无探针长测、带探针五对。再设 `XGC_GRID_LAYOUT=coast`，用 24,336 体运行无探针五对和候选长测。程序固定，输出目录每步独立。用 `coast_trace.py $long/samples.jsonl --reference $short/samples.jsonl` 逐组检查。首组 24,336 体交错布局独立长测仍会触发三张画面不符，按 `coast_trace.differences` 比较短测与长测各自的候选 `1-grid-kt` 目录，保留实际不同的全部像素及两端摘要。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
