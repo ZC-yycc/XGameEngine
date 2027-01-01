@@ -50,21 +50,37 @@ def load_batch(path):
     return header, grouped
 
 
-def report(path, *repeats):
+def merge_batches(path, *repeats, balanced=False):
     header, grouped = load_batch(path)
     names = list(grouped)
     # 复测保留每批内部的进程次序，不能拆开重配或拼接不等价的工作量。
     devices = {row["device"] for items in grouped.values() for row in items}
+    if balanced and (len(names) != 2 or len(set(header["binaries"].values())) != 2
+                     or not repeats or len(devices) != 1):
+        raise ValueError("平衡复测需要两份不同的程序和同机的多批采样")
     if len({file.resolve() for file in (path, *repeats)}) != len(repeats) + 1:
         raise ValueError("不能重复计入同一份记录")
+    # 只允许整批反转起测顺序。每批内部仍须逐轮换序，配对始终按程序名对齐。
+    lead = header["rounds"] % 2
     for repeat in repeats:
         other, batch = load_batch(repeat)
-        if (other != header or list(batch) != names or len(names) != 2
+        reversed_order = list(batch) == names[::-1]
+        if (other != header or len(names) != 2
+                or (list(batch) != names and not (balanced and reversed_order))
                 or len(devices) != 1
                 or any(row["device"] not in devices for items in batch.values() for row in items)):
             raise ValueError("复测程序、设备或采集计划不一致")
+        lead += (-1 if reversed_order else 1) * (other["rounds"] % 2)
         for name in names:
             grouped[name].extend(batch[name])
+    if balanced and lead:
+        raise ValueError("两份程序先启动的轮数不相等")
+    return grouped
+
+
+def report(path, *repeats, balanced=False):
+    grouped = merge_batches(path, *repeats, balanced=balanced)
+    names = list(grouped)
     rounds = len(grouped[names[0]])
     print(" + ".join(file.name for file in (path, *repeats)))
     for name, items in grouped.items():
@@ -93,10 +109,12 @@ def report(path, *repeats):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("files", type=Path, nargs="+")
-    parser.add_argument("--combine", action="store_true", help="将同条件的多批双程序复测按整对汇总")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--combine", action="store_true", help="将同条件的多批双程序复测按整对汇总")
+    mode.add_argument("--balanced", action="store_true", help="按首批程序顺序汇总，两版先启动的总轮数必须相同")
     args = parser.parse_args()
-    if args.combine:
-        report(*args.files)
+    if args.combine or args.balanced:
+        report(*args.files, balanced=args.balanced)
     else:
         for file in args.files:
             report(file)

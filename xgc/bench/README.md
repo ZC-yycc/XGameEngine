@@ -974,6 +974,66 @@ foreach ($scene in 'terraces','coast') {
 }
 ```
 
+### 方向光范围分层和尾帧读回
+
+延续[近远交错](#近远交错与方向光索引)的三个布局、程序隔离和实窗互斥，统一用本节脚本。在 `xgc/` 执行。分别从 `53903ac`、`f338e24`、`93658ff` 构建 `grid-ik.exe`、`grid-il.exe`、`grid-im.exe`。第一份实测程序沿用上轮二进制，摘要以记录为准。每次采集写到新目录。首批分别单测基线，之后每个版本每种布局各做五对正式交替和五对独立诊断。按设备中位数的中位数报告，对比取同轮相除再取中位数。每步确认退出状态，严格图像不同时保留失败记录和差异。
+
+```powershell
+$surface = 'crates/xgc-render/examples/coast'
+$a = "$work/grid-ik.exe"
+$scenes = 'terraces','interleaved','coast'
+foreach ($scene in $scenes) {
+  $env:XGC_GRID_LAYOUT = $scene
+  python -B -X utf8 bench/engines/coast_trace.py "$work/il-$scene-before" --programs $a --device --count 24336 --surface $surface
+}
+foreach ($tag in 'il','im') {
+  $b = "$work/grid-$tag.exe"
+  foreach ($scene in $scenes) {
+    $env:XGC_GRID_LAYOUT = $scene
+    $t = "$work/$tag-$scene"
+    python -B -X utf8 bench/engines/window_shadows.py "$t-pair" $a $b --identical --rounds 5 --surface-all --count 24336 --surface $surface
+    python -B -X utf8 bench/engines/coast_trace.py "$t-device" --programs $a $b --device --count 24336 --surface $surface
+    python -B -X utf8 bench/engines/cascade_views.py "$t-pair/samples.jsonl" --compare "$t-device/profile.jsonl"
+  }
+}
+foreach ($scene in $scenes) {
+  $env:XGC_GRID_LAYOUT = $scene
+  $t = "$work/im-$scene"
+  $old = if ($scene -eq 'interleaved') { 'ik' } else { "ik-$scene" }
+  python -B -X utf8 bench/engines/cascade_views.py "$t-view" --exe $b --layout $scene --count 24336 --surface $surface
+  python -B -X utf8 bench/engines/cascade_views.py "$t-pair/samples.jsonl" --verify "bench/evidence/interleaved-casters/$old-view.jsonl" "$t-view/depth.jsonl"
+  python -B -X utf8 bench/engines/window_shadows.py "$t-long" $b --identical --long --count 24336 --surface $surface
+  python -B -X utf8 bench/engines/coast_trace.py "$t-long/samples.jsonl" --reference "$t-pair/samples.jsonl"
+}
+$env:XGC_GRID_LAYOUT = 'interleaved'
+$t = "$work/im-interleaved"
+python -B -X utf8 bench/engines/coast_probe.py "$t-final" "$t-pair/samples.jsonl" --exe $b --surface $surface --final-hdr --runs 100/8 6000/8
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+`targets_ns` 统计阴影目标准备、分组剔除与可见索引更新，已包含在 `shadows_ns` 中。`--final-hdr` 与中途探针、分层重放互斥。16 张图全部呈现后读取一次最后仍驻留的线性场景颜色，固定为 4096 档第 3 相位，文件为 `24336-4096-3.hdr`。它不包含全分辨率阴影深度。独立检查 16 张最终图和尾帧的线性摘要，必要时再用 `--hdr-delta` 比较。复查[存档](evidence/caster-spans/)用 `python -B -X utf8 bench/engines/test_grid.py`。
+
+连续平台再与 `8190160` 对应的 `grid-ix.exe` 各做四批五对。每批先跑该对照，第 2 至 4 批再跑上一轮对照。另起一组交错、海岸交替追加，每档各三批五对。每批复用上面的 `window_shadows.py` 正式短测参数，仅改对照程序与输出目录。保留首批记录，合计每个对照 20 对。可在 `xgc/` 直接复算。
+
+```powershell
+$r = 'bench/evidence/caster-spans'
+foreach ($scene in 'terraces','interleaved','coast') {
+  $t = "$r/im-$scene"
+  python -B -X utf8 bench/engines/surface_report.py --combine "$t-pair.jsonl" "$t-repeat2.jsonl" "$t-repeat3.jsonl" "$t-repeat4.jsonl"
+}
+$t = "$r/im-terraces"
+python -B -X utf8 bench/engines/surface_report.py --combine "$t-ix1.jsonl" "$t-ix2.jsonl" "$t-ix3.jsonl" "$t-ix4.jsonl"
+```
+
+交错另做四批五对，将两个程序参数互换，让分层版先启动。按程序名保留每一对和每轮原始顺序，两版各先启动 20 次。单独复算后，再按首批基线的方向合并 40 对。普通 `--combine` 仍拒绝起测方向相反的批次。
+
+```powershell
+$t = "$r/im-interleaved"
+$forward = "$t-pair.jsonl","$t-repeat2.jsonl","$t-repeat3.jsonl","$t-repeat4.jsonl"
+$reverse = "$t-reverse1.jsonl","$t-reverse2.jsonl","$t-reverse3.jsonl","$t-reverse4.jsonl"
+python -B -X utf8 bench/engines/surface_report.py --balanced @forward @reverse
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

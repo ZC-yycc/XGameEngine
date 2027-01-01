@@ -175,6 +175,39 @@ def sweep(folder):
                    source={k: row["planes"][k] for k in raw}, **counts)
 
 
+def tail_summary(samples, meta):
+    """每个独立进程按帧时取最慢五帧。按相对本进程各阶段中位数的耗时增量计数。"""
+    phases = meta["phases"]
+    shadow = meta["shadow_labels"]
+    if len(samples) != 500:
+        raise ValueError("慢帧定位需要五轮各 100 帧")
+    slow = []
+    peaks = {}
+    for start in range(0, 500, 100):
+        batch = samples[start:start+100]
+        # 同一帧保留原始 CPU 与设备时钟记录，避免将不同帧的尖峰相加。
+        tail = sorted(batch, key=lambda r: r[0])[-5:]
+        slow.extend(tail)
+        for labels, offset in ((phases, 0), (shadow, len(phases))):
+            indices = range(offset, offset+len(labels))
+            typical = {i: median(v[i] for _, v in batch) for i in indices}
+            for _, v in tail:
+                i = max(indices, key=lambda j: v[j]-typical[j])
+                k = (offset, labels[i-offset])
+                peaks[k] = peaks.get(k, 0) + 1
+
+    def summary(rows):
+        columns = {label: phases.index(label) for label in ("acquire", "shadows")}
+        for label in ("bounds", "targets"):
+            columns[label] = len(phases)+shadow.index(label)
+        columns["gpu_cascades"] = -3
+        return {k: median(v[i] for _, v in rows) for k, i in columns.items()}
+
+    return dict(total=summary(samples), slow=summary(slow),
+                phases={k: v for (offset, k), v in peaks.items() if not offset},
+                shadow={k: v for (offset, k), v in peaks.items() if offset})
+
+
 def compare(pair, device):
     """用原始帧时比较五轮，另用同配置的设备探针拆出窗口等待与阴影。"""
     header, *runs = map(json.loads, pair.read_text().splitlines())
@@ -201,6 +234,7 @@ def compare(pair, device):
                 raise ValueError("短测设备、投影工作或帧数改变")
             stats.append(frame_stats(r["frame_us"]))
         values[side] = dict(p99_us=[s["p99_us"] for s in stats],
+                            tail=tail_summary(samples[side], meta),
                             late=sum(s["late"] for s in stats))
         # 阴影目标阶段包含本帧的级联剔除及可见索引更新，不能把整段都算作纯几何运算。
         for label, col in [("acquire_ns", meta["phases"].index("acquire")),
@@ -247,5 +281,6 @@ if __name__ == "__main__":
             print(k, "五轮中位 ms", median(a[k])/unit, median(b[k])/unit,
                   "配对变化 % 和改善轮数", comparison(a[k], b[k]))
         print("超期帧", a["late"], b["late"])
+        print("各阶段中位 ns、慢帧中位 ns、最大增量次数", a["tail"], b["tail"])
     else:
         print("四相位每层非清屏纹素", verify(args.path, args.verify))

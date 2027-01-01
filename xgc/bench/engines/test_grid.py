@@ -1867,6 +1867,174 @@ class GridTests(unittest.TestCase):
             for key, failure in delta.items():
                 self.assertEqual(row["rgba_sha256"][key], failure["hashes"][0])
 
+    def check_caster_spans(self, name, scene, programs, frames=100):
+        root = EVIDENCE / "caster-spans"
+        controls = EVIDENCE / "interleaved-casters"
+        versions = {}
+        for folder, stem in ((controls, "ik"), (root, "il-terraces"), (root, "im-terraces")):
+            header = json.loads((folder / f"{stem}-pair.jsonl").read_text().splitlines()[0])
+            for side, sha in header["binaries"].items():
+                self.assertEqual(versions.setdefault(side, sha), sha)
+        self.assertEqual(len(set(versions.values())), 4)
+        binary = {side: versions[side] for side in programs}
+        path = root / f"{name}.jsonl"
+        head, *data = map(json.loads, path.read_text().splitlines())
+        self.assertEqual(head["layout"], scene)
+        self.assertEqual(list(head["binaries"]), programs)
+        images = self.check_shadow_windows(f"caster-spans/{name}", programs, binary, 24336,
+                                           5 if frames == 100 else 1, "coast", frames=frames,
+                                           surface_all=len(programs) > 1)
+        for r in data:
+            if "round" not in r:
+                continue
+            coarse = r["side"] == "grid-ix"
+            calls = {"terraces": [12, 63795 if coarse else 72339],
+                     "interleaved": [12, 12049 if coarse else 67795],
+                     "coast": [3, 73011]}[scene]
+            cascade_views.work(r["shadow_work"], scene, 24336, frames, calls)
+        return images
+
+    def test_caster_span_measurements_and_views(self):
+        root = EVIDENCE / "caster-spans"
+        controls = EVIDENCE / "interleaved-casters"
+        for scene in ("terraces", "interleaved", "coast"):
+            base = "ik" if scene == "interleaved" else f"ik-{scene}"
+            view = controls / f"{base}-view.jsonl"
+            reference = json.loads(view.read_text().splitlines()[0])
+            pre = f"il-{scene}-before"
+            old = self.check_caster_spans(pre, scene, ["grid-ik"])
+            self.assertEqual(old[0], reference["rgba_sha256"])
+            coast_trace.analyze(root / f"{pre}.jsonl", device=True)
+            for tag in ("il", "im"):
+                stem = tag + "-" + scene
+                names = ["grid-ik", "grid-" + tag]
+                for suffix in ("pair", "device"):
+                    self.assertEqual(self.check_caster_spans(f"{stem}-{suffix}", scene, names), old)
+                pair = root / f"{stem}-pair.jsonl"
+                values = cascade_views.compare(pair, root / f"{stem}-device.jsonl")
+                before, after = (values[name]["targets_ns"] for name in names)
+                self.assertTrue(all(x > 0 for x in before + after))
+                if tag == "il" and scene == "interleaved":
+                    self.assertTrue(all(b > a for a, b in zip(before, after, strict=True)))
+                else:
+                    self.assertTrue(all(b < a for a, b in zip(before, after, strict=True)))
+                if tag == "im":
+                    cascade_views.verify(pair, [view, root / f"{stem}-view.jsonl"])
+                    if scene == "interleaved":
+                        tail = values["grid-im"]["tail"]
+                        self.assertEqual(tail["phases"], {"shadows": 23, "acquire": 2})
+                        self.assertEqual(tail["shadow"], {"bounds": 25})
+                        self.assertGreater(tail["slow"]["bounds"], 3*tail["total"]["bounds"])
+
+    def test_final_hdr_requires_the_last_pose_and_an_unmodified_run(self):
+        root = EVIDENCE / "caster-spans"
+        source = root / "im-interleaved-final.jsonl"
+        short = root / "im-interleaved-pair.jsonl"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "invalid.jsonl"
+            def altered(change):
+                rows = list(map(json.loads, source.read_text().splitlines()))
+                change(rows)
+                path.write_text("\n".join(map(json.dumps, rows)))
+                return coast_probe.compare(path, short)
+
+            def foreign(rows):
+                for row in rows:
+                    row["program"] = "foreign"
+
+            for change in (lambda rows: rows[-1].pop("final_hdr"),
+                           lambda rows: rows[0].update(final_hdr=["512-3", 7372800, "a"*64]),
+                           lambda rows: rows[0].update(final_hdr=["4096-3", 42, "a"*64]),
+                           lambda rows: rows[0].update(final_hdr=["4096-3", 7372800, "z"*64]),
+                           foreign):
+                with self.assertRaisesRegex(ValueError, "尾帧"):
+                    altered(change)
+            # 即使最终 8 位图未变，单独改变线性读回也必须报告。
+            def different_hdr(rows):
+                rows[1]["rgba_sha256"] = rows[0]["rgba_sha256"]
+                rows[1]["final_hdr"][2] = "a"*64
+
+            self.assertEqual(altered(different_hdr)[1][2:], (["final_hdr"], []))
+            for key, layers in (("1024-3", False), (None, True)):
+                with self.assertRaisesRegex(ValueError, "不能与"):
+                    coast_probe.capture(path, None, None, 24336, [], key, layers, final_hdr=True)
+
+    def test_caster_spans_long_run_image_and_frame_gates(self):
+        root = EVIDENCE / "caster-spans"
+        stats = {"terraces": (15346, 8, 0), "interleaved": (16231, 24, 5), "coast": (15042, 1, 0)}
+        for scene, expected in stats.items():
+            stem = "im-" + scene
+            pair = root / f"{stem}-pair.jsonl"
+            long = root / f"{stem}-long.jsonl"
+            self.check_caster_spans(stem + "-long", scene, ["grid-im"], 6000)
+            _, runs = surface_report.load_batch(long)
+            row, = runs["grid-im"]
+            blocks = surface_report.long_stats(row["frame_us"])
+            self.assertEqual((row["p99_us"], row["late"], blocks["over_p99_blocks"]), expected)
+            self.assertEqual(sum(coast_trace.verify_replay(pair, long)), row["late"])
+
+    def test_final_hdr_reads_the_resident_last_pose_after_present(self):
+        root = EVIDENCE / "caster-spans"
+        source = root / "im-interleaved-final.jsonl"
+        short = root / "im-interleaved-pair.jsonl"
+        one, two = map(json.loads, source.read_text().splitlines())
+        digest = json.loads(short.read_text().splitlines()[0])["binaries"]["grid-im"]
+        for row, frames in ((one, 100), (two, 6000)):
+            self.assertEqual((row["program"], row["sha256"]), ("grid-im", digest))
+            self.assertNotIn("layers", row)
+            self.assertNotIn("planes", row)
+            self.assertEqual(row["final_hdr"][:2], ["4096-3", 1280*720*8])
+            cascade_views.work(row["shadow_work"], "interleaved", 24336, frames, [12, 67795])
+        self.assertEqual(coast_probe.compare(source, short), [(100, 8, [], []), (6000, 8, [], [])])
+
+    def test_twenty_pairs_of_caster_spans_keep_all_repeat_batches(self):
+        root = EVIDENCE / "caster-spans"
+        for scene, label, change in (("terraces", "ix", 0.647),
+                                     ("terraces", "repeat", -6.085),
+                                     ("interleaved", "repeat", 2.396),
+                                     ("coast", "repeat", -3.079)):
+            stem = f"im-{scene}"
+            reference = json.loads((root / f"{stem}-view.jsonl").read_text().splitlines()[0])
+            side = "grid-ix" if label == "ix" else "grid-ik"
+            delta = []
+            for i in range(1, 5):
+                name = stem + ("-pair" if i == 1 and label == "repeat" else f"-{label}{i}")
+                images = self.check_caster_spans(name, scene, [side, "grid-im"])
+                self.assertEqual(images[0], reference["rgba_sha256"])
+                header, groups = surface_report.load_batch(root / f"{name}.jsonl")
+                if i == 1:
+                    meta = header
+                self.assertEqual(meta, header)
+                delta.extend((a["p99_us"], b["p99_us"])
+                             for a, b in zip(groups[side], groups["grid-im"], strict=True))
+            self.assertEqual(len(delta), 20)
+            self.assertEqual(round(surface_report.compare(delta)[0], 3), change)
+
+    def test_interleaved_caster_spans_balance_process_order(self):
+        root = EVIDENCE / "caster-spans"
+        reference = json.loads((root / "im-interleaved-view.jsonl").read_text().splitlines()[0])
+        paths = []
+        names = ["grid-ik", "grid-im"]
+        for mode, order in (("repeat", names), ("reverse", names[::-1])):
+            for i in range(1, 5):
+                suffix = "pair" if mode == "repeat" and i == 1 else f"{mode}{i}"
+                stem = f"im-interleaved-{suffix}"
+                images = self.check_caster_spans(stem, "interleaved", order)
+                self.assertEqual(images[0], reference["rgba_sha256"])
+                paths.append(root / f"{stem}.jsonl")
+        with self.assertRaisesRegex(ValueError, "不一致"):
+            surface_report.merge_batches(*paths)
+        with self.assertRaisesRegex(ValueError, "轮数不相等"):
+            surface_report.merge_batches(*paths[:-1], balanced=True)
+        with self.assertRaisesRegex(ValueError, "重复"):
+            surface_report.merge_batches(paths[0], paths[0], paths[-1], balanced=True)
+        for batch, balanced, expected in ((paths[4:], False, -1.244), (paths, True, 1.173)):
+            rows = surface_report.merge_batches(*batch, balanced=balanced)
+            a, b = [rows[side] for side in names]
+            self.assertEqual(len(a), len(batch)*5)
+            pairs = [(x["p99_us"], y["p99_us"]) for x, y in zip(a, b, strict=True)]
+            self.assertEqual(round(surface_report.compare(pairs)[0], 3), expected)
+
     def test_shadow_replay_checks_the_same_binary_and_every_phase(self):
         folder = EVIDENCE / "cell-town-rigid"
         small = folder / "coast.jsonl"
