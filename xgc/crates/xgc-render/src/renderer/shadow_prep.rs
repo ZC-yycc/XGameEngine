@@ -18,6 +18,8 @@ pub(super) struct PreparedShadows {
     pub(super) cascades: Option<ShadowCascades>,
     pub(super) point: Option<PointShadow>,
     pub(super) stats: crate::shadow::ShadowStats,
+    // 只在这一次 render_list 中有效。没有投影或跳过的条目不进入集合。
+    pub(super) deformed: std::collections::HashSet<std::sync::Arc<str>>,
 }
 
 impl PreparedShadows {
@@ -26,6 +28,7 @@ impl PreparedShadows {
             cascades: None,
             point,
             stats: crate::shadow::ShadowStats::default(),
+            deformed: Default::default(),
         }
     }
 }
@@ -187,6 +190,7 @@ impl super::Renderer {
         }
         // 蒙皮投射体的 palette / model 并进阴影自己的竞技场，所以这里要可变的 target。
         let mut sources = crate::shadow_skin::CasterSources {
+            deformed: &mut prepared.deformed,
             packed_casters,
             rigid_groups: self
                 .static_draw_cache

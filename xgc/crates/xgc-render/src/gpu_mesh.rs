@@ -130,6 +130,26 @@ impl GpuMeshCache {
         before - self.meshes.len()
     }
 
+    pub(crate) fn upload_pose(
+        &mut self,
+        context: &GpuContext,
+        key: &str,
+        source: &Mesh,
+        weights: Option<&[f32]>,
+        pose: Option<&[[f32; 16]]>,
+        textures: &TextureBinding,
+    ) {
+        let (positions, normals) = super::morph::deform_geometry(source, weights, pose);
+        self.upload_deformed_with_normals(
+            context,
+            key,
+            source,
+            &positions,
+            normals.as_deref(),
+            textures,
+        );
+    }
+
     /// 蒙皮顶点每帧覆盖；顶点数不变时只写位置与法线两条流（UV 不变）。
     pub fn upload_deformed(
         &mut self,
@@ -259,7 +279,9 @@ fn create_vertex_buffer(
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: (bytes.len() as u64).max(4),
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::VERTEX
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
     if !bytes.is_empty() {

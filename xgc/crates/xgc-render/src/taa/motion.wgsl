@@ -40,6 +40,10 @@ struct ShapeOutput {
 
 @vertex
 fn vs_morph(@location(0) position: vec3<f32>, m: Matrices, @location(9) previous: vec3<f32>) -> ShapeOutput {
+    return project_shape(position, previous, m);
+}
+
+fn project_shape(position: vec3<f32>, previous: vec3<f32>, m: Matrices) -> ShapeOutput {
     let world = mat4x4<f32>(m.a, m.b, m.c, m.d) * vec4<f32>(position, 1.0);
     let prior = mat4x4<f32>(m.pa, m.pb, m.pc, m.pd) * vec4<f32>(previous, 1.0);
     // 局部形变与整体平移可能互相抵消。三个顶点都静止的面仍按相机重投影。

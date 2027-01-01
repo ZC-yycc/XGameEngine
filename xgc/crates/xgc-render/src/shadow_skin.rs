@@ -16,6 +16,7 @@ use super::texture_bind::TextureBinding;
 
 const SHADOW_SKIN_WGSL: &str = concat!(
     include_str!("skin_vertex.wgsl"),
+    include_str!("skin_current.wgsl"),
     include_str!("shadow_skin.wgsl")
 );
 
@@ -59,6 +60,7 @@ pub(super) struct SkinnedShadow {
 /// 阴影 pass 要用的网格来源：三份缓存 + 贴图绑定。打成一个结构避免 `render`
 /// 参数爆表，也让"哪些缓存是投影必需的"在一处写清。
 pub(super) struct CasterSources<'a> {
+    pub(super) deformed: &'a mut std::collections::HashSet<Arc<str>>,
     pub(super) packed_casters: Option<Vec<u8>>,
     pub(super) rigid_groups: Option<&'a [Vec<u32>]>,
     pub(super) markers: &'a mut super::renderer::CpuMarkers,
@@ -149,37 +151,21 @@ pub(super) fn prepare(
                     Some(skinned::palette_bytes(pose, inverse_bind)),
                 )
             }
-            Some(pose) => {
-                // >256 关节 / palette 不完整 / 有效形变：退回 CPU 变形，与主 pass
-                // 同一套函数（主 pass 的键同为 `deform:实体:模型`）。
-                let key = super::morph::deformation_key(item.entity, &item.model);
-                let (positions, normals) =
-                    super::morph::deform_geometry(mesh, morph_weights.as_deref(), Some(pose));
-                sources.gpu_meshes.upload_deformed_with_normals(
+            pose if pose.is_some() || morph_active => {
+                let key: Arc<str> =
+                    Arc::from(super::morph::deformation_key(item.entity, &item.model));
+                sources.gpu_meshes.upload_pose(
                     context,
                     &key,
                     mesh,
-                    &positions,
-                    normals.as_deref(),
+                    morph_weights.as_deref(),
+                    pose,
                     sources.textures,
                 );
-                (Arc::from(key), None)
+                sources.deformed.insert(Arc::clone(&key));
+                (key, None)
             }
-            None if morph_active => {
-                let key = super::morph::deformation_key(item.entity, &item.model);
-                let (positions, normals) =
-                    super::morph::deform_geometry(mesh, morph_weights.as_deref(), None);
-                sources.gpu_meshes.upload_deformed_with_normals(
-                    context,
-                    &key,
-                    mesh,
-                    &positions,
-                    normals.as_deref(),
-                    sources.textures,
-                );
-                (Arc::from(key), None)
-            }
-            None => {
+            _ => {
                 sources
                     .gpu_meshes
                     .upload(context, &item.model, mesh, sources.textures);

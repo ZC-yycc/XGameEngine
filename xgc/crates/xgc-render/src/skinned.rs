@@ -31,6 +31,7 @@ pub(crate) const SKINNED_WGSL: &str = concat!(
     include_str!("sky_common.wgsl"),
     include_str!("scene_shading.wgsl"),
     include_str!("skin_vertex.wgsl"),
+    include_str!("skin_current.wgsl"),
     include_str!("skinned.wgsl")
 );
 
@@ -259,10 +260,10 @@ fn create_buffer(context: &GpuContext, label: &str, bytes: &[u8]) -> wgpu::Buffe
 pub(crate) struct SkinnedPipeline {
     pipeline: wgpu::RenderPipeline,
     frame_layout: wgpu::BindGroupLayout,
-    joints_layout: wgpu::BindGroupLayout,
+    pub(crate) joints_layout: wgpu::BindGroupLayout,
     model_layout: wgpu::BindGroupLayout,
     /// 逐角色 palette 并进同一张缓冲，靠 dynamic offset 分槽。
-    palette: arena::UniformArena,
+    pub(crate) palette: arena::UniformArena,
     model: arena::UniformArena,
     /// 逐 draw model uniform 的打包暂存：跨帧复用，稳态下不再每个角色一次分配。
     model_scratch: Vec<Vec<u8>>,

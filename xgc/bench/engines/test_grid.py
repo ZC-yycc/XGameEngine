@@ -42,6 +42,7 @@ import coast_trace
 import rigid_packing
 import rigid_motion
 import morph_motion
+import actor_motion
 import motion_silhouette
 import moving_panels
 import coast_probe
@@ -2871,6 +2872,73 @@ class GridTests(unittest.TestCase):
             self.check_shadow_windows(f"{prefix}/{name}", [label], {label: programs[label]},
                                       24336, 1, "coast", frames=6000)
             coast_trace.verify_replay(pair, root / f"{name}.jsonl")
+
+    def test_skin_history_and_combined_motion(self):
+        root = EVIDENCE / "skin-history"
+        rigid = morph_motion.verify(EVIDENCE / "cascade-morph/lf-morph.jsonl")
+        for drive in ("skin", "combined"):
+            _, before = morph_motion.verify(root / f"lh-{drive}.jsonl", rigid)
+            self.assertEqual(sum(bool(r["full"]) for r in before), 95)
+            self.assertEqual(sum(r["full"] for r in before), 42099152)
+            for tag in ("lj", "lk"):
+                after = morph_motion.verify(root / f"{tag}-{drive}.jsonl", rigid)
+                self.assertEqual(after, rigid)
+        self.assertEqual(morph_motion.verify(root / "lk-morph.jsonl"), rigid)
+
+    def test_actor_motion_cost(self):
+        root = EVIDENCE / "skin-history"
+        base = root / "li-base.jsonl"
+        pair = root / "lk-pair.jsonl"
+        self.assertEqual(len(actor_motion.verify(base)), 2)
+        results = actor_motion.verify(pair)
+        for drive in ("morph", "skin"):
+            for side in ("shape-li", "shape-lk"):
+                values = results[drive, side]
+                self.assertEqual(len(values), 5)
+                self.assertTrue(all((r[6] > 0) == (drive == "morph" or side == "shape-lk")
+                                    for r in values))
+        header, *rows = map(json.loads, pair.read_text().splitlines())
+        old, *before = map(json.loads, base.read_text().splitlines())
+        self.assertEqual(header["binaries"]["shape-li"], old["binaries"]["shape-li"])
+        for row in rows:
+            control = next(v for v in before if v["kind"] == row["kind"])
+            for key in ("device", "hdr", "work"):
+                self.assertEqual(row[key], control[key])
+            self.assertEqual(row["rgba"] == control["rgba"],
+                             row["kind"] == "morph" or row["side"] == "shape-li")
+
+    def test_skin_preserves_mixed_rigid_image(self):
+        path = EVIDENCE / "skin-history/lk-mixed.jsonl"
+        previous = EVIDENCE / "cascade-morph/lf-mixed.jsonl"
+        self.assertEqual(list(taa_mixed.verify(path)), ["mixed-lf", "mixed-lk"])
+        header, *rows = map(json.loads, path.read_text().splitlines())
+        old, *controls = map(json.loads, previous.read_text().splitlines())
+        self.assertEqual(header["binaries"]["mixed-lf"], old["binaries"]["mixed-lf"])
+        ref = next(r for r in controls if r["side"] == "mixed-lf")
+        for row in rows:
+            self.assertEqual(len(row["motion_ns"]), 100)
+            for key in ("device", "hdr", "rgba", "shadow_draws"):
+                self.assertEqual(row[key], ref[key])
+
+    def test_shadow_reuse_keeps_deformed_positions_and_normals(self):
+        root = EVIDENCE / "skin-history"
+        pair = root / "ll-pair.jsonl"
+        results = actor_motion.verify(pair)
+        self.assertEqual(len(results), 4)
+        for values in results.values():
+            self.assertEqual(len(values), 5)
+            self.assertTrue(all(r[6] > 0 for r in values))
+        header, *rows = map(json.loads, pair.read_text().splitlines())
+        old, *controls = map(json.loads, (root / "lk-pair.jsonl").read_text().splitlines())
+        self.assertEqual(header["binaries"]["shape-lk"], old["binaries"]["shape-lk"])
+        for row in rows:
+            ref = next(r for r in controls if r["kind"] == row["kind"] and r["side"] == "shape-lk")
+            for key in ("device", "hdr", "rgba", "work"):
+                self.assertEqual(row[key], ref[key])
+            self.assertEqual([v[-1] for v in row["rows"]], [v[-1] for v in ref["rows"]])
+        control = morph_motion.verify(root / "lk-morph.jsonl")
+        for drive in ("skin", "combined", "morph"):
+            self.assertEqual(morph_motion.verify(root / f"ll-{drive}.jsonl"), control)
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"

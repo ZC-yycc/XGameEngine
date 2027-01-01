@@ -1294,6 +1294,36 @@ python -B -X utf8 bench/engines/motion_silhouette.py "$out/lf-rim.jsonl" --captu
 
 采集图像分析时用带 NumPy 的 Python。轮廓参考另渲 1024 × 1024 无抖动图，取 128 × 128 画面对应的每格 8 × 8 子样本。移动及静止两排分别取 36 行，四列预期覆盖为 0、48、16、0。跳过前 8 帧，按显示空间 RGB 计算平均绝对误差、残差的帧间绝对差、对齐静止图的绝对差和峰值。参考适用于这组平面纯色条带，无法评价复杂光照的物理准确性。
 
+### 骨骼运动与顶点历史
+
+从 `xgc/` 执行。[逐帧对照](../crates/xgc-render/src/taa/motion/tests.rs)在同一 128 × 128 视口设置下比较两组相同的几何。16 个双段模型各有两段，分别按 3∶1 和 1∶3 混合两根反向移动的骨骼，逆绑定平移为 ±4。参考为 32 个独立刚体。为排除输入差异，先验证历史权重为零的两组逐帧相同，再比较启用 TAA 的画面。混合组叠加交替变化的形变目标。另测错相、部分暂停、整物体平移和同一批次 GPU 与 CPU 双向切换。最后切换阴影并改变形变权重，复用同一视口绘制的六帧 HDR 都与重新建立缓存的绘制逐字节比较。
+
+用 Cpu 锁分别在基线和候选版本执行 `cargo test --release --locked -p xgc-render --lib --no-run --message-format json`，按 `compiler-artifact` 的 `executable` 保存两个不同文件名的程序。首次比较的基线由 `f15bab7` 加本轮测试组成，运行路径保持原样。第二次比较仅在第一版上增加颜色通道对已上传形变的复用。短程回读用 Window 锁，以下各项输出目录都必须是新路径。变量 `$before`、`$after` 指向各自程序，`$out` 为输出根目录。
+
+```powershell
+$env:XGC_SKIN_MOTION = "$out/skin"
+& $after gpu_skin_tracks_independent_joints --test-threads=1
+Remove-Item Env:XGC_SKIN_MOTION
+$env:XGC_COMBINED_MOTION = "$out/combined"
+& $after cpu_skin_tracks_morph_and_joints --test-threads=1
+Remove-Item Env:XGC_COMBINED_MOTION
+& $after skeleton_slots_survive_cpu_gpu_transitions --test-threads=1
+& $after color_and_shadow_share_only_the_current_deformation --test-threads=1
+python -B -X utf8 bench/engines/morph_motion.py "$out/skin.jsonl" --capture "$out/skin"
+python -B -X utf8 bench/engines/morph_motion.py "$out/combined.jsonl" --capture "$out/combined" --reference "$out/skin.jsonl"
+```
+
+[压力场景](../crates/xgc-render/src/taa/motion/tests/load.rs)用 64 个独立相位的管状网格，每个 4,096 顶点、24,192 索引。分别测单个形变目标和 64 关节的蒙皮。1280 × 720，单采样，四级 512 阴影，开启 TAA。每进程预热 24 帧，每帧更新世界、渲染并等待设备完成，连续取 100 帧。骨骼更新含 RON 序列化。记录逐帧累计时刻、投射绘制次数与 GPU 各通道时间戳，另对末帧 HDR 和显示结果取摘要。预期的计时缺失、输入或绘制量变化时复查整组。同步离屏时间包含等待，不能代替实窗 P99。
+
+```powershell
+# Measure 独占下先单版采样，再按 AB、BA、AB、BA、AB 交替。
+python -B -X utf8 bench/engines/actor_motion.py "$out/base" --programs $before
+python -B -X utf8 bench/engines/actor_motion.py "$out/pair" --programs $before $after
+# 已存证据仅重算，用 Cpu 锁。
+python -B -X utf8 bench/engines/actor_motion.py bench/evidence/skin-history/lk-pair.jsonl
+python -B -X utf8 bench/engines/actor_motion.py bench/evidence/skin-history/ll-pair.jsonl
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

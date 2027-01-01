@@ -261,6 +261,7 @@ struct Prepared<'a> {
 }
 
 pub(crate) struct InstancedRequest<'a> {
+    pub(crate) deformed: &'a std::collections::HashSet<std::sync::Arc<str>>,
     pub(crate) markers: &'a mut crate::renderer::CpuMarkers,
     pub(crate) workers: &'a RenderWorkers,
     /// 场景 pass 的颜色附件；多采样时是 MSAA 视图，收尾由渲染器统一 resolve。
@@ -493,19 +494,17 @@ impl RenderCache {
                     continue;
                 }
                 if group.pose.is_some() || group.morph_weights.is_some() {
-                    let (positions, normals) = super::morph::deform_geometry(
-                        mesh,
-                        group.morph_weights.as_deref(),
-                        group.pose.as_deref(),
-                    );
-                    gpu_meshes.upload_deformed_with_normals(
-                        context,
-                        group.key.as_ref(),
-                        mesh,
-                        &positions,
-                        normals.as_deref(),
-                        textures,
-                    );
+                    // 阴影和颜色读取同一绘制列表，同帧只算并写入一次位置与法线。
+                    if !request.deformed.contains(group.key.as_ref()) {
+                        gpu_meshes.upload_pose(
+                            context,
+                            group.key.as_ref(),
+                            mesh,
+                            group.morph_weights.as_deref(),
+                            group.pose.as_deref(),
+                            textures,
+                        );
+                    }
                 } else {
                     gpu_meshes.upload(context, group.key.as_ref(), mesh, request.textures);
                 }

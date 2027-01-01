@@ -119,6 +119,8 @@ pub struct Renderer {
     static_generation: u64,
     animated_poses: super::animated_pose::PoseCache,
     skin_palette_scratch: Vec<Vec<u8>>,
+    // 每个实际绘制的骨骼调色板槽对应原始列表的一行。供本视口运动通道读取。
+    skin_rows: Vec<usize>,
     skinned: Option<(wgpu::TextureFormat, u32, SkinnedPipeline)>,
     sky_pipeline: Option<(SceneTarget, super::sky_draw::SkyPipeline)>,
     shadow: Option<super::shadow::ShadowTarget>,
@@ -222,6 +224,7 @@ impl Renderer {
             static_generation: 0,
             animated_poses: super::animated_pose::PoseCache::default(),
             skin_palette_scratch: Vec::new(),
+            skin_rows: Vec::new(),
             skinned: None,
             sky_pipeline: None,
             shadow: None,
@@ -570,6 +573,7 @@ impl Renderer {
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
         self.markers.upload_bytes = 0;
         let mut request = InstancedRequest {
+            deformed: &prepared.deformed,
             rigid_groups: self
                 .static_draw_cache
                 .as_ref()
@@ -608,6 +612,7 @@ impl Renderer {
         let mut draw_calls = self.cache.draw_list_instanced(context, &mut request)?;
         self.markers.mark("main");
         let mut skin_uniform_buffers = 0usize;
+        self.skin_rows.clear();
         if !gpu_indices.is_empty() {
             if self
                 .skinned
@@ -674,6 +679,7 @@ impl Renderer {
                 let Some(gpu_mesh) = self.skin_meshes.get(&item.model) else {
                     continue;
                 };
+                self.skin_rows.push(*index);
                 batch.push(super::skinned::SkinnedDraw {
                     mesh: gpu_mesh,
                     palette: &self.skin_palette_scratch[*group],

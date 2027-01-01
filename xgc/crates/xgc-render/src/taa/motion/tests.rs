@@ -3,7 +3,20 @@ use crate::{
     orthographic_rh, GpuContext, Mesh, MeshCache, MorphTargets, Renderer, ResourceDesc,
     ResourceUsage, SceneView, TaaSettings,
 };
-use xgc_world::{GlobalTransform, Material, MeshRenderer, Morph, SceneEnvironment, World};
+use crate::{translation, SkinData};
+
+mod load;
+use xgc_world::{
+    GlobalTransform, Material, MeshRenderer, Morph, SceneEnvironment, Skeleton, SkeletonPose, World,
+};
+
+#[derive(Copy, Clone, PartialEq)]
+enum Drive {
+    Morph,
+    Skin,
+    Combined,
+    Switch,
+}
 
 fn paired_mesh() -> Mesh {
     let quad = Mesh::quad();
@@ -29,19 +42,46 @@ fn paired_mesh() -> Mesh {
 #[test]
 fn moving_morph_targets_track_previous_shape() {
     let capture = std::env::var_os("XGC_MORPH_MOTION").map(std::path::PathBuf::from);
-    compare_motion(capture, false);
+    compare_motion(capture, false, Drive::Morph);
 }
 
 #[test]
 fn independent_weights_and_transforms_share_one_model() {
-    compare_motion(None, true);
+    compare_motion(None, true, Drive::Morph);
 }
 
-fn compare_motion(capture: Option<std::path::PathBuf>, independent: bool) {
+#[test]
+fn gpu_skin_tracks_independent_joints() {
+    compare_motion(
+        std::env::var_os("XGC_SKIN_MOTION").map(Into::into),
+        false,
+        Drive::Skin,
+    );
+}
+
+#[test]
+fn cpu_skin_tracks_morph_and_joints() {
+    compare_motion(
+        std::env::var_os("XGC_COMBINED_MOTION").map(Into::into),
+        false,
+        Drive::Combined,
+    );
+}
+
+#[test]
+fn skeleton_slots_survive_cpu_gpu_transitions() {
+    compare_motion(None, true, Drive::Switch);
+}
+
+fn compare_motion(capture: Option<std::path::PathBuf>, independent: bool, drive: Drive) {
     let Ok(gpu) = GpuContext::headless() else {
         assert!(capture.is_none(), "采集需要显卡");
         return;
     };
+    if matches!(drive, Drive::Skin | Drive::Switch) && !gpu.supports_full_skin_palette() {
+        assert!(capture.is_none(), "采集需要完整骨骼矩阵绑定");
+        return;
+    }
     if let Some(dir) = &capture {
         std::fs::create_dir(dir).unwrap();
         std::fs::write(dir.join("device.txt"), format!("{:?}", gpu.adapter_info())).unwrap();
@@ -90,22 +130,55 @@ fn compare_motion(capture: Option<std::path::PathBuf>, independent: bool) {
                 material.clone(),
             ))
         });
-        let morph = worlds[1].spawn((
-            GlobalTransform {
-                position: [x, 0., -1024.],
-                ..Default::default()
-            },
-            MeshRenderer {
-                model: "paired".into(),
-            },
-            material,
-            Morph { weights: vec![0.] },
-        ));
+        let transform = GlobalTransform {
+            position: [x, 0., -1024.],
+            ..Default::default()
+        };
+        let renderer = MeshRenderer {
+            model: "paired".into(),
+        };
+        let shape = Morph { weights: vec![0.] };
+        let morph = worlds[1].spawn((transform, renderer, material, shape));
         bars.push((x, pair, morph));
+    }
+    if drive != Drive::Morph {
+        let mut data = worlds[1].world_data();
+        for entity in &mut data.entities {
+            entity
+                .components
+                .push(xgc_world::ComponentData::from_component(&Skeleton {
+                    joint_count: 2,
+                }));
+            entity
+                .components
+                .push(xgc_world::ComponentData::from_component(&SkeletonPose {
+                    matrices: String::new(),
+                }));
+        }
+        worlds[1].restore_world_data(&data).unwrap();
+        for ((_, _, key), entry) in bars.iter_mut().zip(&data.entities) {
+            *key = worlds[1].key(entry.id).unwrap();
+        }
     }
     let mut renderers = std::array::from_fn::<_, 4, _>(|i| {
         let mut cache = MeshCache::new(".");
         let mut mesh = paired_mesh();
+        if drive != Drive::Morph {
+            mesh.skin = Some(SkinData {
+                joints: vec![[0, 1, 0, 0]; 8],
+                weights: (0..8)
+                    .map(|i| {
+                        if i < 4 {
+                            [0.75, 0.25, 0., 0.]
+                        } else {
+                            [0.25, 0.75, 0., 0.]
+                        }
+                    })
+                    .collect(),
+                joint_nodes: vec![0, 1],
+                inverse_bind: vec![translation(4., 0., 0.), translation(-4., 0., 0.)],
+            });
+        }
         if independent {
             mesh.morph.as_mut().unwrap().defaults[0] = 0.25;
         }
@@ -142,10 +215,29 @@ fn compare_motion(capture: Option<std::path::PathBuf>, independent: bool) {
                 .get_mut::<GlobalTransform>(morph)
                 .unwrap()
                 .position[0] = x + shift;
+            // 两段以 3:1 和 1:3 混合相同两根骨骼，反向移动量为单根位移的一半。
+            let blend = match drive {
+                Drive::Morph => (delta + 16) as f32 / 32.,
+                Drive::Skin => 0.,
+                Drive::Switch if (i + i32::from(x > 0.)) % 4 < 2 => 0.,
+                Drive::Combined | Drive::Switch => {
+                    if i % 2 == 0 {
+                        0.25
+                    } else {
+                        0.5
+                    }
+                }
+            };
+            if drive != Drive::Morph {
+                let t = 2. * (delta as f32 + 16. - blend * 32.) - 4.;
+                worlds[1].get_mut::<SkeletonPose>(morph).unwrap().matrices =
+                    ron::ser::to_string(&vec![translation(t, 0., 0.), translation(-t, 0., 0.)])
+                        .unwrap();
+            }
             let weights = &mut worlds[1].get_mut::<Morph>(morph).unwrap().weights;
             weights.clear();
-            if !independent || x > 0. || delta != -8 {
-                weights.push((delta + 16) as f32 / 32.);
+            if drive != Drive::Morph || !independent || x > 0. || delta != -8 {
+                weights.push(blend);
             }
         }
         let mut images = Vec::new();
@@ -158,6 +250,13 @@ fn compare_motion(capture: Option<std::path::PathBuf>, independent: bool) {
                 )
                 .unwrap();
             assert_eq!(stats.draws, if j % 2 == 0 { 32 } else { 16 });
+            if j % 2 == 1 && drive != Drive::Morph {
+                assert_eq!(stats.draw_calls, 16);
+                assert_eq!(
+                    view.gpu_skin_mesh_count(),
+                    usize::from(matches!(drive, Drive::Skin | Drive::Switch))
+                );
+            }
             let bytes = gpu.read_texture_rgba8(target, 128, 128).unwrap();
             if let Some(dir) = &capture {
                 std::fs::write(dir.join(format!("{i}-{j}.rgba")), &bytes).unwrap();

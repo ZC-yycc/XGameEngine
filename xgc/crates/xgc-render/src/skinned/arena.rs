@@ -62,15 +62,47 @@ impl UniformArena {
         values: &[&[u8]],
     ) -> usize {
         assert!(!values.is_empty(), "空竞技场上传没有意义");
-        let mut created = 0;
-        let needed = u32::try_from(values.len()).expect("槽数超出 u32");
+        let created = self.reserve(context, layout, values.len());
+        self.write_slots(context, values);
+        created
+    }
+
+    // 在主通道与本帧运动通道都用完旧姿态后，留一份设备内副本给这个视口的下一帧。
+    pub(crate) fn snapshot(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        layout: &wgpu::BindGroupLayout,
+        source: &Self,
+        count: usize,
+    ) {
+        assert!(count != 0 && count <= source.slots as usize && source.stride == self.stride);
+        self.reserve(context, layout, count);
+        encoder.copy_buffer_to_buffer(
+            source.buffer.as_ref().unwrap(),
+            0,
+            self.buffer.as_ref().unwrap(),
+            0,
+            count as u64 * self.stride,
+        );
+    }
+
+    fn reserve(
+        &mut self,
+        context: &GpuContext,
+        layout: &wgpu::BindGroupLayout,
+        count: usize,
+    ) -> usize {
+        let needed = u32::try_from(count).expect("槽数超出 u32");
         if self.slots < needed {
             // 2 的幂扩容：角色数逐帧波动时不必每帧重建（放大到能装下全部槽）。
             let slots = needed.next_power_of_two();
             let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
                 label: Some(self.label),
                 size: u64::from(slots) * self.stride,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::UNIFORM
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             });
             let size = wgpu::BufferSize::new(self.slot_bytes).expect("槽大小必须非零");
@@ -91,8 +123,12 @@ impl UniformArena {
             self.buffer = Some(buffer);
             self.bind = Some(bind);
             self.slots = slots;
-            created = 1;
+            return 1;
         }
+        0
+    }
+
+    fn write_slots(&mut self, context: &GpuContext, values: &[&[u8]]) {
         // 槽距可能大于槽字节数：补位字节一律写 0，不给着色器读到上一帧的残留
         // （暂存区复用；槽数据完整覆盖时不再为整张 palette 做一次 memset）。
         let stride = usize::try_from(self.stride).expect("槽距超出 usize");
@@ -117,7 +153,6 @@ impl UniformArena {
         }
         let buffer = self.buffer.as_ref().expect("缓冲必须已建好");
         context.queue().write_buffer(buffer, 0, &self.staging);
-        created
     }
 
     /// 上传过之后才有绑定组可用。
