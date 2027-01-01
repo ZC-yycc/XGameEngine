@@ -5,6 +5,10 @@ use std::time::Instant;
 #[derive(Default)]
 pub(crate) struct CpuMarkers {
     pub(crate) upload_bytes: usize,
+    pub(crate) rebuilt_items: usize,
+    pub(crate) main_groups: usize,
+    pub(crate) shadow_groups: usize,
+    pub(crate) shadow_bytes: usize,
     enabled: bool,
     points: Vec<(&'static str, Instant)>,
 }
@@ -18,6 +22,18 @@ impl CpuMarkers {
 }
 
 impl Renderer {
+    /// 上一次视图重新提取的绘制项、重新分组的刚体批次、阴影批次和投射体矩阵上传字节。
+    /// 只计准备工作，同一阴影批次绘制多个级联只计一次。主通道字节另见 last_instance_upload_bytes。
+    pub fn last_batch_rebuilds(&self) -> (usize, usize, usize, usize) {
+        let m = &self.markers;
+        (
+            m.rebuilt_items,
+            m.main_groups,
+            m.shadow_groups,
+            m.shadow_bytes,
+        )
+    }
+
     /// 最近一次视图主绘制写入的刚体实例字节数，排除索引、蒙皮、阴影和其他上传。
     pub fn last_instance_upload_bytes(&self) -> usize {
         self.markers.upload_bytes

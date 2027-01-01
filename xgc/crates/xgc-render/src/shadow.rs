@@ -464,6 +464,12 @@ impl ShadowTarget {
             context.submit_pass("shadows", encoder.finish());
         }
         Ok(ShadowStats {
+            rebuilt_groups: if cache_hit { 0 } else { self.batches.len() },
+            upload_bytes: if cache_hit {
+                0
+            } else {
+                self.instance_bytes.len()
+            },
             skin_uniform_buffers,
             directional_passes,
             directional_draw_calls,
@@ -547,6 +553,8 @@ fn pack_casters(
 /// 一帧实际执行的方向光阴影阶段与提交数、点光逐面投射体数和蒙皮缓冲分配数。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ShadowStats {
+    pub(crate) rebuilt_groups: usize,
+    pub(crate) upload_bytes: usize,
     pub(crate) skin_uniform_buffers: usize,
     pub(crate) directional_passes: usize,
     pub(crate) directional_draw_calls: usize,

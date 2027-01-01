@@ -417,6 +417,7 @@ impl RenderCache {
             }
             buckets
         };
+        request.markers.main_groups = buckets.len();
 
         let camera_bind = {
             create_frame_bind(

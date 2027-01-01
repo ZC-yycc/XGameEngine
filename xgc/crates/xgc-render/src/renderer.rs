@@ -311,6 +311,10 @@ impl Renderer {
         hidden: Option<&std::collections::HashSet<xgc_base::EntityId>>,
     ) -> Result<Arc<DrawList>, GpuError> {
         self.workers.begin_view();
+        self.markers.rebuilt_items = 0;
+        self.markers.main_groups = 0;
+        self.markers.shadow_groups = 0;
+        self.markers.shadow_bytes = 0;
         let hidden = hidden.filter(|ids| !ids.is_empty());
         // 静态缓存的键不含编辑器显隐。过滤后的列表不能复用完整批次，也不能回流到游戏。
         let cacheable = hidden.is_none() && static_draw_world(world);
@@ -342,6 +346,7 @@ impl Renderer {
             self.prefetch_scan.invalidate();
         }
         let mut list = build_draw_list_for_camera(world, eye, self.lod_bias, &self.workers);
+        self.markers.rebuilt_items = list.len();
         if let Some(hidden) = hidden {
             list.retain_entities(|id| !hidden.contains(&id));
         }
@@ -474,6 +479,8 @@ impl Renderer {
             self.shadow_settings.cascade_blend,
         )?;
         self.markers.mark("shadows");
+        self.markers.shadow_groups = prepared.stats.rebuilt_groups;
+        self.markers.shadow_bytes = prepared.stats.upload_bytes;
         let static_instance_key = self.static_instance_key();
         let textures = self.textures.as_ref().unwrap();
         let shadow_matrix = prepared.cascades;
