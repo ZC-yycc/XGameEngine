@@ -62,6 +62,44 @@ def breakdown(row):
         yield [sun["bounds"]-sun["begin"], budget, *costs, sun["submit"]-sun["encode"]]
 
 
+# 每帧同一主线程的相邻采样差。内核和用户时间量化较粗，只看整轮累计量。
+PHASES = ("update", "list", "setup", "inputs", "merge", "shadow", "scene", "wait")
+
+
+def phase_costs(row):
+    for (update, submitted, total, _), (parts, main, shadow) in zip(row["rows"], row["detail"], strict=True):
+        sun = dict(shadow)
+        stamps = [0, update, dict(main)["list"], sun["begin"], sun["begin"] + parts["inputs_ns"],
+                  sun["bounds"], sun["submit"], submitted, total]
+        clock = parts["clock"]
+        if (len(clock) != len(stamps) or any(len(v) != 3 or min(v) < 0 for v in clock)
+                or parts["inputs_ns"] <= 0 or stamps != sorted(stamps)):
+            raise ValueError("骨骼包围或线程时钟边界不完整")
+        values = {}
+        for i, phase in enumerate(PHASES):
+            cycles, kernel, user = (b-a for a, b in zip(clock[i], clock[i+1], strict=True))
+            if cycles <= 0 or min(kernel, user) < 0:
+                raise ValueError("调用线程累计时钟倒退或采样缺失")
+            values[phase] = (stamps[i+1]-stamps[i], cycles, kernel, user)
+        yield values
+
+
+def timing_profile(path):
+    verify(path)
+    head, *records = map(json.loads, path.read_text(encoding="utf8").splitlines())
+    if not head.get("trace"):
+        raise ValueError("正式帧不用于分段归因")
+    output = {}
+    for row in records:
+        costs = list(phase_costs(row))
+        phases = {}
+        for name in PHASES:
+            ns, cycles, kernel, user = zip(*(v[name] for v in costs), strict=True)
+            phases[name] = (median(ns)/1e6, median(cycles)/1e6, sum(kernel)/1e4, sum(user)/1e4)
+        output.setdefault((row["kind"], row["side"]), []).append(phases)
+    return output
+
+
 def verify(path):
     head, *records = map(json.loads, path.read_text(encoding="utf8").splitlines())
     names = head["binaries"]
@@ -97,6 +135,10 @@ def verify(path):
         stages = []
         if "detail" in row:
             stages = [median(col) for col in zip(*breakdown(row), strict=True)]
+            if any("clock" in item[0] for item in row["detail"]):
+                if not all("clock" in item[0] for item in row["detail"]):
+                    raise ValueError("部分帧缺少线程采样")
+                list(phase_costs(row))
         results.setdefault(key, []).append([
             median(update),
             median(b-a for a, b in zip(update, submitted, strict=True)),
@@ -112,6 +154,7 @@ if __name__ == "__main__":
     p.add_argument("path", type=Path)
     p.add_argument("--programs", type=Path, nargs="+")
     p.add_argument("--trace", action="store_true", help="另存每帧 CPU 提交与形变写入分段")
+    p.add_argument("--cycles", action="store_true", help="解读 Windows 诊断记录中的主线程分段")
     args = p.parse_args()
     if args.programs:
         capture(args.path, args.programs, args.trace)
@@ -121,3 +164,8 @@ if __name__ == "__main__":
         print(*key, "更新、绘制提交、等待、同步整帧中位和 P99、主绘制、运动、TAA，ms", values[:8])
         if values[8:]:
             print(*key, "包围、投射准备、形变、归一、位置打包与写入、法线打包与写入、阴影提交，ms", values[8:])
+    if args.cycles:
+        for key, trials in timing_profile(args.path).items():
+            for name in PHASES:
+                data = zip(*(trial[name] for trial in trials), strict=True)
+                print(*key, name, "墙钟 ms、百万周期、整轮内核与用户 ms", [round(median(v), 5) for v in data])

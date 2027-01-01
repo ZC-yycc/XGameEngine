@@ -63,12 +63,23 @@ impl CpuMarkers {
     pub(crate) fn mark(&mut self, name: &'static str) {
         if self.enabled {
             self.points.push((name, Instant::now()));
+            #[cfg(test)]
+            if name == "list" {
+                crate::gpu_mesh::trace::phase(2);
+            }
         }
     }
 
     pub(crate) fn mark_shadow(&mut self, name: &'static str) {
         if self.enabled {
             self.shadow.push((name, Instant::now()));
+            #[cfg(test)]
+            match name {
+                "begin" => crate::gpu_mesh::trace::phase(3),
+                "bounds" => crate::gpu_mesh::trace::phase(5),
+                "submit" => crate::gpu_mesh::trace::phase(6),
+                _ => (),
+            }
         }
     }
 }

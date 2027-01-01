@@ -1,4 +1,4 @@
-//! 仅供 Windows 测试与实窗基准共用，取当前线程的累计周期数、内核和用户时间。
+//! 仅供 Windows 渲染测试与播放器基准共用，取当前线程的累计周期数、内核和用户时间。
 use windows_sys::Win32::{
     Foundation::FILETIME,
     System::{

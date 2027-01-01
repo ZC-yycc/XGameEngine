@@ -4,6 +4,9 @@ use std::time::Instant;
 
 #[derive(Default, Copy, Clone, serde::Serialize)]
 pub(crate) struct Trace {
+    #[cfg(windows)]
+    clock: [[u64; 3]; 9],
+    pub inputs_ns: u64,
     pub count: u32,
     pub vertices: usize,
     pub evaluate: u64,
@@ -20,6 +23,18 @@ thread_local! {
 
 pub(crate) fn begin() {
     CURRENT.set(Some(Trace::default()));
+    phase(0);
+}
+
+// 依次为帧首、更新、列表、阴影开始、拟合输入、包围合并、阴影提交、绘制返回、设备完成。
+pub(crate) fn phase(index: usize) {
+    #[cfg(windows)]
+    if let Some(mut data) = CURRENT.get() {
+        data.clock[index] = crate::thread_time::sample();
+        CURRENT.set(Some(data));
+    }
+    #[cfg(not(windows))]
+    let _ = index;
 }
 
 pub(crate) fn finish() -> Trace {

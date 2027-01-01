@@ -18,7 +18,7 @@ use xgc_world::{
 };
 
 #[cfg(windows)]
-#[path = "../src/thread_time.rs"]
+#[path = "../../../tests/support/thread_time.rs"]
 mod thread_time;
 
 #[path = "grid_bench/patrol.rs"]

@@ -228,7 +228,14 @@ pub(crate) fn model_bounds(
     meshes: &mut MeshCache,
     casters: Option<&super::draw::DrawList>,
 ) -> Result<Option<Bounds>, MeshError> {
+    #[cfg(test)]
+    let mut timer = crate::gpu_mesh::trace::Timer::start();
     let inputs = collect_bounds_inputs(world, casters);
+    #[cfg(test)]
+    if casters.is_some() {
+        timer.mark(|r, t| r.inputs_ns = t);
+        crate::gpu_mesh::trace::phase(4);
+    }
     let pending = meshes.pending_models(inputs.iter().map(|item| item.model));
     meshes.import_ordered(&pending, |batch| merge_bounds(&inputs, batch))
 }

@@ -12,6 +12,11 @@ use std::fmt;
 #[cfg(test)]
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;
+// 仅测试的 Win32 计时边界，读取本线程计数，不引入运行时依赖。
+#[cfg(all(test, windows))]
+#[allow(unsafe_code)]
+#[path = "../../../tests/support/thread_time.rs"]
+mod thread_time;
 #[cfg(test)]
 #[path = "../tests/support/textured_glb.rs"]
 mod textured_glb;

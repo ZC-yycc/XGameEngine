@@ -1357,6 +1357,18 @@ python -B -X utf8 bench/engines/patrol_window.py "$out/steady" --actors 64 --fra
 
 核验[留存记录](evidence/patrol/)只需 Cpu 锁。将对应的 JSONL 作为脚本唯一参数即可重算每轮数据，也可运行 `python -B -X utf8 bench/engines/test_grid.py` 核对版本和参考画面。每个进程的显示与线性颜色只在采样结束后读回四帧。两套巡检服采用上身骨骼动画，未覆盖人脸、动态布料和完整角色行为。
 
+### 姿态包围与线程计时
+
+沿用上一节的 Release 构建、采样和互斥规则。Windows 的渲染库测试与播放器共用[主线程时钟](../tests/support/thread_time.rs)。以下为测量与只读复核。前两条使用 Measure，最后一条使用 Cpu。
+
+```powershell
+python -B -X utf8 bench/engines/actor_motion.py "$out/phases" --trace --cycles --programs $x $y
+python -B -X utf8 bench/engines/actor_motion.py "$out/frames" --programs $y $x
+python -B -X utf8 bench/engines/actor_motion.py bench/evidence/pose-bounds/ls-before.jsonl --cycles
+```
+
+每帧在更新前后、绘制列表完成、阴影开始、场景包围输入完成、场景包围完成、阴影提交、渲染返回与等待设备结束时记录调用线程累计周期和内核、用户时间。整轮报告各段墙钟与周期中位数，内核与用户时间按轮累计。系统记账可能跨多帧，不能按单帧推算被抢占的时长。阴影开始至完成输入还包含少量通道准备，输入耗时本身由 `inputs_ns` 标记。正式比较关闭诊断，保留设备时间戳和末帧读回。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

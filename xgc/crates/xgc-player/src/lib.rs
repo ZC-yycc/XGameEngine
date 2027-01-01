@@ -15,6 +15,7 @@ mod crowd_load;
 #[cfg(all(test, windows))]
 mod native_evidence;
 #[cfg(all(test, windows))]
+#[path = "../../../tests/support/thread_time.rs"]
 mod thread_time;
 
 #[cfg(test)]

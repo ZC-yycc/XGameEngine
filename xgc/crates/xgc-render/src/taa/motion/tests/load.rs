@@ -144,6 +144,9 @@ fn measure_actor_motion() {
         if f == 24 {
             gpu.begin_pass_timings((SAMPLES * 10) as u32).unwrap();
         }
+        if trace {
+            crate::gpu_mesh::trace::begin();
+        }
         let start = Instant::now();
         for (i, &key) in actors.iter().enumerate() {
             let phase = f as f32 * 0.085 + i as f32 * 0.7;
@@ -160,13 +163,17 @@ fn measure_actor_motion() {
         let updated = start.elapsed().as_nanos();
         if trace {
             renderer.begin_cpu_markers();
-            crate::gpu_mesh::trace::begin();
+            crate::gpu_mesh::trace::phase(1);
         }
         let stats = renderer.render(&gpu, target, &world).unwrap();
         let submitted = start.elapsed().as_nanos();
+        if trace {
+            crate::gpu_mesh::trace::phase(7);
+        }
         gpu.device().poll(wgpu::Maintain::Wait);
         let completed = start.elapsed().as_nanos();
         if trace {
+            crate::gpu_mesh::trace::phase(8);
             let split = crate::gpu_mesh::trace::finish();
             let points = |marks: &[(&'static str, Instant)]| {
                 marks
