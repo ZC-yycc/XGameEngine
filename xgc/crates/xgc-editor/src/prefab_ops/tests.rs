@@ -1,6 +1,7 @@
 //! 直接驱动项目与快照。检查未提交的世界、共享文件、领号和历史，而非依赖面板布局。
+mod review;
 use super::{
-    apply::{Group, Review},
+    apply::Group,
     instances::Instances,
     placement::{position, Prepared},
     EditorState, EntityId,
@@ -33,8 +34,8 @@ fn snapshot(root: &Path) -> [(Vec<u8>, std::time::SystemTime); 5] {
 fn review_projects_only_authored_fields_and_respects_selection_over_pin() {
     let (dir, mut state) = project();
     state.set_entity_position(ROOT, [2., 5., 7.]).unwrap();
-    let empty = Review::create(&state).unwrap();
-    assert!(empty.plan().changes().is_empty());
+    let empty = state.preview_prefab().unwrap();
+    assert!(empty.view(&state).unwrap().plan().changes().is_empty());
     assert!(empty.commit(&mut state).is_err());
     state.toggle_inspector_pin();
     state.select(Some(MIDDLE));
@@ -42,9 +43,10 @@ fn review_projects_only_authored_fields_and_respects_selection_over_pin() {
     let before = snapshot(&dir.0);
     let world = state.world().world_data();
     let undo = state.undo.len();
-    let review = Review::create(&state).unwrap();
+    let action = state.preview_prefab().unwrap();
+    let review = action.view(&state).unwrap();
     assert_eq!(state.inspected(), Some(ROOT));
-    assert_eq!(review.selection.entity, MIDDLE);
+    assert_eq!(review.selected(), MIDDLE);
     assert_eq!(review.root, ROOT);
     assert_eq!(review.placement.as_ref().unwrap().position, [2., 5., 7.]);
     assert_eq!(review.parent, None);
@@ -54,12 +56,12 @@ fn review_projects_only_authored_fields_and_respects_selection_over_pin() {
         if component=="core.name" && path=="value" && old=="Middle" && new=="中段")
     );
     assert_eq!(review.plan().scene_writes().count(), 0);
-    drop(review);
+    action.close(&mut state).unwrap();
     assert!(before == snapshot(&dir.0));
     assert_eq!(state.world().world_data(), world);
     assert_eq!(state.undo.len(), undo);
     assert_eq!(
-        Review::create(&state).unwrap().commit(&mut state).unwrap(),
+        state.preview_prefab().unwrap().commit(&mut state).unwrap(),
         3
     );
     let after = snapshot(&dir.0);
@@ -74,25 +76,25 @@ fn review_projects_only_authored_fields_and_respects_selection_over_pin() {
 fn stale_review_never_uses_a_reopened_or_reselected_target() {
     let (dir, mut state) = project();
     rename(&mut state, "Pending");
-    let first = Review::create(&state).unwrap();
+    let first = state.preview_prefab().unwrap();
     let mut reopened = EditorState::open(&dir.0).unwrap();
     reopened.select(Some(ROOT));
     rename(&mut reopened, "Pending");
     assert_eq!(state.world().world_data(), reopened.world().world_data());
     let files = snapshot(&dir.0);
-    assert!(!first.current(&reopened));
+    assert!(first.view(&reopened).is_err());
     assert!(first.commit(&mut reopened).is_err());
-    let selected = Review::create(&state).unwrap();
+    let selected = state.preview_prefab().unwrap();
     state.select(Some(MIDDLE));
     state.select(Some(ROOT));
     assert!(selected.commit(&mut state).is_err());
-    let history = Review::create(&state).unwrap();
+    let history = state.preview_prefab().unwrap();
     assert!(state.undo().unwrap());
     assert!(state.redo().unwrap());
     assert!(history.commit(&mut state).is_err());
-    let play = Review::create(&state).unwrap();
+    let play = state.preview_prefab().unwrap();
     state.play(Default::default()).unwrap();
-    assert!(Review::create(&state).is_err());
+    assert!(state.preview_prefab().is_err());
     state.stop();
     assert!(play.commit(&mut state).is_err());
     assert!(snapshot(&dir.0) == files);
@@ -104,10 +106,10 @@ fn conflicts_never_substitute_a_new_plan_or_recover_in_preview() {
     rename(&mut state, "Pending");
     let pending = dir.0.join(".xgc-prefab-apply.pending");
     fs::write(&pending, b"pending").unwrap();
-    assert!(Review::create(&state).is_err());
+    assert!(state.preview_prefab().is_err());
     assert_eq!(fs::read(&pending).unwrap(), b"pending");
     fs::remove_file(pending).unwrap();
-    let review = Review::create(&state).unwrap();
+    let action = state.preview_prefab().unwrap();
     let draft = state.world().world_data();
     let mut other = EditorState::open(dir.0.join(OTHER)).unwrap();
     let id = other
@@ -115,10 +117,12 @@ fn conflicts_never_substitute_a_new_plan_or_recover_in_preview() {
         .unwrap();
     other.save().unwrap();
     let files = snapshot(&dir.0);
-    assert!(review.commit(&mut state).is_err());
+    assert!(action.commit(&mut state).is_err());
     assert!(snapshot(&dir.0) == files);
-    let retry = Review::create(&state).unwrap();
+    let retry = state.preview_prefab().unwrap();
     assert!(retry
+        .view(&state)
+        .unwrap()
         .plan()
         .shared_instances()
         .iter()
@@ -143,15 +147,16 @@ fn new_member_reserves_once_and_undo_only_removes_its_draft_link() {
     };
     let id = next();
     let files = snapshot(&dir.0);
-    let review = Review::create(&state).unwrap();
+    let action = state.preview_prefab().unwrap();
+    let review = action.view(&state).unwrap();
     assert!(review.plan().writes_manifest());
     assert_eq!(review.plan().added_source(), Some(EntityId::from_raw(id)));
     assert!(review
         .changes(Group::Added)
         .any(|change| matches!(change,PrefabChange::Member{name,added:true,..} if name=="灯座")));
-    drop(review);
+    action.close(&mut state).unwrap();
     assert!(snapshot(&dir.0) == files);
-    Review::create(&state).unwrap().commit(&mut state).unwrap();
+    state.preview_prefab().unwrap().commit(&mut state).unwrap();
     assert_eq!(state.prefab_instance(leaf).unwrap().source_id, id);
     let saved = snapshot(&dir.0);
     assert_eq!(next(), id + 1);
@@ -173,7 +178,8 @@ fn removal_detaches_saved_members_across_scenes_and_cleans_history() {
     state.delete_selected().unwrap();
     state.select(Some(ROOT));
     let files = snapshot(&dir.0);
-    let review = Review::create(&state).unwrap();
+    let action = state.preview_prefab().unwrap();
+    let review = action.view(&state).unwrap();
     assert!(!review.plan().writes_manifest());
     assert!(review
         .changes(Group::Removed)
@@ -186,7 +192,7 @@ fn removal_detaches_saved_members_across_scenes_and_cleans_history() {
             .any(|(path, ids)| path == scene && ids == [id]));
     }
     assert!(snapshot(&dir.0) == files);
-    review.commit(&mut state).unwrap();
+    action.commit(&mut state).unwrap();
     for (scene, id) in [(SCENE, TOP), (OTHER, EntityId::from_raw(second.raw() + 2))] {
         let saved = EditorState::open(dir.0.join(scene)).unwrap();
         assert!(saved.world().key(id).is_some() && saved.prefab_instance(id).is_none());
@@ -226,7 +232,8 @@ fn preview_tracks_indirect_variant_instances_and_rejects_a_changed_layer() {
         .unwrap();
     other.save().unwrap();
     rename(&mut state, "中段");
-    let review = Review::create(&state).unwrap();
+    let action = state.preview_prefab().unwrap();
+    let review = action.view(&state).unwrap();
     let plan = review.plan();
     let row = plan
         .shared_instances()
@@ -241,7 +248,10 @@ fn preview_tracks_indirect_variant_instances_and_rejects_a_changed_layer() {
     let mut bytes = fs::read(&path).unwrap();
     bytes.push(b' ');
     fs::write(&path, &bytes).unwrap();
-    assert!(review.commit(&mut state).unwrap_err().contains("外部修改"));
+    assert!(action
+        .commit(&mut state)
+        .unwrap_err()
+        .contains("files changed"));
     assert!(fs::read(root.join(ASSET)).unwrap() == asset && fs::read(path).unwrap() == bytes);
     assert!(state.is_dirty());
 }
@@ -273,7 +283,7 @@ fn overrides_follow_one_root_and_invalidate_after_reopening() {
             .children
     );
     state.select(Some(ROOT));
-    Review::create(&state).unwrap().commit(&mut state).unwrap();
+    state.preview_prefab().unwrap().commit(&mut state).unwrap();
     cache = Instances::default();
     cache.refresh(&state, false);
     assert!(

@@ -46,7 +46,7 @@ fn cancelled_switch_cannot_consume_a_late_discard_or_save() {
         let (root, mut state) = draft();
         let bytes = fs::read(root.0.join(FIRST)).unwrap();
         let before = state.world().world_data();
-        let mut leave = Review::new(Destination::Scene(NEXT.into(), None), &state);
+        let mut leave = Review::new(Destination::Scene(NEXT.into(), None), &mut state);
         assert!(matches!(
             leave.decide(&mut state, Choice::Cancel),
             Ok(Outcome::Cancel)
@@ -142,7 +142,7 @@ fn save_remembers_the_written_version_and_external_edits_reset_the_whole_view() 
     view.orbit.toggle_projection();
     view.toggle_flag(ID, Column::Picking);
     view.field_query = "core.name".into();
-    let mut leave = Review::new(Destination::Scene(NEXT.into(), None), &state);
+    let mut leave = Review::new(Destination::Scene(NEXT.into(), None), &mut state);
     leave.decide(&mut state, Choice::Save).unwrap();
     assert!(!leave.current(&state));
     state.open_scene(FIRST).unwrap();
@@ -181,7 +181,7 @@ fn failed_target_keeps_view_for_retry_and_discard_forgets_it() {
     let bytes = fs::read(&path).unwrap();
     let original = fs::read(root.0.join(FIRST)).unwrap();
     state.scene_view().unwrap().orbit.toggle_projection();
-    let mut leave = Review::new(Destination::Scene(NEXT.into(), None), &state);
+    let mut leave = Review::new(Destination::Scene(NEXT.into(), None), &mut state);
     fs::write(&path, b"broken").unwrap();
     for choice in [Choice::Save, Choice::Discard] {
         assert!(leave.decide(&mut state, choice).is_err());
@@ -264,7 +264,7 @@ fn stale_or_misdirected_reference_cannot_save_or_discard_the_draft() {
     for (path, issue) in [(FIRST, row.clone()), (NEXT, prefab), (NEXT, stale)] {
         let mut review = Review::new(
             Destination::Scene(path.into(), Some(Box::new(issue))),
-            &state,
+            &mut state,
         );
         for choice in [Choice::Save, Choice::Discard] {
             assert!(review.decide(&mut state, choice).is_err());
@@ -273,7 +273,10 @@ fn stale_or_misdirected_reference_cannot_save_or_discard_the_draft() {
             assert_eq!(fs::read(root.0.join(FIRST)).unwrap(), bytes);
         }
     }
-    let mut review = Review::new(Destination::Scene(NEXT.into(), Some(Box::new(row))), &state);
+    let mut review = Review::new(
+        Destination::Scene(NEXT.into(), Some(Box::new(row))),
+        &mut state,
+    );
     review.decide(&mut state, Choice::Save).unwrap();
     assert_eq!(state.current_scene(), Some(NEXT));
     assert_eq!(state.selected(), Some(GROUND));

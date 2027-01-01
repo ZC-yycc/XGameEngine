@@ -2,7 +2,6 @@
 use super::*;
 use crate::{
     fixtures::prefabs::{project, ASSET, MANIFEST, META, OTHER, SCENE},
-    prefab_ops::apply::Review as ApplyReview,
     scene_ops::{
         draft::{Choice, Destination, Outcome, Review},
         project::{Action, Identity, ProjectRequest},
@@ -85,7 +84,7 @@ fn previous_close_approval_cannot_discard_or_save_a_new_name() {
     let dir = static_project();
     let mut state = EditorState::open(&dir.0).unwrap();
     let new = state.spawn_entity("Unsaved").unwrap();
-    let mut close = Review::new(Destination::Close, &state);
+    let mut close = Review::new(Destination::Close, &mut state);
     let _draft = pending(&mut state, new);
     for choice in [Choice::Discard, Choice::Save, Choice::Copy] {
         assert!(
@@ -151,8 +150,8 @@ fn prefab_review_cannot_publish_a_partially_edited_name() {
             Value::String("Intermediate".into()),
         )
         .unwrap();
-    let review = ApplyReview::create(&state).unwrap();
-    assert!(!review.plan().changes().is_empty());
+    let review = state.preview_prefab().unwrap();
+    assert!(!review.view(&state).unwrap().plan().changes().is_empty());
     let files = || [ASSET, META, MANIFEST, SCENE, OTHER].map(|p| fs::read(dir.0.join(p)).unwrap());
     let before = files();
     let draft = pending(&mut state, id(23));
@@ -160,14 +159,17 @@ fn prefab_review_cannot_publish_a_partially_edited_name() {
         review.commit(&mut state).is_err(),
         "旧写回预览发布了中间名称"
     );
-    assert!(ApplyReview::create(&state).is_err());
+    assert!(state.preview_prefab().is_err());
     assert!(state.apply_selected_prefab().is_err());
     assert_eq!(files(), before);
     assert!(state.is_dirty());
     draft.apply(&mut state).unwrap();
-    let accepted = ApplyReview::create(&state).unwrap();
+    let accepted = state.preview_prefab().unwrap();
     // 写回成员名称只修改来源。场景须另外保存，不能顺便提交作者的其他编辑。
-    assert_eq!(accepted.plan().scene_writes().count(), 0);
+    assert_eq!(
+        accepted.view(&state).unwrap().plan().scene_writes().count(),
+        0
+    );
     assert_eq!(accepted.commit(&mut state).unwrap(), 3);
     let after = files();
     assert!(after[1..] == before[1..]);
@@ -358,7 +360,7 @@ fn cancelling_only_the_name_restores_a_clean_scene_without_writing() {
     state.select(Some(id(13)));
     let draft = pending(&mut state, id(13));
     state.search_objects("Pillar");
-    let mut close = Review::new(Destination::Close, &state);
+    let mut close = Review::new(Destination::Close, &mut state);
     assert!(!close.current(&state));
     assert!(matches!(
         close.decide(&mut state, Choice::Cancel),
@@ -382,12 +384,19 @@ fn previous_reviews_stop_offering_confirmation_during_rename() {
     let copy = state
         .review_project_copy(&destination.0.join("copy"))
         .unwrap();
-    let review = ApplyReview::create(&state).unwrap();
+    let review = state.preview_prefab().unwrap();
     let remove = state.request_removal().unwrap().unwrap();
-    assert!(copy.current(&state) && review.current(&state) && remove.current(&state));
+    assert!(
+        copy.current(&state)
+            && review.view(&state).unwrap().current(&state)
+            && remove.current(&state)
+    );
     let draft = pending(&mut state, id(23));
     assert!(!copy.current(&state), "副本预览仍可确认");
-    assert!(!review.current(&state), "写回预览仍可确认");
+    assert!(
+        !review.view(&state).unwrap().current(&state),
+        "写回预览仍可确认"
+    );
     assert!(!remove.current(&state), "删除预览仍可确认");
     assert!(!state.can_apply_prefab() && !state.can_revert_prefab());
     assert!(state.revert_selected_prefab().is_err());

@@ -46,7 +46,7 @@ fn another_session_cannot_authorize_saving_a_draft() {
     pick.apply(&mut state, &lib).unwrap();
     let mut review = Review::new(
         Destination::Scene(row.source.clone(), Some(Box::new(row))),
-        &state,
+        &mut state,
     );
     assert!(review.decide(&mut state, Choice::Save).is_err());
     assert_eq!(fs::read(tmp.0.join("showcase.json")).unwrap(), original);

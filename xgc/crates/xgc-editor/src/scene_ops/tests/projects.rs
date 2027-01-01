@@ -68,7 +68,7 @@ fn occupied_folder_cannot_commit_a_draft_or_create_files() {
     fs::create_dir(&folder).unwrap();
     let mut form = form(&folder);
     let request = form.submit(form.request().unwrap()).unwrap();
-    let mut review = Review::new(Destination::Switch(request), &state);
+    let mut review = Review::new(Destination::Switch(request), &mut state);
     fs::write(folder.join("用户.txt"), "保留").unwrap();
     assert!(review.decide(&mut state, Choice::Save).is_err());
     assert!(fs::read(path).unwrap() == bytes);
@@ -168,7 +168,7 @@ fn change_of_entry_world_rejects_open_and_pin_before_writing() {
     list.load(&history);
     let mut review = Review::new(
         Destination::Switch(list.open(target.clone()).unwrap()),
-        &state,
+        &mut state,
     );
     let manifest = root.join("project.xgc");
     let mut data = load_project(&manifest).unwrap();

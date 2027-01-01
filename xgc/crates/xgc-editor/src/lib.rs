@@ -145,6 +145,7 @@ pub struct EditorState {
     /// 草稿与剪贴板可跨选择存活，只有换掉编辑世界才使它们失效。
     scene_context: authoring::SceneToken,
     rename: Option<(authoring::Rename, String)>,
+    prefab_review: Option<Box<prefab_ops::apply::Review>>,
     resource_picker: Option<Box<resource_ops::selection::Selection>>,
     reference_return: Option<Box<resource_ops::selection::Trail>>,
     /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
@@ -181,6 +182,7 @@ impl EditorState {
             edit_context: Arc::new(()),
             scene_context: authoring::SceneToken::default(),
             rename: None,
+            prefab_review: None,
             resource_picker: None,
             reference_return: None,
             project_context: Arc::new(()),

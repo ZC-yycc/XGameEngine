@@ -38,7 +38,7 @@ fn named_preview_survives_a_scene_switch_attempt() {
 #[test]
 fn clean_world_with_a_model_name_cannot_be_closed_by_an_old_review() {
     let (_dir, mut state, library) = fixture();
-    let mut close = Review::new(Destination::Close, &state);
+    let mut close = Review::new(Destination::Close, &mut state);
     let _picker = picker(&mut state, &library, BOX);
     assert!(!state.is_dirty());
     assert!(
@@ -133,7 +133,7 @@ fn hidden_model_survives_replacement_close_and_scene_requests() {
     assert!(Picker::open(&mut state, &library, &files, material, None).is_err());
     assert!(Picker::model(&mut state, &library, None).is_err());
     assert!(state.open_scene("empty.json").is_err());
-    let mut close = Review::new(Destination::Close, &state);
+    let mut close = Review::new(Destination::Close, &mut state);
     assert!(!close.current(&state));
     assert!(close.decide(&mut state, Choice::Discard).is_err());
     assert!(close.decide(&mut state, Choice::Cancel).is_ok());

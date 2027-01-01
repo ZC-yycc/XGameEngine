@@ -4,7 +4,18 @@
 
 ## 写回预览与确认
 
-在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib prefab_ops::tests::`。另做[三入口复验](#原生项目三入口复验)。以下窗口检查须等待图形入口接回，复核来源、文件、成员编号、旧值和新值以及各档确认按钮的可见性。
+在仓库根目录运行[预制体命令](../../crates/xgc-editor/src/prefab_ops/tests.rs)与[复核操作](../../crates/xgc-editor/src/prefab_ops/tests/review.rs)。Windows 设置 `XGC_SAVE_PROJECT` 为本树准备好的 XGame 副本。去掉 `--include-ignored` 仅运行临时工程。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored prefab_ops::tests::
+```
+
+`5c96ad3` 重新预览或取消退出后仍能用旧确认写入来源。现在编辑会话只持有一份计划，刷新开始即废弃旧操作，失败时也不能再确认。隐藏不重读磁盘，恢复后只能用新操作提交原快照。关闭复核、切走场景或请求退出时释放计划。取消退出保留草稿。
+
+另存三份 XGame，各自将 #23 改名。只改名应只写 Pillar。增加子项还要更新 `project.xgc`，移除 #24 还要在 `scenes/showcase.json` 解除关联。确认前、取消后及重复确认时核对写入范围，未写入的文件连修改时间也要保持。原工程只读。
+
+以下交互待 UI20 实窗验证。复核来源、文件、成员编号、旧值和新值以及各档确认按钮的可见性。
 
 | 工作区回归 | 应核对的结果 |
 |---|---|

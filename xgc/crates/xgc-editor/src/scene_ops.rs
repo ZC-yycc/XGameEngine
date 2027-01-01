@@ -111,6 +111,7 @@ impl EditorState {
         }
         self.leave_view(choice == LeaveScene::Discard || self.current_scene() == Some(scene));
         self.invalidate_previews();
+        self.prefab_review = None;
         self.resource_picker = None;
         if focus.is_none() {
             self.reference_return = None;

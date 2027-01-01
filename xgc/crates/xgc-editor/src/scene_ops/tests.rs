@@ -40,7 +40,7 @@ fn review_counts_authored_edits_and_saves_only_the_pre_play_world() {
     state.play(Default::default()).unwrap();
     state.pause();
     state.step().unwrap();
-    let mut review = Review::new(Destination::Close, &state);
+    let mut review = Review::new(Destination::Close, &mut state);
     let summary = &review.summary;
     assert!(summary.available && !summary.environment);
     assert_eq!((summary.added, summary.changed, summary.removed), (1, 1, 1));
@@ -49,7 +49,7 @@ fn review_counts_authored_edits_and_saves_only_the_pre_play_world() {
         Ok(Outcome::Cancel)
     ));
     assert!(state.is_playing() && fs::read(&scene).unwrap() == bytes);
-    let mut review = Review::new(Destination::Close, &state);
+    let mut review = Review::new(Destination::Close, &mut state);
     state.step().unwrap();
     assert_ne!(state.world().world_data(), edit);
     assert!(matches!(
@@ -69,7 +69,7 @@ fn invalid_target_then_external_edit_preserve_history_until_retry() {
     let good = fs::read(&next).unwrap();
     let world = state.world().world_data();
     let selected = state.selected();
-    let mut review = Review::new(Destination::Scene("empty.json".into(), None), &state);
+    let mut review = Review::new(Destination::Scene("empty.json".into(), None), &mut state);
     fs::write(&next, b"broken").unwrap();
     for choice in [Choice::Save, Choice::Discard] {
         assert!(review.decide(&mut state, choice).is_err());
@@ -92,7 +92,7 @@ fn invalid_target_then_external_edit_preserve_history_until_retry() {
 fn same_scene_save_keeps_the_edited_world_and_history() {
     let (root, mut state) = draft();
     let world = state.world().world_data();
-    let mut review = Review::new(Destination::Scene("showcase.json".into(), None), &state);
+    let mut review = Review::new(Destination::Scene("showcase.json".into(), None), &mut state);
     review.decide(&mut state, Choice::Save).unwrap();
     assert_eq!(state.world().world_data(), world);
     assert!(!state.is_dirty() && state.undo().unwrap() && state.is_dirty());
@@ -110,10 +110,10 @@ fn old_approval_cannot_follow_a_reopened_or_revised_document() {
     let file = root.0.join("showcase.json");
     let bytes = fs::read(&file).unwrap();
     for choice in [Choice::Save, Choice::Discard] {
-        let mut review = Review::new(Destination::Scene("empty.json".into(), None), &state);
+        let mut review = Review::new(Destination::Scene("empty.json".into(), None), &mut state);
         assert!(state.undo().unwrap() && state.redo().unwrap());
         assert!(review.decide(&mut state, choice).is_err());
-        let mut review = Review::new(Destination::Close, &state);
+        let mut review = Review::new(Destination::Close, &mut state);
         state = EditorState::open(&root.0).unwrap();
         state.spawn_entity("新的编辑").unwrap();
         assert!(review.decide(&mut state, choice).is_err());
@@ -127,7 +127,7 @@ fn first_save_rejects_occupied_files_and_never_reuses_an_exit_request() {
     let file = root.0.join("一次.json");
     let mut state = EditorState::demo();
     state.spawn_entity("原件").unwrap();
-    let mut review = Review::new(Destination::Close, &state);
+    let mut review = Review::new(Destination::Close, &mut state);
     assert!(matches!(
         review.decide(&mut state, Choice::Save),
         Ok(Outcome::FirstSave)
@@ -184,7 +184,7 @@ fn recovery_requires_consent_and_rechecks_disk_before_creating_a_copy() {
     let scene = root.0.join("showcase.json");
     let mut bytes = fs::read(&scene).unwrap();
     let world = state.world().world_data();
-    let mut review = Review::new(Destination::Close, &state);
+    let mut review = Review::new(Destination::Close, &mut state);
     bytes.push(b' ');
     fs::write(&scene, &bytes).unwrap();
     assert!(review.decide(&mut state, Choice::Save).is_err());
@@ -346,7 +346,7 @@ fn external_guard_scene_key_cannot_be_reassigned_before_save() {
 fn external_guard_switch_keeps_the_draft_when_the_project_was_replaced() {
     let (root, mut state) = draft();
     let before = state.world().world_data();
-    let mut review = Review::new(Destination::Scene("empty.json".into(), None), &state);
+    let mut review = Review::new(Destination::Scene("empty.json".into(), None), &mut state);
     crate::fixtures::replace_game(&root.0);
     assert!(
         review.decide(&mut state, Choice::Discard).is_err(),

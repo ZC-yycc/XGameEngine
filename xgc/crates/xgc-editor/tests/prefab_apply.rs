@@ -1,10 +1,7 @@
 //! M3 三端对表的编辑器部分。只调用正式预览、提交与保存入口，不需要窗口。
 use std::path::PathBuf;
 use xgc_base::EntityId;
-use xgc_editor::{
-    prefab_ops::{apply::Review, placement::Prepared},
-    EditorState,
-};
+use xgc_editor::{prefab_ops::placement::Prepared, EditorState};
 use xgc_store::{load_prefab, load_world};
 use xgc_world::{
     Component, GlobalTransform, Parent, PrefabInstance, Script, Transform, Value, Velocity, World,
@@ -143,8 +140,8 @@ fn structural_apply_native_project() {
             Value::List(vec![Value::String("Scripts/Spinner.lua".into())]),
         )
         .unwrap();
-    let review = Review::create(&state).unwrap();
-    assert!(review.current(&state));
+    let review = state.preview_prefab().unwrap();
+    assert!(review.view(&state).unwrap().current(&state));
     assert_eq!(std::fs::read(&asset_path).unwrap(), asset_before_bytes);
     assert!(review.commit(&mut state).unwrap() > 0);
     assert_eq!(
@@ -222,8 +219,8 @@ fn structural_apply_native_project() {
     state.remove_component(entity, Velocity::ID.0).unwrap();
     state.remove_component(entity, 2147483649).unwrap();
     let previous = std::fs::read(&asset_path).unwrap();
-    let review = Review::create(&state).unwrap();
-    assert!(review.current(&state));
+    let review = state.preview_prefab().unwrap();
+    assert!(review.view(&state).unwrap().current(&state));
     assert_eq!(std::fs::read(&asset_path).unwrap(), previous);
     assert!(review.commit(&mut state).unwrap() > 0);
     assert_eq!(

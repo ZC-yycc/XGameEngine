@@ -81,7 +81,7 @@ fn lua_create_detects_syntax_and_file_conflicts_without_losing_input() {
 fn lua_create_draft_survives_switch_close_play_and_discard_cancel() {
     let tmp = script_project(&[]);
     let mut state = open(&tmp, SPINNER);
-    let mut close = Review::new(Destination::Close, &state);
+    let mut close = Review::new(Destination::Close, &mut state);
     let disk = snapshot(&tmp.0);
     let (picker, handle) = begin(&mut state, "Guard", "return 42");
     assert!(state.play(Default::default()).is_err());

@@ -30,6 +30,7 @@ impl Selection {
 }
 
 pub struct Review {
+    action: Action,
     plan: PrefabApply,
     pub(crate) selection: Selection,
     pub(crate) root: EntityId,
@@ -67,13 +68,14 @@ impl Review {
         (self.root, self.placement.as_ref(), self.parent)
     }
 
-    pub fn create(state: &EditorState) -> Result<Self, String> {
+    fn prepare(state: &EditorState) -> Result<Self, String> {
         let plan = state.prepare_prefab()?;
         let selection = Selection::capture(state).ok_or("No entity selected")?;
         let world = state.world();
         let root = world.prefab_root(selection.entity)?;
         let key = world.key(root).ok_or("Missing instance root")?;
         Ok(Self {
+            action: Action(Arc::new(())),
             plan,
             selection,
             root,
@@ -101,22 +103,106 @@ impl Review {
             && state.path() == Some(&self.file)
     }
 
-    pub fn commit(self, state: &mut EditorState) -> Result<usize, String> {
-        // 额外核对完整草稿，不能在确认时重新生成影响范围不同的计划。
-        if !self.current(state) || state.world().world_data() != self.draft {
-            return Err("Scene, selection or draft changed. Preview again.".into());
+    pub fn action(&self) -> Action {
+        Action(self.action.0.clone())
+    }
+
+    pub fn selected(&self) -> EntityId {
+        self.selection.entity
+    }
+
+    pub fn blocked(&self, state: &EditorState) -> Option<&'static str> {
+        if !self.current(state) {
+            Some(STALE)
+        } else if self.plan.changes().is_empty() {
+            Some(EMPTY)
+        } else {
+            None
         }
-        if self.plan.changes().is_empty() {
-            return Err("No changes to apply.".into());
-        }
-        state.commit_prefab(self.plan)
     }
 }
 
 use crate::{EditorState, HistoryEntry};
 
+/// 按下按钮时只取本次操作的标识。计划始终属于这个编辑会话，不能带到重开后的窗口。
+pub struct Action(Arc<()>);
+
+const EXPIRED: &str = "Prefab review changed. Reopen the review.";
+const STALE: &str = "Scene, selection or draft changed. Preview again.";
+const EMPTY: &str = "No changes to apply. Root placement stays in the scene.";
+
+fn feedback(error: String) -> String {
+    if error.is_ascii() {
+        return error;
+    }
+    if error.contains("尚未恢复") {
+        "Pending prefab transaction. Reopen the project to recover it."
+    } else if error.contains("外部修改") || error.contains("已变") || error.contains("过期")
+    {
+        "Project files changed. Check the source and preview again."
+    } else if error.contains("领号") {
+        "Could not reserve source IDs. Refresh the project and preview again."
+    } else if error.contains("变体") || error.contains("嵌套") {
+        "Check variant overrides, nested prefabs and linked instances before retrying."
+    } else {
+        "Cannot apply this instance. Check the source, member links and file permissions."
+    }
+    .into()
+}
+
+impl Action {
+    pub fn view<'a>(&self, state: &'a EditorState) -> Result<&'a Review, &'static str> {
+        state
+            .prefab_review()
+            .filter(|review| Arc::ptr_eq(&review.action.0, &self.0))
+            .ok_or(EXPIRED)
+    }
+
+    /// 切换页签不丢失预览。恢复时从原计划取得新操作，隐藏前排队的点击一律过期。
+    pub fn hide(self, state: &mut EditorState) -> Result<(), &'static str> {
+        self.view(state)?;
+        state.prefab_review.as_mut().ok_or(EXPIRED)?.action = Action(Arc::new(()));
+        Ok(())
+    }
+
+    pub fn close(self, state: &mut EditorState) -> Result<(), &'static str> {
+        self.view(state)?;
+        state.prefab_review = None;
+        Ok(())
+    }
+
+    pub fn commit(self, state: &mut EditorState) -> Result<usize, String> {
+        let review = self.view(state)?;
+        if let Some(reason) = review.blocked(state) {
+            return Err(reason.into());
+        }
+        // 完整快照只在提交前核对一次。文件冲突也消耗本次确认，不能按当前文件重做计划。
+        if state.world().world_data() != review.draft {
+            return Err(STALE.into());
+        }
+        let review = state.prefab_review.take().ok_or(EXPIRED)?;
+        state.commit_prefab(review.plan).map_err(feedback)
+    }
+}
+
 impl EditorState {
+    pub fn prefab_review(&self) -> Option<&Review> {
+        self.prefab_review.as_deref()
+    }
+
+    pub fn preview_prefab(&mut self) -> Result<Action, String> {
+        // 上次方案在重新预览开始时就失效，读取失败也不能继续提交它。
+        self.prefab_review = None;
+        let review = Review::prepare(self).map_err(feedback)?;
+        let action = review.action();
+        self.prefab_review = Some(Box::new(review));
+        Ok(action)
+    }
+
     pub fn apply_selected_prefab(&mut self) -> Result<usize, String> {
+        if self.prefab_review.is_some() {
+            return Err("Confirm or close the current prefab review first.".into());
+        }
         let plan = self.prepare_prefab()?;
         self.commit_prefab(plan)
     }
