@@ -11,6 +11,7 @@ members = [
     "crates/xgc-asset",
     "crates/xgc-render",
     "crates/xgc-script",
+    "crates/xgc-ui",
     "crates/xgc-editor",
     "crates/xgc-host",
     "crates/xgc-audio",

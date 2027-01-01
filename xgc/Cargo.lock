@@ -3050,6 +3050,7 @@ dependencies = [
  "xgc-render",
  "xgc-sim",
  "xgc-store",
+ "xgc-ui",
  "xgc-world",
 ]
 
@@ -3166,6 +3167,13 @@ dependencies = [
  "serde_json",
  "xgc-base",
  "xgc-world",
+]
+
+[[package]]
+name = "xgc-ui"
+version = "0.1.0"
+dependencies = [
+ "xgc-reflect",
 ]
 
 [[package]]

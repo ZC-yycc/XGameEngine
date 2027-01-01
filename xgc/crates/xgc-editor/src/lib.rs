@@ -10,7 +10,6 @@ pub mod build_ops;
 mod city;
 #[cfg(test)]
 mod city_bench;
-pub mod control_properties;
 #[cfg(test)]
 mod fixtures;
 pub mod game_view;
@@ -34,6 +33,8 @@ pub mod scene_view;
 mod scratch;
 pub mod script_editor;
 pub mod transform_ops;
+#[cfg(test)]
+mod ui_isolation;
 pub mod workspace_input;
 pub use assets_ops::{AssetEntry, AssetKind};
 pub use scene_ops::changes as scene_changes;

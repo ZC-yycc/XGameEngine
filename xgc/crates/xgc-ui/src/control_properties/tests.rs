@@ -1,4 +1,4 @@
-//! 一个普通滑块贯穿描述、路径、方法和外部目录隔离测试。
+//! 一个普通滑块贯穿描述、路径与方法测试。
 use super::{ControlType, FieldPath, Value};
 use xgc_reflect::{reflect_methods, FieldType, ReflectValue};
 
@@ -264,76 +264,54 @@ fn failed_method_preserves_slider() {
     }
 }
 
-fn assert_world_isolated(world: &xgc_world::World) {
-    let snapshot = world.world_data();
-    let hash = world.state_hash();
-    let catalog = || serde_json::to_vec(&world.registry().schema()).unwrap();
-    let before = catalog();
-    let control = slider();
-    let mut target = Slider::default();
-    control
-        .invoke(&mut target, "set_opacity", &[Value::F64(0.75)])
+impl crate::Control for Slider {
+    fn control_type() -> &'static ControlType<Self> {
+        static TYPE: std::sync::OnceLock<ControlType<Slider>> = std::sync::OnceLock::new();
+        TYPE.get_or_init(slider)
+    }
+}
+
+#[test]
+fn instance_denials_preserve_nested_values_and_dispatch_nothing() {
+    let mut tree = crate::WidgetTree::new();
+    let id = tree.mount(tree.root(), Slider::default()).unwrap();
+    tree.take_updates();
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = calls.clone();
+    tree.on_change(id, move |_, _| count.set(count.get() + 1))
         .unwrap();
-    assert!(control
-        .write(&mut target, &path("slider.width.Pixels"), Value::F64(64.))
-        .unwrap());
-    assert!(world.registry().by_name("slider").is_none());
-    assert!(catalog() == before, "控件改变了组件目录");
-    assert_eq!(world.world_data(), snapshot);
-    assert_eq!(world.state_hash(), hash);
-}
-
-#[test]
-fn registration_leaves_builtin_ids_and_world_unchanged() {
-    let catalog = || serde_json::to_vec(&xgc_world::builtin_registry().schema()).unwrap();
-    let before = catalog();
-    let state = crate::EditorState::demo();
-    assert!(!state.world().is_empty());
-    assert_world_isolated(state.world());
-    assert!(catalog() == before, "内置组件声明或顺序改变");
-}
-
-#[cfg(windows)]
-#[test]
-fn registration_does_not_change_project_plugins_or_their_columns() {
-    use crate::fixtures::plugins::{plugin_sources, write_project, SPINNER};
-    use crate::fixtures::{invoke_mcp, project::SCENE};
-    use crate::scratch::Scratch;
-    use serde_json::{json, Value as Json};
-    use xgc_agent::Mcp;
-    use xgc_store::ProjectSession;
-
-    let temp = Scratch::new();
-    write_project(&temp.0);
-    let files = plugin_sources(&temp.0);
-    let session = ProjectSession::open(&temp.0).unwrap();
-    let catalog = || serde_json::to_vec(&session.project_components().registry().schema()).unwrap();
-    let before = catalog();
-    let state = crate::EditorState::open(&temp.0).unwrap();
-    let world = state.world();
-    let registry = world.registry();
-    assert_eq!(registry.by_name("behaviors.spinner").unwrap().id, SPINNER.0);
+    assert!(tree
+        .methods(id)
+        .unwrap()
+        .iter()
+        .all(|m| m.name != "private_action"));
+    for name in [
+        "private_action",
+        "overwrite_metrics",
+        "invalid_result",
+        "bad_tick",
+    ] {
+        assert!(tree.invoke(id, name, &[]).is_err());
+    }
+    for key in [
+        "slider.style.measured.width",
+        "slider.style.opacity",
+        "slider.ticks[0].position",
+        "slider.width.Percent",
+    ] {
+        assert!(tree.write(id, &path(key), Value::F64(3.)).is_err());
+    }
+    assert_eq!(tree.get::<Slider>(id), Some(&Slider::default()));
+    assert_eq!(calls.get(), 0);
+    assert!(tree.take_updates().is_empty());
     assert_eq!(
-        registry.schema().types.len(),
-        xgc_world::builtin_registry().schema().types.len() + 2
+        tree.invoke(id, "set_opacity", &[Value::F64(0.5)]).unwrap(),
+        Some(Value::F64(0.5))
     );
-    let mut mcp = Mcp::new();
-    invoke_mcp(&mut mcp, "world_load", json!({"path":temp.0.join(SCENE)}));
-    let snapshot = |mcp: &mut Mcp| {
-        let schema = invoke_mcp(mcp, "engine_describe", Json::Null);
-        let digest = invoke_mcp(mcp, "world_digest", Json::Null);
-        (schema, digest)
-    };
-    let original = snapshot(&mut mcp);
     assert_eq!(
-        original.0["components"]["types"].as_array().unwrap().len(),
-        registry.schema().types.len()
+        tree.read(id, &path("slider.style.opacity")).unwrap(),
+        Value::F64(0.5)
     );
-    assert_world_isolated(world);
-    assert!(snapshot(&mut mcp) == original, "MCP 的组件或世界摘要改变");
-    assert!(catalog() == before, "插件登记改变");
-    let reopened = crate::EditorState::open(&temp.0).unwrap();
-    assert!(serde_json::to_vec(&reopened.world().registry().schema()).unwrap() == before);
-    assert_eq!(reopened.world().state_hash(), world.state_hash());
-    assert!(plugin_sources(&temp.0) == files);
+    assert_eq!(calls.get(), 1);
+    assert_eq!(tree.take_updates(), [id]);
 }

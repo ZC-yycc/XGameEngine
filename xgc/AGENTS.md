@@ -23,7 +23,7 @@
 
 | 范围 | 默认写入方 | 交接与验证 |
 |---|---|---|
-| `xgc-editor`、规划中的 `xgc-ui`、编辑器面板、M3 鼠标脚本、S6 和 `acceptance/editor.py` | Editor | 控件、停靠、绑定、视口合成、实窗与截图。共享的 `window.py`、`test_window.py`、M3 写回涉及玩家、宿主或协议时由 Core 核对 |
+| `xgc-editor`、`xgc-ui`、编辑器面板、M3 鼠标脚本、S6 和 `acceptance/editor.py` | Editor | 控件、停靠、绑定、视口合成、实窗与截图。共享的 `window.py`、`test_window.py`、M3 写回涉及玩家、宿主或协议时由 Core 核对 |
 | `xgc-reflect`、`xgc-reflect-derive` | Core | Editor 用普通结构和已有宏。需通用化时由 Core 独立提交或交接给 Editor，双方复验 schema、路径、方法权限和状态哈希 |
 | `xgc-host` 与通用窗口、输入、音频、存档 | Core | UI02 拆除前交接编辑器特性、输入、字形和 Windows 测试。仅在 Editor 分支拆除，保留中立接口。UI08、UI15、UI24 复验 |
 | 其他引擎 crate、播放器、CLI、Agent、示例插件、发布脚本及 S1–S5 | Core | 保护命令、共享纹理、场景与包、模拟和外部契约。UI02 交接并拆除 S5 的旧 UI 绑定，UI24 复验原工作量、负例和画面判据 |

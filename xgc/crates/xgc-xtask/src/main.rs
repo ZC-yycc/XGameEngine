@@ -141,9 +141,11 @@ fn deps(root: &Path) -> Result<(), String> {
             ],
         ),
         ("xgc-script", &["xgc-asset", "xgc-base", "xgc-world"]),
+        ("xgc-ui", &["xgc-reflect"]),
         (
             "xgc-editor",
             &[
+                "xgc-ui",
                 "xgc-base",
                 "xgc-reflect",
                 "xgc-sim",
@@ -201,27 +203,78 @@ fn deps(root: &Path) -> Result<(), String> {
         ("xgc-xtask", &["xgc-base", "xgc-reflect", "xgc-world"]),
     ];
 
-    for &(crate_name, allowed_deps) in allowed {
-        let manifest = root.join("crates").join(crate_name).join("Cargo.toml");
-        let text = fs::read_to_string(&manifest)
-            .map_err(|err| format!("读不了 {}: {err}", manifest.display()))?;
-        for (section, dep) in manifest_deps(&text) {
-            if dep.starts_with("xgame-") {
-                return Err(format!("{crate_name} 不能依赖已移除的工作区包 {dep}"));
-            }
-            // 真实入口对表由编辑器单元测试调用 MCP。
-            let editor_mcp_test =
-                (crate_name, section, dep) == ("xgc-editor", "[dev-dependencies]", "xgc-agent");
-            if !editor_mcp_test && !allowed_deps.contains(&dep) {
-                return Err(format!(
-                    "{crate_name} 依赖 {dep}，超出允许集合 {allowed_deps:?}"
-                ));
-            }
-        }
-    }
-
+    check_manifests(root, allowed)?;
     player_deps(root)?;
     println!("deps: {} 个 crate 的依赖方向正确", allowed.len());
+    Ok(())
+}
+
+fn check_manifests(root: &Path, allowed: &[(&str, &[&str])]) -> Result<(), String> {
+    // Cargo 返回原始包名以及所有平台和可选依赖。别名、表式声明不能绕过依赖边界。
+    let output =
+        std::process::Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(root)
+            .args([
+                "metadata",
+                "--offline",
+                "--locked",
+                "--no-deps",
+                "--format-version",
+                "1",
+            ])
+            .output()
+            .map_err(|e| format!("无法读取工作区清单：{e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&output.stdout).map_err(|e| format!("无法解析工作区清单：{e}"))?;
+    let packages = metadata["packages"].as_array().ok_or("缺少工作区包")?;
+    let mut remaining: std::collections::BTreeSet<_> =
+        allowed.iter().map(|(name, _)| *name).collect();
+    for package in packages {
+        let name = package["name"].as_str().ok_or("工作区包缺少名称")?;
+        let (_, allowed_deps) = allowed
+            .iter()
+            .find(|(n, _)| *n == name)
+            .ok_or_else(|| format!("未登记 {name} 的依赖边界"))?;
+        if !remaining.remove(name) {
+            return Err(format!("重复的工作区包 {name}"));
+        }
+        let deps = package["dependencies"].as_array().ok_or("缺少包依赖")?;
+        check_edges(name, allowed_deps, deps)?;
+    }
+    if !remaining.is_empty() {
+        return Err(format!("缺少工作区包 {remaining:?}"));
+    }
+    Ok(())
+}
+
+fn check_edges(name: &str, allowed: &[&str], deps: &[serde_json::Value]) -> Result<(), String> {
+    for dep in deps {
+        let package = dep["name"].as_str().ok_or("依赖缺少包名")?;
+        if package.starts_with("xgame-") {
+            return Err(format!("{name} 不能依赖已移除的工作区包 {package}"));
+        }
+        // 真实入口对照只允许编辑器测试调用 MCP。
+        let mcp_test = name == "xgc-editor" && package == "xgc-agent" && dep["kind"] == "dev";
+        if package.starts_with("xgc-") && !mcp_test && !allowed.contains(&package) {
+            return Err(format!("{name} 依赖 {package}，超出允许集合 {allowed:?}"));
+        }
+    }
+    let required = match name {
+        "xgc-editor" => "xgc-ui",
+        "xgc-ui" => "xgc-reflect",
+        _ => return Ok(()),
+    };
+    if !deps.iter().any(|d| {
+        d["name"] == required
+            && d["kind"].is_null()
+            && d["target"].is_null()
+            && d["optional"] == false
+    }) {
+        return Err(format!("{name} 必须直接依赖 {required}"));
+    }
     Ok(())
 }
 
@@ -250,7 +303,14 @@ fn player_deps(root: &Path) -> Result<(), String> {
         .lines()
         .filter_map(|row| row.split_whitespace().next())
         .collect();
-    for name in ["eframe", "egui", "egui-wgpu", "egui-winit", "xgc-editor"] {
+    for name in [
+        "eframe",
+        "egui",
+        "egui-wgpu",
+        "egui-winit",
+        "xgc-editor",
+        "xgc-ui",
+    ] {
         if names.contains(name) {
             return Err(format!(
                 "正式播放器引入了 {name}，请用 cargo tree -p xgc-player -e normal 查找来源"
@@ -258,32 +318,6 @@ fn player_deps(root: &Path) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-fn manifest_deps(text: &str) -> Vec<(&str, &str)> {
-    let mut section = "";
-    let mut deps = Vec::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            section = trimmed;
-            continue;
-        }
-        if !matches!(
-            section,
-            "[dependencies]" | "[dev-dependencies]" | "[build-dependencies]"
-        ) {
-            continue;
-        }
-        let Some((name, _)) = trimmed.split_once('=') else {
-            continue;
-        };
-        let name = name.trim();
-        if name.starts_with("xgc-") || name.starts_with("xgame-") {
-            deps.push((section, name));
-        }
-    }
-    deps
 }
 
 fn schema_check() -> Result<(), String> {
@@ -307,4 +341,52 @@ fn schema_check() -> Result<(), String> {
         first.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_edges;
+    use serde_json::json;
+
+    #[test]
+    fn platform_alias_cannot_hide_a_ui_dependency() {
+        // 使用 Cargo 解析真实的平台表和别名，避免测试直接提供已经解析好的包名。
+        let temp = std::env::temp_dir().join(format!("xgc-deps-{}", std::process::id()));
+        std::fs::create_dir(&temp).unwrap();
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../xgc-ui");
+        let manifest = format!(
+            r#"[workspace]
+[package]
+name = "xgc-host"
+version = "0.1.0"
+edition = "2021"
+[lib]
+path = "lib.rs"
+[target.'cfg(windows)'.dependencies]
+widgets = {{ package = "xgc-ui", path = {} }}
+"#,
+            serde_json::to_string(&ui).unwrap()
+        );
+        std::fs::write(temp.join("Cargo.toml"), manifest).unwrap();
+        std::fs::write(temp.join("lib.rs"), "").unwrap();
+        let result = super::check_manifests(&temp, &[("xgc-host", &["xgc-reflect"])]);
+        std::fs::remove_dir_all(&temp).unwrap();
+        let error = result.unwrap_err();
+        assert!(error.contains("xgc-host 依赖 xgc-ui"), "{error}");
+    }
+
+    #[test]
+    fn ui_requires_normal_reflection_and_cannot_import_the_world() {
+        let reflect = json!({"name":"xgc-reflect", "kind":null, "target":null, "optional":false});
+        let check = |deps: &[_]| check_edges("xgc-ui", &["xgc-reflect"], deps);
+        check(std::slice::from_ref(&reflect)).unwrap();
+        for kind in ["dev", "build"] {
+            let mut test = reflect.clone();
+            test["kind"] = kind.into();
+            assert!(check(&[test]).is_err());
+        }
+        let world = json!({"name":"xgc-world", "kind":"dev", "rename":"entities"});
+        assert!(check(&[reflect, world]).is_err());
+        assert!(check_edges("xgc-editor", &["xgc-ui"], &[]).is_err());
+    }
 }

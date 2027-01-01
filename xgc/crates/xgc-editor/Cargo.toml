@@ -9,6 +9,7 @@ description = "XGC 编辑器状态模型：打开 / 保存 / 选择 / Inspector 
 [dependencies]
 xgc-base = { path = "../xgc-base" }
 xgc-reflect = { path = "../xgc-reflect" }
+xgc-ui = { path = "../xgc-ui" }
 xgc-world = { path = "../xgc-world" }
 xgc-store = { path = "../xgc-store" }
 xgc-sim = { path = "../xgc-sim" }

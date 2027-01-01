@@ -10,6 +10,7 @@ mod tests;
 pub struct ControlType<T: 'static> {
     schema: FieldSchema,
     methods: &'static [Method<T>],
+    validator: fn(&T) -> Result<(), String>,
 }
 
 impl<T: ReflectValue + Default + 'static> ControlType<T> {
@@ -19,7 +20,26 @@ impl<T: ReflectValue + Default + 'static> ControlType<T> {
         }
         let schema = FieldSchema::from(T::descriptor(name, &T::default()));
         validate(&schema, &schema.default)?;
-        Ok(Self { schema, methods })
+        Ok(Self {
+            schema,
+            methods,
+            validator: |_| Ok(()),
+        })
+    }
+
+    /// 字段范围无法表达最小值、当前值和最大值间的关系，由控件补充联合校验。
+    pub fn with_validator(
+        mut self,
+        validator: fn(&T) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        validator(&T::default())?;
+        self.validator = validator;
+        Ok(self)
+    }
+
+    pub(crate) fn validate_instance(&self, target: &T) -> Result<(), String> {
+        validate(&self.schema, &target.to_value())?;
+        (self.validator)(target)
     }
 
     pub fn schema(&self) -> &FieldSchema {
@@ -61,6 +81,7 @@ impl<T: ReflectValue + Default + 'static> ControlType<T> {
             .replace(&mut projected, value)
             .map_err(|_| "Property is not available")?;
         let next = T::from_value(&projected).map_err(|_| "Invalid control properties")?;
+        (self.validator)(&next)?;
         if path
             .read(&next.to_value())
             .map_err(|_| "Property is not available")?
@@ -103,6 +124,7 @@ impl<T: ReflectValue + Default + 'static> ControlType<T> {
             return Err("A query changed control properties".into());
         }
         validate(&self.schema, &after)?;
+        (self.validator)(&copy)?;
         check_writes(&self.schema, &self.schema.name, &before, &after)?;
         *target = copy;
         Ok((result, true))

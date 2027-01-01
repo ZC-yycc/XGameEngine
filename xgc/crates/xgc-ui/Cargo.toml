@@ -1,0 +1,10 @@
+[package]
+name = "xgc-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "XGC 编辑器的保留式控件树与交互"
+
+[dependencies]
+xgc-reflect = { path = "../xgc-reflect" }

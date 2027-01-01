@@ -234,7 +234,7 @@ jobs:
           ../tools/test-ci.ps1
           -p xgc-base -p xgc-reflect -p xgc-world -p xgc-store
           -p xgc-sim -p xgc-agent -p xgc-asset
-          -p xgc-script -p xgc-host -p xgc-cli -p xgc-editor -p xgc-player
+          -p xgc-script -p xgc-host -p xgc-cli -p xgc-ui -p xgc-editor -p xgc-player -p xgc-xtask
 
       - name: PCM buffer tests
         run: ../tools/test-ci.ps1 -p xgc-audio --lib

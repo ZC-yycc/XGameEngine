@@ -1,0 +1,336 @@
+use std::any::Any;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::{Container, Control};
+use xgc_reflect::{FieldPath, FieldSchema, MethodSchema, Value};
+
+#[cfg(test)]
+mod tests;
+
+/// 树的编号隔离不同窗口或文档，槽位换代阻止已销毁控件的旧引用命中新实例。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct WidgetId {
+    tree: u64,
+    slot: u32,
+    generation: u32,
+}
+
+/// 仅通知已提交的变化。订阅随实例移动，随实例销毁，不属于反射数据。
+#[derive(Clone, Copy, Debug)]
+pub enum Change<'a> {
+    Property(&'a FieldPath),
+    Method(&'a str),
+    Moved,
+    Children,
+}
+
+type Behavior = Box<dyn FnMut(WidgetId, Change<'_>)>;
+
+// 异构节点只擦除类型，不复制字段表或维护第二份实例值。
+trait Properties {
+    fn data(&self) -> &dyn Any;
+    fn accepts_children(&self) -> bool;
+    fn schema(&self) -> &FieldSchema;
+    fn methods(&self) -> Vec<&MethodSchema>;
+    fn read(&self, path: &FieldPath) -> Result<Value, String>;
+    fn write(&mut self, path: &FieldPath, value: Value) -> Result<bool, String>;
+    fn invoke(&mut self, method: &str, args: &[Value]) -> Result<(Option<Value>, bool), String>;
+}
+
+impl<T: Control> Properties for T {
+    fn data(&self) -> &dyn Any {
+        self
+    }
+    fn accepts_children(&self) -> bool {
+        T::ACCEPTS_CHILDREN
+    }
+    fn schema(&self) -> &FieldSchema {
+        T::control_type().schema()
+    }
+    fn methods(&self) -> Vec<&MethodSchema> {
+        T::control_type().methods().collect()
+    }
+    fn read(&self, path: &FieldPath) -> Result<Value, String> {
+        T::control_type().read(self, path)
+    }
+    fn write(&mut self, path: &FieldPath, value: Value) -> Result<bool, String> {
+        T::control_type().write(self, path, value)
+    }
+    fn invoke(&mut self, method: &str, args: &[Value]) -> Result<(Option<Value>, bool), String> {
+        T::control_type().invoke(self, method, args)
+    }
+}
+
+struct Node {
+    parent: Option<WidgetId>,
+    children: Vec<WidgetId>,
+    properties: Box<dyn Properties>,
+    behaviors: Vec<Behavior>,
+}
+
+impl Node {
+    fn new(parent: Option<WidgetId>, properties: impl Control) -> Self {
+        Self {
+            parent,
+            children: Vec::new(),
+            properties: Box::new(properties),
+            behaviors: Vec::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    generation: u32,
+    node: Option<Node>,
+    queued: bool,
+}
+
+pub struct WidgetTree {
+    root: WidgetId,
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    pending: Vec<u32>,
+}
+
+impl Default for WidgetTree {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WidgetTree {
+    /// 每棵树有一个固定的根容器，根的生命期和树相同。
+    pub fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let tree = NEXT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .expect("控件树编号耗尽");
+        let root = WidgetId {
+            tree,
+            slot: 0,
+            generation: 0,
+        };
+        Self {
+            root,
+            slots: vec![Slot {
+                node: Some(Node::new(None, Container::default())),
+                queued: true,
+                generation: 0,
+            }],
+            free: Vec::new(),
+            pending: vec![0],
+        }
+    }
+
+    pub fn root(&self) -> WidgetId {
+        self.root
+    }
+
+    fn index(&self, id: WidgetId) -> Result<usize, String> {
+        let index = id.slot as usize;
+        if id.tree != self.root.tree
+            || !self
+                .slots
+                .get(index)
+                .is_some_and(|s| s.generation == id.generation && s.node.is_some())
+        {
+            return Err("Control no longer available in this tree".into());
+        }
+        Ok(index)
+    }
+
+    fn node(&self, id: WidgetId) -> Result<&Node, String> {
+        Ok(self.slots[self.index(id)?]
+            .node
+            .as_ref()
+            .expect("已检查存活"))
+    }
+
+    fn node_mut(&mut self, id: WidgetId) -> Result<&mut Node, String> {
+        let index = self.index(id)?;
+        Ok(self.slots[index].node.as_mut().expect("已检查存活"))
+    }
+
+    pub fn get<T: Control>(&self, id: WidgetId) -> Option<&T> {
+        self.node(id).ok()?.properties.data().downcast_ref()
+    }
+
+    pub fn parent(&self, id: WidgetId) -> Result<Option<WidgetId>, String> {
+        Ok(self.node(id)?.parent)
+    }
+
+    pub fn children(&self, id: WidgetId) -> Result<&[WidgetId], String> {
+        Ok(&self.node(id)?.children)
+    }
+
+    fn container(&self, id: WidgetId) -> Result<&Node, String> {
+        let node = self.node(id)?;
+        if !node.properties.accepts_children() {
+            return Err("Select a container".into());
+        }
+        Ok(node)
+    }
+
+    pub fn mount<T: Control>(
+        &mut self,
+        parent: WidgetId,
+        properties: T,
+    ) -> Result<WidgetId, String> {
+        self.container(parent)?;
+        T::control_type().validate_instance(&properties)?;
+        let slot = if let Some(index) = self.free.pop() {
+            index
+        } else {
+            let next = u32::try_from(self.slots.len()).map_err(|_| "Control limit reached")?;
+            self.slots.push(Slot::default());
+            next
+        };
+        let entry = &mut self.slots[slot as usize];
+        let id = WidgetId {
+            slot,
+            generation: entry.generation,
+            tree: self.root.tree,
+        };
+        entry.node = Some(Node::new(Some(parent), properties));
+        self.node_mut(parent)?.children.push(id);
+        self.queue(id);
+        self.notify(parent, Change::Children);
+        Ok(id)
+    }
+
+    fn position(&self, id: WidgetId) -> Result<(WidgetId, usize), String> {
+        let parent = self.parent(id)?.ok_or("The root must stay in place")?;
+        let index = self
+            .children(parent)?
+            .iter()
+            .position(|child| *child == id)
+            .expect("父子边必须同时存在");
+        Ok((parent, index))
+    }
+
+    /// index 是移动结束后的下标。先验证完整父链和边界，再改两端的关系。
+    pub fn move_to(
+        &mut self,
+        id: WidgetId,
+        parent: WidgetId,
+        index: usize,
+    ) -> Result<bool, String> {
+        let (previous, old) = self.position(id)?;
+        let end = self.container(parent)?.children.len() - usize::from(parent == previous);
+        if index > end {
+            return Err("Child index out of bounds".into());
+        }
+        if parent == previous && old == index {
+            return Ok(false);
+        }
+        let mut cursor = Some(parent);
+        while let Some(ancestor) = cursor {
+            if ancestor == id {
+                return Err("Cannot move a control into its own subtree".into());
+            }
+            cursor = self.parent(ancestor)?;
+        }
+        self.node_mut(previous)?.children.remove(old);
+        self.node_mut(parent)?.children.insert(index, id);
+        self.node_mut(id)?.parent = Some(parent);
+        self.notify(previous, Change::Children);
+        if parent != previous {
+            self.notify(parent, Change::Children);
+        }
+        self.notify(id, Change::Moved);
+        Ok(true)
+    }
+
+    /// 迭代释放整棵子树。换代耗尽的槽永久退役，绝不绕回旧编号。
+    pub fn destroy(&mut self, id: WidgetId) -> Result<(), String> {
+        let (parent, position) = self.position(id)?;
+        self.node_mut(parent)?.children.remove(position);
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            let slot = &mut self.slots[current.slot as usize];
+            let node = slot.node.take().expect("子树内的边都指向存活节点");
+            stack.extend(node.children);
+            if let Some(next) = slot.generation.checked_add(1) {
+                slot.generation = next;
+                self.free.push(current.slot);
+            }
+        }
+        self.notify(parent, Change::Children);
+        Ok(())
+    }
+
+    pub fn schema(&self, id: WidgetId) -> Result<&FieldSchema, String> {
+        Ok(self.node(id)?.properties.schema())
+    }
+
+    pub fn methods(&self, id: WidgetId) -> Result<Vec<&MethodSchema>, String> {
+        Ok(self.node(id)?.properties.methods())
+    }
+
+    pub fn read(&self, id: WidgetId, path: &FieldPath) -> Result<Value, String> {
+        self.node(id)?.properties.read(path)
+    }
+
+    pub fn write(&mut self, id: WidgetId, path: &FieldPath, value: Value) -> Result<bool, String> {
+        let changed = self.node_mut(id)?.properties.write(path, value)?;
+        if changed {
+            self.notify(id, Change::Property(path));
+        }
+        Ok(changed)
+    }
+
+    pub fn invoke(
+        &mut self,
+        id: WidgetId,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Option<Value>, String> {
+        let (result, changed) = self.node_mut(id)?.properties.invoke(method, args)?;
+        if changed {
+            self.notify(id, Change::Method(method));
+        }
+        Ok(result)
+    }
+
+    pub fn on_change(
+        &mut self,
+        id: WidgetId,
+        behavior: impl FnMut(WidgetId, Change<'_>) + 'static,
+    ) -> Result<(), String> {
+        self.node_mut(id)?.behaviors.push(Box::new(behavior));
+        Ok(())
+    }
+
+    fn notify(&mut self, id: WidgetId, change: Change<'_>) {
+        self.queue(id);
+        for behavior in &mut self.node_mut(id).expect("通知只发往存活控件").behaviors {
+            behavior(id, change);
+        }
+    }
+
+    fn queue(&mut self, id: WidgetId) {
+        let slot = &mut self.slots[id.slot as usize];
+        if !slot.queued {
+            self.pending.push(id.slot);
+            slot.queued = true;
+        }
+    }
+
+    /// 更新按槽去重。销毁后不再送出旧 ID，复用槽位时只报告新挂载的实例。
+    pub fn take_updates(&mut self) -> Vec<WidgetId> {
+        let mut updates = Vec::with_capacity(self.pending.len());
+        for index in self.pending.drain(..) {
+            let slot = &mut self.slots[index as usize];
+            slot.queued = false;
+            if slot.node.is_some() {
+                updates.push(WidgetId {
+                    tree: self.root.tree,
+                    slot: index,
+                    generation: slot.generation,
+                });
+            }
+        }
+        updates
+    }
+}
