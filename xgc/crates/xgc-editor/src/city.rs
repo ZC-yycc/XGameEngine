@@ -257,8 +257,11 @@ fn city_50k_project_open_preserves_saved_meshes() {
     let state = EditorState::open(&fixture.root).unwrap();
     let opened = state.world();
     let mut changed = 0;
+    assert_eq!(opened.revision(), disk.revision());
+    assert!(!state.is_dirty() && !state.can_undo() && !state.can_redo());
     for index in 0..ENTITIES as u64 {
         let id = EntityId::from_raw(index);
+        assert_eq!(opened.entity_revision(id), disk.entity_revision(id));
         let key = disk.key(id).unwrap();
         if !disk.has::<MeshRenderer>(key) {
             continue;
@@ -275,7 +278,9 @@ fn city_50k_project_open_preserves_saved_meshes() {
             changed += 1;
         }
     }
+    let revision = disk.revision();
     xgc_sim::HierarchySystem::refresh_scene_globals(&mut disk);
+    assert_eq!(disk.revision(), revision);
     let read_only = EditorState::load(&fixture.root, false).unwrap();
     eprintln!(
         "S6 saved={:016x} refreshed={:016x} opened={:016x} read_only={:016x} moved={changed}",
@@ -288,6 +293,8 @@ fn city_50k_project_open_preserves_saved_meshes() {
     assert_eq!(changed, 0, "组织父级下的网格不应因打开工程而移动");
     assert_eq!(disk.state_hash(), fixture.initial_hash);
     assert_eq!(read_only.world().state_hash(), fixture.initial_hash);
+    assert_eq!(read_only.world().revision(), revision);
+    assert!(!read_only.is_dirty());
     edit_and_restore(state, &fixture);
     assert_eq!(
         EditorState::open(&fixture.root)

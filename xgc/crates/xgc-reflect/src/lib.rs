@@ -46,6 +46,14 @@ pub trait Component: Any + Clone + Send + Sync {
     const NAME: &'static str;
 
     fn default_value() -> Self;
+    /// 从场景或预制体的快照恢复。属性联动可能覆盖其他字段时，组件须保留显式存储的值。
+    fn from_fields(fields: &[(String, Value)]) -> Result<Self, String> {
+        let mut value = Self::default_value();
+        for (name, field) in fields {
+            value.set_field(name, field)?;
+        }
+        Ok(value)
+    }
     fn methods() -> &'static [Method<Self>] {
         &[]
     }

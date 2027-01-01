@@ -269,6 +269,64 @@ fn hierarchy_refreshes_sparse_local_and_reflected_edits() {
     );
 }
 
+#[test]
+fn scene_refresh_uses_resolved_parents_without_touching_revisions() {
+    let mut world = World::new();
+    let saved = GlobalTransform {
+        position: [-39.0, -49.0, 0.0],
+        scale: [2.0, 3.0, 4.0],
+        ..Default::default()
+    };
+    let local = Transform {
+        position: [4.0, 1.0, 2.0],
+        ..Default::default()
+    };
+    let folder = world.spawn((xgc_world::Name::default(),));
+    let group = Parent {
+        entity: world.entity(folder).unwrap(),
+    };
+    let standalone = world.spawn((saved,));
+    let grouped = world.spawn((group, saved));
+    let placed = world.spawn((group, local, saved));
+    let child = world.spawn((
+        Parent {
+            entity: world.entity(placed).unwrap(),
+        },
+        saved,
+    ));
+    // 无局部变换但有派生子项的节点仍是求解起点。
+    let branch = world.spawn((group, saved));
+    let leaf = world.spawn((
+        Parent {
+            entity: world.entity(branch).unwrap(),
+        },
+        local,
+        saved,
+    ));
+    let keys = [folder, standalone, grouped, placed, child, branch, leaf];
+    let revisions =
+        |world: &World| keys.map(|key| world.entity_revision(world.entity(key).unwrap()).unwrap());
+    let before = (world.revision(), revisions(&world));
+    HierarchySystem::refresh_scene_globals(&mut world);
+    assert_eq!((world.revision(), revisions(&world)), before);
+    for key in [standalone, grouped] {
+        assert_eq!(world.get::<GlobalTransform>(key), Some(&saved));
+    }
+    let origin = GlobalTransform::default();
+    assert_eq!(world.get::<GlobalTransform>(branch), Some(&origin));
+    let derived = GlobalTransform::compose(&origin, &local);
+    for key in [placed, child, leaf] {
+        assert_eq!(world.get::<GlobalTransform>(key), Some(&derived));
+    }
+
+    // 固定步仍写回整棵树，历史快照按原值恢复。
+    let snapshot = world.world_data();
+    HierarchySystem::default().run(&mut world, 1.0 / 60.0);
+    assert_eq!(world.get::<GlobalTransform>(grouped), Some(&origin));
+    world.restore_world_data(&snapshot).unwrap();
+    assert_eq!(world.world_data(), snapshot);
+}
+
 fn child_id(world: &World, key: xgc_base::EntityKey) -> EntityId {
     world.entity(key).unwrap()
 }

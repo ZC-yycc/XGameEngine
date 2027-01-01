@@ -111,6 +111,23 @@ impl Component for Material {
         Self::default()
     }
 
+    fn from_fields(fields: &[(String, Value)]) -> Result<Self, String> {
+        let mut value = Self::default();
+        let (mut metallic, mut roughness) = (None, None);
+        // 按输入顺序校验，快照中的显式开关优先于写入数值时的编辑联动。
+        for (name, field) in fields {
+            value.set_field(name, field)?;
+            match name.as_str() {
+                "metallic_override" => metallic = Some(value.metallic_override),
+                "roughness_override" => roughness = Some(value.roughness_override),
+                _ => {}
+            }
+        }
+        value.metallic_override = metallic.unwrap_or(value.metallic_override);
+        value.roughness_override = roughness.unwrap_or(value.roughness_override);
+        Ok(value)
+    }
+
     fn doc() -> &'static str {
         "材质：基色 / 金属度 / 粗糙度覆盖 + 可选 .mat 资产引用"
     }

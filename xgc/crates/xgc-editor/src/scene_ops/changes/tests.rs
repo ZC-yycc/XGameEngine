@@ -194,9 +194,7 @@ fn lighting_review_is_available_in_a_standalone_scene_and_rejects_old_edits() {
     assert_eq!(jump(&mut review, &mut state, false), Err(STALE));
 }
 
-// 直接复现主线与冻结版的分歧。字段应用顺序归反射与世界快照入口，不能在评审页特判材质。
 #[test]
-#[ignore = "UI02 待 Core 核对 719ba028 的反射与材质快照，再以 --ignored 单独复验"]
 fn material_snapshot_field_order_preserves_override_flags() {
     let dir = static_project();
     let local = EditorState::open(&dir.0).unwrap();
@@ -208,6 +206,15 @@ fn material_snapshot_field_order_preserves_override_flags() {
     xgc_store::save_world(path, &data).unwrap();
     let review = Changes::open(&local).unwrap();
     let reopened = EditorState::open(&dir.0).unwrap();
+    for raw in 13..=15 {
+        let id = EntityId::from_raw(raw);
+        for state in [&local, &reopened] {
+            let world = state.world();
+            let key = world.key(id).unwrap();
+            let material = world.get::<xgc_world::Material>(key).unwrap();
+            assert!(!material.metallic_override, "{id}");
+        }
+    }
     assert!(
         review.visible().next().is_none()
             && authored(reopened.world.world_data()) == authored(local.world.world_data()),

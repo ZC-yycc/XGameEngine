@@ -17,6 +17,13 @@ if ($LASTEXITCODE) { throw 'S6 场景或编辑断言失败' }
 
 [工程打开](../../crates/xgc-editor/src/city_bench.rs)与[独立 GPU 视口](../../crates/xgc-editor/src/city_bench/viewport.rs)保留原工作量和失败断言。先通过上述三项，再在 `Measure` 下分别复跑 `city_bench::editor_city_50k_project_open` 与 `city_bench::editor_city_50k_viewport`，均用 Release、单线程、精确匹配及 `--ignored`。独立视口没有编辑操作与原生呈现。不能用它生成整套 S6 收据。
 
+在 `8f34eba` 复现全部网格移位后修正层级刷新。使用 Rust 1.95.0 MSVC，在各自空的 `XGC_S6_OUTPUT_ROOT` 中依次运行以下两项。两次新建工程清单和 19,780,357 字节场景均与复现时的 SHA-256 相同。连续五次打开均保留世界哈希。RTX 2060 Vulkan、4× MSAA、800×450 下绘制 2,000 个网格，覆盖 52,493 个像素。[功能复验日志](../m3-mouse/ui02-scene.zip)含程序与输入摘要。系统内存诊断仍报错，单进程计时不计入预算。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked --release -p xgc-editor --lib -- --ignored --exact city_bench::editor_city_50k_project_open --test-threads=1 --nocapture
+cargo test --manifest-path xgc/Cargo.toml --locked --release -p xgc-editor --lib -- --ignored --exact city_bench::editor_city_50k_viewport --test-threads=1 --nocapture
+```
+
 ## 实窗恢复条件
 
 已移除按控件文字注入消息、改写绘制与交换链源码的程序及其构建和采集脚本。UI24 直接接入生产窗口，保留下列判据。

@@ -164,14 +164,7 @@ impl<T: Component> Column for Vec<T> {
     }
 
     fn push_fields(&mut self, fields: &[(String, Value)]) -> Result<(), String> {
-        let mut value = T::default_value();
-        // 属性可以设置关联标志，必须保持原字段写入顺序。
-        for (field, field_value) in fields {
-            value
-                .set_field(field, field_value)
-                .map_err(|message| format!("{}: {message}", T::NAME))?;
-        }
-        self.push(value);
+        self.push(T::from_fields(fields).map_err(|message| format!("{}: {message}", T::NAME))?);
         Ok(())
     }
 
