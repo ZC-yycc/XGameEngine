@@ -20,6 +20,9 @@ import run
 import save_phases
 import save_window
 import dynamic_pairs
+import transform_queue
+import taa_mixed
+import taa_edges
 import shadow_filter
 import shadow_motion
 import shadow_sweep
@@ -2072,6 +2075,126 @@ class GridTests(unittest.TestCase):
         self.assertEqual(now["shadow"]["channels"], 6)
         self.assertEqual(now["shadow"]["change"], 510 * 6)
         self.assertEqual(now["rest"]["change"], 510 * 3)
+
+    def test_taa_origin_after_jitter_correction(self):
+        path = EVIDENCE / "transform-taa/jk-origin.jsonl"
+        records = list(map(json.loads, path.read_text().splitlines()))
+        self.assertEqual(len({(r["adapter"], r["backend"]) for r in records}), 1)
+        for row, (x, z) in zip(records, ((0, 0), (781, -782)), strict=True):
+            self.assertEqual(row["home"], {"x": x, "z": z})
+            frames = row["frames"]
+            self.assertEqual([r["frame"] for r in frames], list(range(32)))
+            for r in frames:
+                self.assertEqual([len(bytes.fromhex(h)) for h in r["hashes"]], [32, 32])
+                self.assertTrue(0 <= r["peak"] <= 16)
+            for field, name in (("total", "spatial"), ("motion", "motion")):
+                self.assertEqual(row[name], max(r[field] for r in frames)/(256*144*3))
+                self.assertLess(row[name], 0.05)
+
+    def test_taa_resolve_reuses_the_same_inputs(self):
+        root = EVIDENCE / "transform-taa"
+        old, pair = (root / f"{name}-mixed.jsonl" for name in ("ji", "jk"))
+        self.assertEqual(list(taa_mixed.verify(old)), ["mixed-ji"])
+        sides = taa_mixed.verify(pair)
+        self.assertEqual(list(sides), ["mixed-ji", "mixed-jk"])
+        self.assertEqual([len(r) for r in sides.values()], [5, 5])
+        first, reference, *_ = map(json.loads, old.read_text().splitlines())
+        header, *rows = map(json.loads, pair.read_text().splitlines())
+        self.assertEqual(first["binaries"]["mixed-ji"], header["binaries"]["mixed-ji"])
+        for r in rows:
+            for key in ("hdr", "device", "shadow_draws"):
+                self.assertEqual(reference[key], r[key])
+            self.assertEqual(r["side"] == "mixed-ji", reference["rgba"] == r["rgba"])
+        with tempfile.TemporaryDirectory() as tmp:
+            invalid = Path(tmp) / "mismatch.jsonl"
+            rows[1]["hdr"] = "00" * 32
+            invalid.write_text("\n".join(map(json.dumps, [header, *rows])))
+            with self.assertRaisesRegex(ValueError, "输入"):
+                taa_mixed.verify(invalid)
+        edges = [root / f"{name}-edges.jsonl" for name in ("ji", "jk")]
+        values = {(key, band, view): (n, mae, motion, trail)
+                  for key, band, view, n, mae, motion, trail in taa_edges.compare(edges)}
+        self.assertEqual(len(values), 8)
+        for band in taa_edges.BANDS:
+            a, b = (values[(path.stem, band, "taa")] for path in edges)
+            self.assertEqual(b[0], 3339 if band == "moving" else 0)
+            self.assertLess(b[1], a[1])
+            self.assertLess(b[2], a[2])
+        self.assertLess(values[("jk-edges", "moving", "taa")][3],
+                        values[("ji-edges", "moving", "taa")][3])
+
+    def test_transform_queue_keeps_inputs_and_work(self):
+        prefix = "transform-taa"
+        root = EVIDENCE / prefix
+        first = transform_queue.verify(root / "ji-cpu.jsonl")
+        self.assertEqual(list(first), ["dirty-ji"])
+        queues = root / "jj-cpu.jsonl"
+        times = transform_queue.verify(queues)
+        self.assertEqual(list(times), ["dirty-ji", "dirty-jj"])
+        for n in transform_queue.COUNTS:
+            self.assertTrue(all(len(side[n]) == 5 for side in times.values()))
+        header, *records = map(json.loads, queues.read_text().splitlines())
+        self.assertEqual(header["binaries"]["dirty-ji"],
+                         json.loads((root / "ji-cpu.jsonl").read_text().splitlines()[0])["binaries"]["dirty-ji"])
+        with tempfile.TemporaryDirectory() as tmp:
+            invalid = Path(tmp) / "short.jsonl"
+            records[3]["samples"][0]["ns"].pop()
+            invalid.write_text("\n".join(map(json.dumps, [header, *records])))
+            with self.assertRaises(ValueError):
+                transform_queue.verify(invalid)
+        probe = root / "jj-175-trace.jsonl"
+        programs = json.loads(probe.read_text().splitlines()[0])["binaries"]
+        self.assertEqual(list(dynamic_pairs.verify(probe)), ["grid-ji", "grid-jj"])
+        images = {}
+        for n in (100000, 175000, 200000):
+            h = self.check_dynamic(f"{prefix}/jj-grid-{n}", list(programs),
+                                   1 if n == 100000 else 8, n, images)
+            self.assertEqual((h["binaries"], h["default_threads"]), (programs, n == 100000))
+            for row in map(json.loads, (EVIDENCE / "shadow-filter" / f"jf-grid-{n}.jsonl").read_text().splitlines()[1:]):
+                if "case" in row:
+                    self.assertEqual(images[row["case"]], row["png_sha256"])
+        before, sample = map(json.loads, (root / "ji-175-before.jsonl").read_text().splitlines())
+        self.assertEqual(before["binary"], programs["grid-ji"])
+        self.assertEqual(before["plan"], run.plan(["175000d"], 24, 1200))
+        self.assertEqual(before["moving"], frame_phases.MOVING)
+        frame_phases.validate(sample)
+        self.assertEqual(len(sample["frame_us"]), 1200)
+        self.assertEqual(sample["upload_bytes"], [175000*96]*2 + [175000*16]*1222)
+        for row in map(json.loads, probe.read_text().splitlines()[1:]):
+            self.assertEqual(row["png_sha256"], images[dynamic_pairs.KEY])
+
+    def test_transform_queue_mixed_windows(self):
+        prefix = "transform-taa"
+        root = EVIDENCE / prefix
+        programs = json.loads((root / "jj-175-trace.jsonl").read_text().splitlines()[0])["binaries"]
+        first = self.check_shadow_windows(f"{prefix}/ji-interleaved-32768", ["grid-ji"],
+                                          {"grid-ji": programs["grid-ji"]}, 32768, 5, "coast")
+        for scene, n in [("interleaved", 32768), ("interleaved", 24336),
+                         ("terraces", 24336), ("coast", 24336)]:
+            stem = f"jj-{scene}-{n}"
+            pair = root / f"{stem}.jsonl"
+            head, *records = map(json.loads, pair.read_text().splitlines())
+            self.assertEqual(head["layout"], scene)
+            short = self.check_shadow_windows(f"{prefix}/{stem}", list(programs), programs,
+                                              n, 5, "coast", surface_all=True)
+            if n == 32768:
+                self.assertEqual(short[0], first[0])
+            work = [r["shadow_work"] for r in records if "round" in r]
+            self.assertEqual(len(work), 10)
+            for steps in work:
+                window_shadows.check_cascades(scene, steps, n, 100)
+                self.assertEqual(work[0], steps)
+            self.check_shadow_windows(f"{prefix}/{stem}-long", ["grid-jj"],
+                                      {"grid-jj": programs["grid-jj"]}, n, 1, "coast", frames=6000)
+            replay = root / f"{stem}-long.jsonl"
+            differs = {("terraces", 24336): "3 张.*1024-3.*4096-3.*512-3",
+                       ("interleaved", 24336): "1 张.*4096-3"}.get((scene, n))
+            if differs:
+                # 原始回读有单个蓝通道差一级，必须保留严格门禁的失败结论。
+                with self.assertRaisesRegex(ValueError, differs):
+                    coast_trace.verify_replay(pair, replay)
+            else:
+                coast_trace.verify_replay(pair, replay)
 
     def test_shadow_filter_and_temporal_origin_history(self):
         source = EVIDENCE / "shadow-filter/origin.jsonl"
