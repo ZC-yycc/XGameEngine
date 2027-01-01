@@ -11,7 +11,7 @@ pub(super) struct TransformDirty {
 
 impl TransformDirty {
     pub(super) fn add_slot(&mut self, index: u32) {
-        if index.is_multiple_of(64) {
+        if index % 64 == 0 {
             self.words.push(0);
         }
     }
