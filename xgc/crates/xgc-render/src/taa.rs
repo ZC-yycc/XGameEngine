@@ -22,6 +22,8 @@ use std::sync::Arc;
 use super::camera::{invert, translate_input, Mat4, IDENTITY};
 use super::gpu::GpuContext;
 
+pub(crate) mod motion;
+
 const TAA_WGSL: &str = include_str!("taa.wgsl");
 const HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -127,6 +129,7 @@ fn params_bytes(
 
 /// 一帧待解析的输入：当前颜色 + 深度 + 尺寸（打包传参，参数表才不会过长）。
 pub(crate) struct ResolveInput<'a> {
+    pub(crate) geometry: motion::Geometry<'a>,
     pub(crate) color: &'a wgpu::TextureView,
     pub(crate) depth: &'a wgpu::TextureView,
     pub(crate) size: (u32, u32),
@@ -135,6 +138,7 @@ pub(crate) struct ResolveInput<'a> {
 struct TaaPipeline {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    empty_motion: wgpu::TextureView,
 }
 
 struct History {
@@ -150,6 +154,7 @@ struct History {
 /// 重新开 TAA 时复用已建好的管线 / 采样器，只重建历史纹理。
 pub(crate) struct TaaStage {
     pipeline: TaaPipeline,
+    motion: motion::Motion,
     /// 深度附件的采样数（场景 pass 的 MSAA 档）：换档要重建管线与绑定布局。
     sample_count: u32,
     sampler: wgpu::Sampler,
@@ -171,6 +176,7 @@ impl TaaStage {
             return;
         }
         let delta = next.relative_to(self.origin);
+        self.motion.rebase(delta);
         if let Some((projection, _)) = &mut self.previous {
             *projection = translate_input(*projection, delta);
         }
@@ -197,6 +203,7 @@ impl TaaStage {
         });
         Self {
             pipeline,
+            motion: motion::Motion::default(),
             sample_count,
             sampler,
             uniform,
@@ -217,7 +224,7 @@ impl TaaStage {
         }
         self.sample_count = sample_count;
         self.pipeline = create_pipeline(context, sample_count);
-        self.history = None;
+        self.release();
     }
 
     /// 每帧开头调用：换尺寸时丢弃历史（首帧直通），返回本帧抖动（像素）。
@@ -236,6 +243,7 @@ impl TaaStage {
 
     /// 关掉 TAA 时释放历史纹理（管线 / 采样器留着，避免来回开关反复编译）。
     pub(crate) fn release(&mut self) {
+        self.motion = motion::Motion::default();
         self.history = None;
         self.frames_since_reset = 0;
         self.previous = None;
@@ -244,6 +252,7 @@ impl TaaStage {
     /// 相机瞬移 / 切场景时调用：保留历史纹理，只清重投影状态，
     /// 让下一帧 `blend = 0` 直通当前帧（否则会拿旧位置的深度去混，残影 1–2 帧）。
     pub(crate) fn reset_history(&mut self) {
+        self.motion.forget();
         self.frames_since_reset = 0;
         self.previous = None;
     }
@@ -271,7 +280,12 @@ impl TaaStage {
         camera_pos: [f32; 3],
         settings: TaaSettings,
     ) -> (Arc<wgpu::Texture>, usize) {
-        let ResolveInput { color, depth, size } = frame;
+        let ResolveInput {
+            color,
+            depth,
+            size,
+            geometry,
+        } = frame;
         let size = (size.0.max(1), size.1.max(1));
         self.ensure_history(context, size);
         // 以本帧相机为重建原点，避免远离邻域中心时反投影再相减丢失精度。
@@ -300,6 +314,31 @@ impl TaaStage {
             [size.0 as f32, size.1 as f32],
         );
         context.queue().write_buffer(&self.uniform, 0, &bytes);
+
+        let mut encoder =
+            context
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("xgc-taa-encoder"),
+                });
+        let vectors = if settings.history_weight > 0. {
+            self.motion.encode(
+                context,
+                &mut encoder,
+                motion::Frame {
+                    geometry,
+                    previous: (blend > 0.).then_some(prev_view_proj),
+                    depth,
+                    size,
+                    samples: self.sample_count,
+                    jitter: jitter_uv,
+                },
+            )
+        } else {
+            self.motion.forget();
+            None
+        };
+        let passes = 1 + usize::from(vectors.is_some());
 
         let history = self.history.as_ref().expect("刚确保过历史纹理");
         let read = 1 - history.write;
@@ -330,14 +369,14 @@ impl TaaStage {
                         binding: 4,
                         resource: self.uniform.as_entire_binding(),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(
+                            vectors.unwrap_or(&self.pipeline.empty_motion),
+                        ),
+                    },
                 ],
             });
-        let mut encoder =
-            context
-                .device()
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("xgc-taa-encoder"),
-                });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("xgc-taa-pass"),
@@ -365,7 +404,7 @@ impl TaaStage {
         let texture = Arc::clone(&history.textures[write]);
         self.previous = Some((view_proj, jitter_uv));
         self.frames_since_reset += 1;
-        (texture, 1)
+        (texture, passes)
     }
 
     fn ensure_history(&mut self, context: &GpuContext, size: (u32, u32)) {
@@ -415,7 +454,12 @@ fn create_pipeline(context: &GpuContext, depth_sample_count: u32) -> TaaPipeline
     // 场景 pass 开 MSAA 时深度附件是多采样纹理：声明换 `texture_depth_multisampled_2d`，
     // 绑定的 `textureLoad(depth, pixel, 0)` 第三参在多采样下就是 sample index。
     let source = if depth_sample_count > 1 {
-        TAA_WGSL.replace("texture_depth_2d", "texture_depth_multisampled_2d")
+        TAA_WGSL
+            .replace("texture_depth_2d", "texture_depth_multisampled_2d")
+            .replace(
+                "motion_tex: texture_2d",
+                "motion_tex: texture_multisampled_2d",
+            )
     } else {
         TAA_WGSL.to_string()
     };
@@ -476,6 +520,16 @@ fn create_pipeline(context: &GpuContext, depth_sample_count: u32) -> TaaPipeline
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: depth_sample_count > 1,
+                    },
+                    count: None,
+                },
             ],
         });
     let pipeline_layout =
@@ -513,5 +567,9 @@ fn create_pipeline(context: &GpuContext, depth_sample_count: u32) -> TaaPipeline
             multiview: None,
             cache: None,
         });
-    TaaPipeline { layout, pipeline }
+    TaaPipeline {
+        layout,
+        pipeline,
+        empty_motion: motion::target(context.device(), (1, 1), depth_sample_count),
+    }
 }

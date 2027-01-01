@@ -14,6 +14,8 @@ use xgc_world::{World, WorldData};
 mod crowd_load;
 #[cfg(all(test, windows))]
 mod native_evidence;
+#[cfg(all(test, windows))]
+mod thread_time;
 
 #[cfg(test)]
 struct TestPluginGrant(xgc_store::NativePluginGrant);

@@ -613,4 +613,6 @@ pub(crate) struct ShadowStats {
 }
 
 #[cfg(test)]
+mod panels;
+#[cfg(test)]
 mod tests;

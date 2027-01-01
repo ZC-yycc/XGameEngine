@@ -17,6 +17,10 @@ use xgc_world::{
     Camera, GlobalTransform, Material, MeshRenderer, SceneEnvironment, SceneLight, Transform, World,
 };
 
+#[cfg(windows)]
+#[path = "../src/thread_time.rs"]
+mod thread_time;
+
 const W: u32 = 1280;
 const H: u32 = 720;
 
@@ -355,6 +359,9 @@ fn main() {
         let end = warm + samples;
         // 诊断单独运行。含首帧和预热，采样期内不格式化也不写盘。
         let trace = std::env::var_os("XGC_GRID_TRACE").is_some();
+        #[cfg(windows)]
+        let mut cpu = (trace && std::env::var_os("XGC_GRID_THREAD").is_some())
+            .then(|| Vec::with_capacity(end * 6));
         let pack = trace && mixed && std::env::var_os("XGC_GRID_PACK").is_some();
         let mut packing = Vec::with_capacity(if pack { end } else { 0 });
         let mut points = Vec::with_capacity(if trace { end * 16 } else { 0 });
@@ -386,6 +393,14 @@ fn main() {
             let now = Instant::now();
             let capture = frame >= end;
             let measure = trace && !capture;
+            #[cfg(windows)]
+            let mut clock = || {
+                if let Some(times) = cpu.as_mut().filter(|_| measure) {
+                    times.push(thread_time::sample());
+                }
+            };
+            #[cfg(windows)]
+            clock();
             let offset = if frame == finish {
                 (0..shots.len() * 4)
                     .find(|i| format!("{}-{}", shots[i / 4], i % 4) == *probe.as_ref().unwrap())
@@ -455,12 +470,16 @@ fn main() {
             }
             if measure {
                 points.push((frame, "update", now.elapsed().as_nanos()));
+                #[cfg(windows)]
+                clock();
             }
             if moving != 2 || frame == 0 {
                 hierarchy.run(&mut world, FIXED_DT);
             }
             if measure {
                 points.push((frame, "hierarchy", now.elapsed().as_nanos()));
+                #[cfg(windows)]
+                clock();
             }
             if frame == finish {
                 replay_layers(
@@ -476,6 +495,8 @@ fn main() {
             let target = surface.get_current_texture().unwrap();
             if measure {
                 points.push((frame, "acquire", now.elapsed().as_nanos()));
+                #[cfg(windows)]
+                clock();
                 if pack {
                     renderer.begin_rigid_pack_markers();
                 } else {
@@ -511,6 +532,8 @@ fn main() {
                     points.push((frame, name, at.duration_since(now).as_nanos()));
                 }
                 points.push((frame, "finish", now.elapsed().as_nanos()));
+                #[cfg(windows)]
+                clock();
                 uploaded.push(renderer.last_instance_upload_bytes());
                 if pack {
                     packing.push(renderer.take_rigid_pack_timings().expect("分组刚体打包"));
@@ -592,6 +615,8 @@ fn main() {
             events.pump_app_events(Some(Duration::ZERO), &mut screen);
             if measure {
                 points.push((frame, "events", now.elapsed().as_nanos()));
+                #[cfg(windows)]
+                clock();
                 if device_trace {
                     let passes = gpu.drain_submission_timings(&mut submissions).unwrap();
                     boundaries.push((passes, submissions.len()));
@@ -614,6 +639,15 @@ fn main() {
             .unwrap();
         }
         if trace {
+            #[cfg(windows)]
+            if let Some(cpu) = cpu {
+                assert_eq!(cpu.len(), end * 6);
+                fs::write(
+                    path.with_extension("thread"),
+                    serde_json::to_vec(&cpu).unwrap(),
+                )
+                .unwrap();
+            }
             if pack {
                 fs::write(
                     path.with_extension("packing"),

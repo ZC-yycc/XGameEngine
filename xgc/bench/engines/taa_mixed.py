@@ -50,7 +50,10 @@ def verify(path):
                 or any(len(bytes.fromhex(row[k])) != 32 for k in ("hdr", "rgba"))
                 or images.setdefault(name, row["rgba"]) != row["rgba"]):
             raise ValueError("采集顺序、设备、输入、阴影工作量或同版输出不符")
-        for k in ("taa_ns", "main_ns", "shadow_ns", "wall_us"):
+        clocks = ["taa_ns", "main_ns", "shadow_ns", "wall_us"]
+        if "motion_ns" in row:
+            clocks.append("motion_ns")
+        for k in clocks:
             if len(row[k]) != (400 if k == "shadow_ns" else 100) or min(row[k]) <= 0:
                 raise ValueError(f"通道计时缺失 {k}")
         results[name].append([median(row["taa_ns"]), sorted(row["taa_ns"])[98],

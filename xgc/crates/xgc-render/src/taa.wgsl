@@ -21,6 +21,7 @@ struct TaaParams {
 @group(0) @binding(2) var history_tex: texture_2d<f32>;
 @group(0) @binding(3) var linear_sampler: sampler;
 @group(0) @binding(4) var<uniform> params: TaaParams;
+@group(0) @binding(5) var motion_tex: texture_2d<f32>;
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
@@ -41,32 +42,47 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     if params.blend <= 0.0 {
         return current;
     }
-    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    // 深度清屏值才代表背景，接近远裁面的几何仍是有限点。
-    // 反投影已经以当前相机为原点。齐次方向 w=0 使上帧平移和原点差不进入天空采样。
-    let sky = d == 1.0 && params.inv_view_proj[2].w != 0.0;
-    var world: vec4<f32>;
-    if sky {
-        let ray = params.sky_inverse * vec4<f32>(ndc, 1.0, 1.0);
-        world = vec4<f32>(ray.xyz, 0.0);
+    // 没有刚体运动时仅绑定一张清零的 1×1 占位。多重采样取与深度相同的第 0 个样本。
+    var motion = vec4<f32>(0.0);
+    if all(textureDimensions(motion_tex) == vec2<u32>(params.resolution)) {
+        motion = textureLoad(motion_tex, pixel, 0);
+    }
+    var projected: vec2<f32>;
+    var expected: f32;
+    if motion.w < 0.0 {
+        return current;
+    } else if motion.w > 0.0 {
+        projected = uv + motion.xy - params.jitter_uv;
+        expected = motion.z;
     } else {
-        let h = params.inv_view_proj * vec4<f32>(ndc, d, 1.0);
-        if abs(h.w) < 1.0e-6 {
+        let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+        // 深度清屏值才代表背景，接近远裁面的几何仍是有限点。
+        // 反投影已经以当前相机为原点。齐次方向 w=0 使上帧平移和原点差不进入天空采样。
+        let sky = d == 1.0 && params.inv_view_proj[2].w != 0.0;
+        var world: vec4<f32>;
+        if sky {
+            let ray = params.sky_inverse * vec4<f32>(ndc, 1.0, 1.0);
+            world = vec4<f32>(ray.xyz, 0.0);
+        } else {
+            let h = params.inv_view_proj * vec4<f32>(ndc, d, 1.0);
+            if abs(h.w) < 1.0e-6 {
+                return current;
+            }
+            world = vec4<f32>(h.xyz / h.w, 1.0);
+        }
+        let previous = params.prev_view_proj * world;
+        if previous.w <= 1.0e-6 {
             return current;
         }
-        world = vec4<f32>(h.xyz / h.w, 1.0);
+        let previous_ndc = previous.xy / previous.w;
+        // 当前深度在 uv 处采样，对应无抖动坐标 uv - jitter_uv。
+        // 历史取 uv + (上一帧无抖动投影 - 本帧无抖动投影)。静止镜头下偏移应抵消。
+        projected = vec2<f32>(
+            previous_ndc.x * 0.5 + 0.5,
+            0.5 - previous_ndc.y * 0.5,
+        );
+        expected = select(1.0 - previous.z / previous.w, 0.0, sky);
     }
-    let previous = params.prev_view_proj * world;
-    if previous.w <= 1.0e-6 {
-        return current;
-    }
-    let previous_ndc = previous.xy / previous.w;
-    // 当前深度在 uv 处采样，对应无抖动坐标 uv - jitter_uv。
-    // 历史取 uv + (上一帧无抖动投影 - 本帧无抖动投影)。静止镜头下偏移应抵消。
-    let projected = vec2<f32>(
-        previous_ndc.x * 0.5 + 0.5,
-        0.5 - previous_ndc.y * 0.5,
-    );
     let previous_uv = projected + params.jitter_uv;
     if previous_uv.x < 0.0 || previous_uv.x > 1.0 || previous_uv.y < 0.0 || previous_uv.y > 1.0 {
         return current;
@@ -75,7 +91,6 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     // 保留静止斜边的子像素覆盖，避免双线性插值伪造遮挡体之间的深度。
     let depth_uv = projected + params.depth_jitter_uv;
     let depths = textureGather(3, history_tex, linear_sampler, depth_uv);
-    let expected = select(1.0 - previous.z / previous.w, 0.0, sky);
     let tolerance = max(1.0e-6, 0.02 * expected);
     if all(depths > vec4<f32>(expected + tolerance)) || all(depths < vec4<f32>(expected - tolerance)) {
         return current;

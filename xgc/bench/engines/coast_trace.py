@@ -44,8 +44,10 @@ def verify_replay(short, long_run):
     count = ref["bodies"]
     config = ("threads", "bodies", "receivers", "models", "materials", "cascades",
               "resolution", "surface_sha256")
+    # 单程序短测与长测一样只给末项装载材质。双程序必须两侧都显式启用。
+    single = len(ref["binaries"]) == 1 and not ref["surface_all"] and ref["surface_sha256"]
     if (ref.get("layout") != meta.get("layout")
-            or any(ref[k] != meta[k] for k in config) or not ref["surface_all"]
+            or any(ref[k] != meta[k] for k in config) or not (single or ref["surface_all"])
             or not (ref["identical"] or window_shadows.filter_pair(ref))
             or ref["rounds"] < 5 or ref["plan"] != window_shadows.plan(count)
             or meta["plan"] != window_shadows.plan(count, 6000) or meta["rounds"] != 1
@@ -84,12 +86,16 @@ def verify_replay(short, long_run):
 
 
 def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False,
-            shadow_filter=False):
+            shadow_filter=False, thread=False):
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
     if long_run and (device or len(programs) != 1):
         raise ValueError("长测仅支持单程序 CPU 分段，设备时间戳最多 1024 帧")
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
+        os.environ.pop("XGC_GRID_THREAD", None)
+        if thread:
+            os.environ["XGC_GRID_THREAD"] = "1"
+            shadows = True
         os.environ.pop("XGC_GRID_PROBE", None)
         os.environ.pop("XGC_GRID_LAYERS", None)
         os.environ.pop("XGC_GRID_DEVICE", None)
@@ -124,6 +130,8 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
                     row["packing"] = json.loads((path / f"{key}.packing").read_text())
                 if device:
                     row["gpu"] = json.loads((path / f"{key}.device").read_text())
+                if thread:
+                    row["thread"] = json.loads((path / f"{key}.thread").read_text())
             print(json.dumps(row, separators=(",", ":")), file=out)
 
 
@@ -207,6 +215,53 @@ def analyze(source, *, shadows=False, device=False):
     return samples
 
 
+THREAD_PARTS = ("update", "hierarchy", "acquire", "render", "present")
+
+
+def thread_samples(source):
+    """每帧六次累计读数，覆盖五段。独立核对 CPU 分段、帧号和调用线程单调性。"""
+    analyze(source, shadows=True)
+    header, *trials = map(json.loads, source.read_text(encoding="utf8").splitlines())
+    result = {side: [] for side in header["binaries"]}
+    for row in trials:
+        if "round" not in row:
+            continue
+        marks = row.get("thread", [])
+        warm = frame_phases.WARM
+        if (len(marks) != 6 * len(row["phase_ns"])
+                or any(len(m) != 3 or any(type(v) is not int or v < 0 for v in m) for m in marks)
+                or any(a > b for before, after in zip(marks, marks[1:])
+                       for a, b in zip(before, after))):
+            raise ValueError("调用线程时间点数量或累计计数异常")
+        for j, us in enumerate(row["frame_us"]):
+            i = j + warm
+            p = row["phase_ns"][i]
+            # 对齐外层标记。渲染包含从 list 至 finish 的所有区间。
+            wall = [*p[:3], sum(p[3:-2]), sum(p[-2:])]
+            clock = marks[6*i:6*i+6]
+            segments = []
+            for ns, a, b in zip(wall, clock[:-1], clock[1:], strict=True):
+                cycles, kernel, user = [y - x for x, y in zip(a, b, strict=True)]
+                segments.append((ns, cycles, kernel, user))
+            result[row["side"]].append((row["round"], j, us, segments))
+    return result
+
+
+def report_thread(records):
+    for side, data in records.items():
+        print(side, "阶段", THREAD_PARTS, "每段为墙钟中位 ms、线程周期中位千次、内核和用户累计 ms")
+        for late in (False, True):
+            sample = [segments for _, _, us, segments in data if (us * 60 > 10**6) == late]
+            if not sample:
+                continue
+            values = []
+            for interval in zip(*sample, strict=True):
+                ns, cycles, kernel, user = zip(*interval, strict=True)
+                values.append([round(median(ns)/1e6, 4), round(median(cycles)/1000, 2),
+                               sum(kernel)/10000, sum(user)/10000])
+            print("超期" if late else "按时", len(sample), values)
+
+
 def neighbors(source):
     """六个设备通道的结束间隔与调用线程的前后帧，保留进程边界和两个时钟。"""
     # analyze 逐行核验预热、各帧的六通道顺序、边界和设备时间戳。
@@ -284,11 +339,14 @@ if __name__ == "__main__":
     parser.add_argument("--surface", type=Path)
     parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
     parser.add_argument("--device", action="store_true", help="同时记录 GPU 时间戳和队列提交")
+    parser.add_argument("--thread", action="store_true", help="Windows 调用线程累计周期和内核、用户时间")
     mode.add_argument("--neighbors", action="store_true", help="复核已有设备记录的相邻帧间隔")
     parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
     parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
     args = parser.parse_args()
+    if args.thread and (args.reference or args.neighbors or (args.programs and os.name != "nt")):
+        parser.error("--thread 仅用于 Windows 采集或独立复核已有记录")
     if args.long and not args.programs:
         parser.error("--long 仅用于采集")
     path = args.path
@@ -301,9 +359,11 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if args.programs:
         capture(path, args.programs, args.surface, args.count, args.shadows or args.device,
-                args.device, args.long, args.packing, args.shadow_filter)
+                args.device, args.long, args.packing, args.shadow_filter, args.thread)
         path = path / "profile.jsonl"
     report(analyze(path, shadows=args.shadows or args.packing, device=args.device))
     if args.packing:
         import rigid_packing
         rigid_packing.report(path)
+    if args.thread:
+        report_thread(thread_samples(path))

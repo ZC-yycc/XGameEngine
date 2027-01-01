@@ -257,7 +257,14 @@ impl Renderer {
             let shaded = if diagnostic {
                 scene
             } else {
-                let resolved = renderer.taa_resolve(context, &scene, view_proj, eye, &mut stats);
+                let resolved = renderer.taa_resolve(
+                    context,
+                    &scene,
+                    &list,
+                    (view_proj, scene_view_proj),
+                    eye,
+                    &mut stats,
+                );
                 renderer.ssao_apply(context, &resolved, view_proj, eye, &mut stats)
             };
             renderer.present_scene(context, target, &shaded, &mut stats, view.shading);

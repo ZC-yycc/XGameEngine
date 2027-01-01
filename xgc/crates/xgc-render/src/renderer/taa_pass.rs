@@ -61,7 +61,8 @@ impl super::Renderer {
         &mut self,
         context: &GpuContext,
         scene: &Arc<wgpu::Texture>,
-        view_proj: Mat4,
+        list: &crate::draw::DrawList,
+        (view_proj, jittered): (Mat4, Mat4),
         camera_pos: [f32; 3],
         stats: &mut super::RenderStats,
     ) -> Arc<wgpu::Texture> {
@@ -88,6 +89,12 @@ impl super::Renderer {
                 color: &scene_view,
                 depth,
                 size,
+                geometry: crate::taa::motion::Geometry {
+                    list,
+                    cpu: &self.meshes,
+                    gpu: &self.gpu_meshes,
+                    projection: jittered,
+                },
             },
             view_proj,
             camera_pos,

@@ -185,12 +185,14 @@ fn measure(temporal: bool) {
     let mut main = Vec::new();
     let mut shadows = Vec::new();
     let mut taa = Vec::new();
+    let mut motion = Vec::new();
     for t in times {
         let ns = (t.end - t.start).as_nanos();
         match t.label {
             "xgc-instanced-pass" => main.push(ns),
             "xgc-shadow-pass" => shadows.push(ns),
             "xgc-taa-pass" => taa.push(ns),
+            "xgc-rigid-motion-pass" => motion.push(ns),
             _ => {}
         }
     }
@@ -199,6 +201,7 @@ fn measure(temporal: bool) {
     let mut report = serde_json::json!({"shadow_draws":calls,"device":device, "wall_us":wall, "main_ns":main, "shadow_ns":shadows});
     if temporal {
         report["taa_ns"] = serde_json::json!(taa);
+        report["motion_ns"] = serde_json::json!(motion);
         // 计时段后再回读末帧。保留同帧未合成的线性颜色，防止输入变化冒充解析开销变化。
         let bytes = gpu.read_texture_rgba8(&target, W, H).unwrap();
         std::fs::write(out.join("resolved.rgba"), bytes).unwrap();
