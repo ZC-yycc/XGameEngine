@@ -1,8 +1,11 @@
 """固定相机运动与海岸材质，用不同帧数和线程数重放同一相位。只比图，不计时。"""
 import argparse
+import hashlib
 import json
 import os
 import struct
+from itertools import product
+from math import isfinite
 from pathlib import Path
 from unittest.mock import patch
 
@@ -31,6 +34,55 @@ def planes(folder, count, key):
         if (length is not None and actual != length) or actual == 0 or actual % 16:
             raise ValueError(f"{tag} 字节数异常 {actual}")
         result[tag] = [actual, digest(path)]
+    return result
+
+
+def depth_coverage(path, size):
+    """按投影顺序统计小于清屏值 1 的深度纹素，不据此决定是否跳过绘制。"""
+    stride = size * size * 4
+    if size <= 0 or path.stat().st_size != 4 * stride:
+        raise ValueError("级联深度尺寸错误")
+    layers = []
+    whole = hashlib.sha256()
+    with path.open("rb") as stream:
+        for _ in range(4):
+            data = stream.read(stride)
+            whole.update(data)
+            covered = 0
+            nearest = 1.0
+            for z, in struct.iter_unpack("<f", data):
+                if not 0 <= z <= 1:
+                    raise ValueError("阴影深度超出范围")
+                if z < 1:
+                    covered += 1
+                    nearest = min(nearest, z)
+            layers.append(dict(sha256=hashlib.sha256(data).hexdigest(), covered=covered, nearest=nearest))
+    return dict(sha256=whole.hexdigest(), size=size, layers=layers)
+
+
+def cascade_coverage(path, row):
+    """对照同一相位的帧参数与深度图，在实窗场景的世界 Z 轴上投影光源裁剪体。"""
+    size = int(row["key"].split("-")[0])
+    frame = path.with_suffix(".frame").read_bytes()
+    planes = row["planes"]
+    if (len(frame) != 1008 or [len(frame), hashlib.sha256(frame).hexdigest()] != planes["frame"]):
+        raise ValueError("光照帧参数与记录不符")
+    result = depth_coverage(path, size)
+    if [path.stat().st_size, result["sha256"]] != planes["depth"]:
+        raise ValueError("深度文件与记录不符")
+    # Frame 中 light_view_proj 前有视图矩阵、眼点、环境、九个 SH 向量和天空参数。
+    # 对列主序的正交矩阵 [A,t]，逆矩阵第三行是前两列的叉积除以行列式。
+    for i, layer in enumerate(result["layers"]):
+        m = struct.unpack_from("<16f", frame, 256 + 64*i)
+        if m[3::4] != (0, 0, 0, 1) or not all(map(isfinite, m)):
+            raise ValueError("需要有限的正交投影")
+        cross = (m[1]*m[6] - m[2]*m[5], m[2]*m[4] - m[0]*m[6], m[0]*m[5] - m[1]*m[4])
+        det = sum(v*m[8+j] for j, v in enumerate(cross))
+        if not det:
+            raise ValueError("投影矩阵不可逆")
+        depths = [sum(v*(p[j]-m[12+j]) for j, v in enumerate(cross))/det
+                  for p in product((-1, 1), (-1, 1), (0, 1))]
+        layer["world_z"] = [min(depths), max(depths)]
     return result
 
 
@@ -152,6 +204,7 @@ if __name__ == "__main__":
     p.add_argument("--layers", action="store_true", help="完成正式读回后重放各材质和光照分量")
     p.add_argument("--runs", nargs="+", help="依次指定帧数和线程，如 100/8 6000/8")
     p.add_argument("--hdr-delta", nargs=2, type=Path, help="逐通道比较这两份 HDR 读回并打印差异")
+    p.add_argument("--depth-coverage", type=Path, help="逐级统计指定原始深度回读的非清屏纹素")
     args = p.parse_args()
     src = args.path
     if args.exe:
@@ -162,6 +215,17 @@ if __name__ == "__main__":
                 [tuple(map(int, trial.split("/"))) for trial in args.runs], args.key, args.layers)
         src = src / "probe.jsonl"
     results = compare(src, args.reference)
+    if args.depth_coverage:
+        records = list(map(json.loads, src.read_text(encoding="utf8").splitlines()))
+        if "key" not in records[0]:
+            raise ValueError("缺少深度回读记录")
+        sha = digest(args.depth_coverage)
+        row = next((r for r in records if r["planes"]["depth"][1] == sha
+                    and r["planes"]["frame"][1] == digest(args.depth_coverage.with_suffix(".frame"))), None)
+        if row is None:
+            raise ValueError("深度文件与本组记录不符")
+        coverage = cascade_coverage(args.depth_coverage, row)
+        print(json.dumps(coverage, separators=(",", ":")))
     if args.hdr_delta:
         delta = hdr_delta(*args.hdr_delta)
         records = list(map(json.loads, src.read_text(encoding="utf8").splitlines()))

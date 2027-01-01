@@ -804,6 +804,69 @@ python -B -X utf8 bench/engines/test_grid.py
 
 本轮归档的 `first` 和 `direct` 应完整匹配，`threads`、`stages`、`normal` 和 `fma` 应报告差异并返回 1。检查时区分正常列出的差异和异常退出，每次新采集独立验收。
 
+### 海岸投射体矩阵与设备时间戳
+
+沿用[分层定位](#海岸阴影回读的分层定位)的工作目录、材质和独占条件。分别从 `f3b0697`、`293bd62`、`1d205db` 构建 Release 示例 `grid_bench`，保留为 `grid-cs.exe`、`grid-cp.exe`、`grid-cg.exe`。脚本使用本节对应的版本。正式帧时不设置任何 `XGC_GRID_*` 诊断变量。两档均先跑基线分段，再单独交替测正式帧时，之后重新交替测分段。长测按 20,736 基线、候选，24,336 候选、基线运行。各命令使用空的新目录，实际设备、文件哈希和原始样本见[本轮记录](evidence/coast-casters/)。
+
+```powershell
+$surface = 'crates/xgc-render/examples/coast'
+$a = "$work/grid-cs.exe"
+$b = "$work/grid-cp.exe"
+$c = "$work/grid-cg.exe"
+foreach ($n in 20736,24336) {
+  python -B -X utf8 bench/engines/coast_trace.py "$work/before-$n" --count $n --surface $surface --shadows --programs $a
+}
+foreach ($n in 20736,24336) {
+  python -B -X utf8 bench/engines/window_shadows.py "$work/pair-$n" $a $b --count $n --identical --surface $surface --surface-all --rounds 5
+}
+foreach ($n in 20736,24336) {
+  python -B -X utf8 bench/engines/coast_trace.py "$work/profile-$n" --count $n --surface $surface --shadows --programs $a $b
+}
+foreach ($n in 20736,24336) {
+  $order = if ($n -eq 20736) { $a,$b } else { $b,$a }
+  foreach ($bin in $order) {
+    $name = [IO.Path]::GetFileNameWithoutExtension($bin)
+    python -B -X utf8 bench/engines/window_shadows.py "$work/long-$name-$n" $bin --count $n --identical --surface $surface --long
+    python -B -X utf8 bench/engines/coast_trace.py "$work/long-$name-$n/samples.jsonl" --reference "$work/pair-$n/samples.jsonl"
+  }
+}
+foreach ($bin in $a,$b) {
+  $name = [IO.Path]::GetFileNameWithoutExtension($bin)
+  python -B -X utf8 bench/engines/coast_probe.py "$work/layers-$name" "$work/pair-24336/samples.jsonl" --exe $bin --surface $surface --layers --key 1024-0 --runs 100/8 6000/1 6000/8
+  python -B -X utf8 bench/engines/coast_probe.py "$work/small-$name" "$work/pair-20736/samples.jsonl" --exe $bin --surface $surface --layers --key 1024-0 --runs 100/8 6000/8
+}
+foreach ($n in 20736,24336) {
+  python -B -X utf8 bench/engines/coast_trace.py "$work/device-$n" --count $n --surface $surface --device --programs $c
+}
+```
+
+`--shadows` 记录 24 帧预热和 100 帧采样的八段阴影计时，核对每个物体和接收墙的 96 字节主实例及 64 字节投射矩阵。每帧先将 `bounds` 与 `pack` 相加，再按轮取中位数。合并后先写矩阵，`pack` 只剩接收缓冲的成本。配对百分比使用同轮的候选值除以基线值后减一，最后取五轮中位数。可以直接对 `profile-20736.jsonl` 或 `profile-24336.jsonl` 加 `--shadows` 重算。
+
+`--device` 增加设备的 `TIMESTAMP_QUERY` 请求，核对每帧 4 个方向光通道、1 个实例通道、1 个显示转换通道和 3 次队列提交。记录从预热开始的纳秒区间，到最后一帧计时结束才回读。设备跨度取最晚结束减最早开始，可能包含中间的等待。提交耗时属于调用线程，不能与 GPU 时间相加。用 `coast_trace.py bench/evidence/coast-casters/device-24336.jsonl --device` 重算。
+
+`--layers` 在 16 张正式图之后重建指定姿态，逐次读取原光照、基色、法线、金属度、粗糙度、仅环境、仅直射、关闭投影的直射和恢复光照，共 9 张线性 HDR。重放的首尾都必须与游戏 HDR 对齐。各层是单独渲染的诊断视图，不能当作同一片元内部的中间寄存器。长短测不符按原标准报错，使用 `coast_trace.differences` 和 `coast_probe.hdr_delta` 从本地成对原图导出差异。复核归档及负例运行 `python -B -X utf8 bench/engines/test_grid.py`。
+
+同一轮还检查四个运动相位的投射深度，并复跑单模型基准。以下命令继续在 `xgc/` 下使用同一个 `$work`。每张原始深度图都要和同名 `.frame` 一起保留在本地。第 0 相位使用上面的分层回放，第 1 至第 3 相位分别重启进程。在 `Frame` 的字节偏移 256 读取四个列主序光源矩阵，将裁剪空间的八个角逆变换到世界 Z 轴。另按深度纹素是否小于清屏值 1 计数，保留分层哈希。
+
+```powershell
+foreach ($n in 20736,24336) {
+  $tag = if ($n -eq 20736) { 'small' } else { 'layers' }
+  $ref = "$work/pair-$n/samples.jsonl"
+  $zero = "$work/$tag-grid-cp"
+  python -B -X utf8 bench/engines/coast_probe.py "$zero/probe.jsonl" $ref --depth-coverage "$zero/0-grid-cp-100-8/$n-1024-0.depth"
+  foreach ($i in 1,2,3) {
+    $dest = "$work/depth-$n-$i"
+    python -B -X utf8 bench/engines/coast_probe.py $dest $ref --exe $b --surface $surface --key "1024-$i" --runs 100/8
+    python -B -X utf8 bench/engines/coast_probe.py "$dest/probe.jsonl" $ref --depth-coverage "$dest/0-grid-cp-100-8/$n-1024-$i.depth"
+  }
+}
+python -B -X utf8 bench/engines/stability.py "$work/grid-100000" $a $c
+python -B -X utf8 bench/engines/stability.py "$work/grid-175000" $a $c --threads 8 --count 175000
+python -B -X utf8 bench/engines/stability.py "$work/grid-200000" $a $c --threads 8 --count 200000
+```
+
+原始差异、空级联和计时断言都在 [test_grid.py](engines/test_grid.py) 中。运行该脚本会重算每帧是否超期及各轮 P99。单模型和海岸共用可执行文件，单模型档关闭阴影，不能用于推算多模型写实场景的上限。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

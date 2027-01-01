@@ -1324,6 +1324,167 @@ class GridTests(unittest.TestCase):
         self.assertIsNone(next(rows, None))
         return base["rgba_sha256"], final["rgba_sha256"], final["errors"]
 
+    def test_coast_caster_shares_motion_and_keeps_the_strict_long_run_gate(self):
+        prefix = "coast-casters"
+        root = EVIDENCE / prefix
+        names = ["grid-cs", "grid-cp"]
+        pair = json.loads((root / "pair-20736.jsonl").read_text().splitlines()[0])["binaries"]
+        self.assertEqual(list(pair), names)
+        self.assertEqual(len(set(pair.values())), 2)
+        for n in (20736, 24336):
+            short = root / f"pair-{n}.jsonl"
+            shots = self.check_shadow_windows(f"{prefix}/pair-{n}", names, pair, n, 5, "coast",
+                                              surface_all=True)
+            single = {names[0]: pair[names[0]]}
+            self.assertEqual(shots, self.check_shadow_windows(
+                f"{prefix}/before-{n}", names[:1], single, n, 5, "coast"))
+            self.assertEqual(shots, self.check_shadow_windows(
+                f"{prefix}/profile-{n}", names, pair, n, 5, "coast", surface_all=True))
+            before = coast_trace.analyze(root / f"before-{n}.jsonl", shadows=True)
+            trials = coast_trace.analyze(root / f"profile-{n}.jsonl", shadows=True)
+            self.assertEqual([sum(t*60 > 1_000_000 for t, _ in data)
+                              for data in [*before.values(), *trials.values()]],
+                             [1, 6, 1] if n == 20736 else [33, 23, 36])
+            for start in range(0, 500, 100):
+                for indices in ((5,), (12, 16)):
+                    elapsed = [median(sum(cpu[i] for i in indices)
+                                      for t, cpu in trials[name][start:start+100]) for name in names]
+                    self.assertLess(elapsed[1], elapsed[0])
+            for tag, version in zip(("baseline", "candidate"), names, strict=True):
+                stem = f"{tag}-{n}"
+                path = root / (stem + ".jsonl")
+                replay = self.check_shadow_windows(
+                    f"{prefix}/{stem}", [version], {version: pair[version]}, n, 1, "coast", frames=6000)
+                if tag == "baseline" and n == 20736:
+                    with self.assertRaisesRegex(ValueError, "7 张"):
+                        coast_trace.verify_replay(short, path)
+                    delta = json.loads((root / "baseline-20736-delta.json").read_text())
+                    changes = {k: [v, replay[0][k]] for k, v in shots[0].items() if v != replay[0][k]}
+                    self.assertEqual(changes, {k: v["hashes"] for k, v in delta.items()})
+                    pixels = [p for v in delta.values() for p in v["pixels"]]
+                    self.assertEqual(len(pixels), 8)
+                    self.assertTrue(all(a-b == 1 for x, y, c, a, b in pixels))
+                    continue
+                late = coast_trace.verify_replay(short, path)
+                self.assertEqual(shots, replay)
+                if tag == "candidate":
+                    self.assertEqual(late, [3, 9, 4, 9, 3, 9] if n == 20736 else [71, 75, 84, 87, 80, 76])
+
+    def test_coast_gpu_clock_and_shadow_stages_reject_invalid_measurements(self):
+        folder = "coast-casters"
+        root = EVIDENCE / folder
+        for n in (20736, 24336):
+            src = root / f"device-{n}.jsonl"
+            meta, *rows = map(json.loads, src.read_text().splitlines())
+            shots = self.check_shadow_windows(f"{folder}/device-{n}", ["grid-cg"], meta["binaries"],
+                                              n, 5, "coast")
+            ref = next(r for r in map(json.loads, (root / f"pair-{n}.jsonl").read_text().splitlines())
+                       if "errors" in r)
+            self.assertEqual(shots[1:], (ref["rgba_sha256"], ref["errors"]))
+            data = coast_trace.analyze(src, device=True)["grid-cg"]
+            self.assertEqual(len(data), 500)
+            self.assertTrue(all(len(t) == 28 and t[-4] >= max(t[-3:]) and t[-3] >= max(t[-8:-4])
+                                for _, t in data))
+            self.assertEqual(sum(t[-4]*60 > 10**9 for _, t in data), 0)
+            self.assertEqual(sum(dt*60 > 1_000_000 for dt, _ in data), 1 if n == 20736 else 32)
+        frame = next(r for r in rows if "round" in r)
+        gpu = frame["gpu"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "corrupt.jsonl"
+            for row, i, value in [(frame["shadow_steps"][0], 1, 0),
+                                  (frame["shadow_steps"][-1][0], 3, 10**12),
+                                  (gpu["boundaries"][24], 1, 0),
+                                  (gpu["submissions"][0], 1, 10**12),
+                                  (gpu["passes"][-1], 2, 0)]:
+                saved, row[i] = row[i], value
+                path.write_text("\n".join(map(json.dumps, [meta, *rows])))
+                with self.assertRaises(ValueError):
+                    coast_trace.analyze(path, device=True)
+                row[i] = saved
+
+    def test_coast_lighting_replay_cross_checks_the_game_hdr_and_each_material_view(self):
+        root = EVIDENCE / "coast-casters"
+        for size, n in (("layers", 24336), ("small", 20736)):
+            ref = root / f"pair-{n}.jsonl"
+            original = None
+            for tag in ("baseline", "candidate"):
+                source = root / f"{size}-{tag}.jsonl"
+                rows = list(map(json.loads, source.read_text().splitlines()))
+                expected = [(100, 8, [], []), (6000, 8, [], [])]
+                if n == 24336:
+                    expected.insert(1, (6000, 1, [], []))
+                self.assertEqual(coast_probe.compare(source, ref), expected)
+                baseline = rows[0]["layers"]
+                self.assertEqual(len(set(baseline.values())), 8)
+                self.assertEqual(rows[0]["key"], "1024-0")
+                if original is not None:
+                    for key in ("planes", "layers", "rgba_sha256"):
+                        self.assertEqual(rows[0][key], original[key])
+                original = rows[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "layers.jsonl"
+            rows = rows[:1]
+            rows[0]["layers"]["restored"] = "0"*64
+            path.write_text(json.dumps(rows[0]))
+            self.assertEqual(coast_probe.compare(path, ref), [(100, 8, ["restored-vs-game"], [])])
+            del rows[0]["layers"]["open"]
+            path.write_text(json.dumps(rows[0]))
+            with self.assertRaisesRegex(ValueError, "分层"):
+                coast_probe.compare(path, ref)
+
+    def test_four_coast_poses_measure_all_cascade_planes(self):
+        root = EVIDENCE / "coast-casters"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.depth"
+            path.write_bytes(struct.pack("<16f", *([1.]*8 + [0.75, 0.5, 0., 1.] + [1.]*4)))
+            sample = coast_probe.depth_coverage(path, 2)
+            self.assertEqual([layer["covered"] for layer in sample["layers"]], [0, 0, 3, 0])
+            self.assertEqual(sample["layers"][2]["nearest"], 0)
+            matrix = [2, 0, 0, 0, 0, 0, -1, 0, 0, 0.5, 0, 0, 0, -3, 0, 1]
+            frame = bytearray(1008)
+            struct.pack_into("<64f", frame, 256, *matrix*4)
+            path.with_suffix(".frame").write_bytes(frame)
+            row = dict(key="2-0", planes=dict(depth=[64, sample["sha256"]],
+                                                frame=[1008, hashlib.sha256(frame).hexdigest()]))
+            result = coast_probe.cascade_coverage(path, row)
+            self.assertEqual([layer["world_z"] for layer in result["layers"]], [[4., 8.]]*4)
+            row["planes"]["frame"][1] = "f"*64
+            with self.assertRaisesRegex(ValueError, "帧参数"):
+                coast_probe.cascade_coverage(path, row)
+            path.write_bytes(struct.pack("<16f", *([1.]*15 + [float("nan")])))
+            with self.assertRaisesRegex(ValueError, "范围"):
+                coast_probe.depth_coverage(path, 2)
+        clear = hashlib.sha256(struct.pack("<f", 1.) * 1024**2).hexdigest()
+        for n, label in [(20736, "small"), (24336, "layers")]:
+            first = json.loads((root / f"{label}-candidate.jsonl").read_text().splitlines()[0])
+            first["coverage"] = json.loads((root / f"coverage-{n}.json").read_text())
+            other = list(map(json.loads, (root / f"phases-{n}.jsonl").read_text().splitlines()))
+            self.assertEqual(len(other), 3)
+            for i, row in enumerate([first, *other]):
+                for field in ("program", "sha256", "plan", "surface_sha256", "device", "rgba_sha256"):
+                    self.assertEqual(row[field], first[field])
+                self.assertEqual(row["key"], f"1024-{i}")
+                coverage = row["coverage"]
+                self.assertEqual(coverage["size"], 1024)
+                self.assertEqual(row["planes"]["depth"], [16 * 1024**2, coverage["sha256"]])
+                layers = coverage["layers"]
+                for layer in layers[:3]:
+                    self.assertEqual((layer["covered"], layer["nearest"], layer["sha256"]), (0, 1., clear))
+                    self.assertGreater(layer["world_z"][0], 20)
+                self.assertTrue(layers[3]["world_z"][0] < -5 < 2 < layers[3]["world_z"][1])
+                self.assertEqual(len(layers), 4)
+                self.assertTrue(0 < layers[3]["covered"] <= 1024**2)
+                self.assertTrue(0 <= layers[3]["nearest"] < 1)
+
+    def test_coast_caster_single_model_controls_use_the_measured_programs(self):
+        folder = "coast-casters"
+        versions = self.check_town_grids(folder, ["grid-cs", "grid-cg"])
+        for n in (20736, 24336):
+            for name, label in (("grid-cs", "before"), ("grid-cg", "device")):
+                source = EVIDENCE / folder / f"{label}-{n}.jsonl"
+                self.assertEqual(json.loads(source.read_text().splitlines()[0])["binaries"],
+                                 {name: versions[name]})
+
     def test_shadow_replay_checks_the_same_binary_and_every_phase(self):
         folder = EVIDENCE / "cell-town-rigid"
         small = folder / "coast.jsonl"
