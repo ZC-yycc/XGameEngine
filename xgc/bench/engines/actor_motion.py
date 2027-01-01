@@ -48,7 +48,7 @@ def verify(path):
         if ((row["side"], row["trial"], row["kind"]) != (side, r, kind) or row["skin"] is not skin
                 or row["device"] != records[0]["device"] or "Vulkan" not in row["device"]
                 or row["work"] != [64, 4096, 24192] or len(rows) != 100
-                or not all(0 < a <= b <= c and 0 < calls <= 256 for a,b,c,calls in rows)):
+                or not all(0 < a <= b <= c and calls == 256 for a,b,c,calls in rows)):
             raise ValueError("程序顺序、场景、设备或时间边界不符")
         work = (row["hdr"], [v[-1] for v in rows])
         if (any(len(bytes.fromhex(row[k])) != 32 for k in ("hdr", "rgba"))
@@ -58,16 +58,18 @@ def verify(path):
         main = "xgc-skin-pass" if skin else "xgc-instanced-pass"
         motion = passes.get("xgc-rigid-motion-pass", [])
         if (any(len(passes[k]) != 100 for k in ("xgc-taa-pass", main))
-                or len(passes["xgc-shadow-pass"]) != 400 or len(motion) not in (0,100)
-                or not skin and len(motion) != 100
+                or len(passes["xgc-shadow-pass"]) != 400 or len(motion) not in (0, 100)
+                or (not skin and len(motion) != 100)
                 or any(min(times) <= 0 for times in passes.values())):
             raise ValueError("主通道、运动、阴影或解析时间戳缺失")
         update, submitted, wall, _ = zip(*rows, strict=True)
-        results.setdefault(key, []).append([median(update),
-            median(b-a for a,b in zip(update,submitted,strict=True)),
-            median(c-b for b,c in zip(submitted,wall,strict=True)),
+        results.setdefault(key, []).append([
+            median(update),
+            median(b-a for a, b in zip(update, submitted, strict=True)),
+            median(c-b for b, c in zip(submitted, wall, strict=True)),
             median(wall), sorted(wall)[98], median(passes[main]),
-            median(motion) if motion else 0, median(passes["xgc-taa-pass"])])
+            median(motion) if motion else 0, median(passes["xgc-taa-pass"]),
+        ])
     return results
 
 

@@ -9,6 +9,7 @@ use super::mesh::Mesh;
 use super::texture_bind::TextureBinding;
 
 pub(crate) mod arena;
+mod eligibility;
 
 /// 每个 palette 槽最多容纳 256 个关节，超出时回退 CPU。
 ///
@@ -70,6 +71,7 @@ impl GpuSkinMesh {
 #[derive(Default)]
 pub(crate) struct GpuSkinMeshCache {
     meshes: HashMap<String, GpuSkinMesh>,
+    requirements: HashMap<String, Option<usize>>,
 }
 
 impl GpuSkinMeshCache {
@@ -88,6 +90,7 @@ impl GpuSkinMeshCache {
 
     /// 模型被 CPU 缓存淘汰时清掉对应 GPU 蒙皮网格（蒙皮缓存键就是模型串）。
     pub(crate) fn remove(&mut self, key: &str) -> bool {
+        self.requirements.remove(key);
         self.meshes.remove(key).is_some()
     }
 
@@ -214,34 +217,6 @@ pub(crate) fn posed_bounds(mesh: &Mesh, pose: &[[f32; 16]]) -> Option<super::sho
         out.union(&local.transformed(mul(pose[joint], skin.inverse_bind[joint])));
     }
     Some(if out.is_empty() { local } else { out })
-}
-
-/// 只有 GPU palette 能完整表达 CPU 蒙皮语义时才走快路径；否则保留确定性的 CPU 回退。
-pub(crate) fn supports_gpu_skin(mesh: &Mesh, pose: &[[f32; 16]]) -> bool {
-    let Some(skin) = &mesh.skin else {
-        return false;
-    };
-    if mesh.positions.is_empty()
-        || pose.is_empty()
-        || pose.len() > MAX_JOINTS
-        || skin.joints.len() != mesh.positions.len()
-        || skin.weights.len() != mesh.positions.len()
-        || skin.inverse_bind.is_empty()
-    {
-        return false;
-    }
-    skin.joints
-        .iter()
-        .zip(&skin.weights)
-        .all(|(joints, weights)| {
-            weights.iter().enumerate().all(|(slot, weight)| {
-                weight.is_finite()
-                    && (*weight <= 0.0
-                        || usize::from(joints[slot]) < pose.len()
-                            && usize::from(joints[slot]) < skin.inverse_bind.len()
-                            && usize::from(joints[slot]) < MAX_JOINTS)
-            })
-        })
 }
 
 fn create_buffer(context: &GpuContext, label: &str, bytes: &[u8]) -> wgpu::Buffer {

@@ -19,7 +19,7 @@ use xgc_world::{
     UiLayoutTree, Velocity, World,
 };
 
-use super::skinned::{supports_gpu_skin, GpuSkinMeshCache, SkinnedPipeline};
+use super::skinned::{GpuSkinMeshCache, SkinnedPipeline};
 use super::sky::DiffuseSky;
 use scene_target::{DepthTarget, SceneTarget};
 use xgc_base::render_settings::{
@@ -558,7 +558,8 @@ impl Renderer {
                     // 权重也走 CPU（GPU 蒙皮 shader 不读形变目标）。
                     !morph_active
                         && context.supports_full_skin_palette()
-                        && loaded.is_some_and(|mesh| supports_gpu_skin(mesh, pose))
+                        && loaded
+                            .is_some_and(|mesh| self.skin_meshes.supports(&item.model, mesh, pose))
                 } else {
                     false
                 };

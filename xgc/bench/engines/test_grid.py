@@ -2922,23 +2922,60 @@ class GridTests(unittest.TestCase):
 
     def test_shadow_reuse_keeps_deformed_positions_and_normals(self):
         root = EVIDENCE / "skin-history"
-        pair = root / "ll-pair.jsonl"
+        self.check_actor_pair(root, "lk", "ll")
+
+    def test_cached_joint_requirements_preserve_actor_motion(self):
+        self.check_actor_pair(EVIDENCE / "skin-history", "ll", "lm")
+
+    def check_actor_pair(self, root, before, after):
+        pair = root / f"{after}-pair.jsonl"
         results = actor_motion.verify(pair)
         self.assertEqual(len(results), 4)
         for values in results.values():
             self.assertEqual(len(values), 5)
             self.assertTrue(all(r[6] > 0 for r in values))
         header, *rows = map(json.loads, pair.read_text().splitlines())
-        old, *controls = map(json.loads, (root / "lk-pair.jsonl").read_text().splitlines())
-        self.assertEqual(header["binaries"]["shape-lk"], old["binaries"]["shape-lk"])
+        old, *controls = map(json.loads, (root / f"{before}-pair.jsonl").read_text().splitlines())
+        self.assertEqual(list(header["binaries"]), [f"shape-{before}", f"shape-{after}"])
+        self.assertEqual(header["binaries"][f"shape-{before}"], old["binaries"][f"shape-{before}"])
         for row in rows:
-            ref = next(r for r in controls if r["kind"] == row["kind"] and r["side"] == "shape-lk")
+            ref = next(r for r in controls if r["kind"] == row["kind"] and r["side"] == f"shape-{before}")
             for key in ("device", "hdr", "rgba", "work"):
                 self.assertEqual(row[key], ref[key])
             self.assertEqual([v[-1] for v in row["rows"]], [v[-1] for v in ref["rows"]])
         control = morph_motion.verify(root / "lk-morph.jsonl")
         for drive in ("skin", "combined", "morph"):
-            self.assertEqual(morph_motion.verify(root / f"ll-{drive}.jsonl"), control)
+            self.assertEqual(morph_motion.verify(root / f"{after}-{drive}.jsonl"), control)
+
+    def test_actor_motion_final_comparison_matches_original_binaries(self):
+        root = EVIDENCE / "skin-history"
+        path = root / "ln-pair.jsonl"
+        self.assertEqual(len(actor_motion.verify(path)), 4)
+        head, *rows = map(json.loads, path.read_text().splitlines())
+        self.assertEqual(list(head["binaries"]), ["shape-lm", "shape-li"])
+        for name, source in (("shape-li", "li-base"), ("shape-lm", "lm-pair")):
+            old, *controls = map(json.loads, (root / f"{source}.jsonl").read_text().splitlines())
+            self.assertEqual(head["binaries"][name], old["binaries"][name])
+            for row in (v for v in rows if v["side"] == name):
+                ref = next(r for r in controls if r["kind"] == row["kind"] and r["side"] == name)
+                for key in ("device", "hdr", "rgba", "work"):
+                    self.assertEqual(row[key], ref[key])
+                self.assertEqual(len(row["passes"].get("xgc-rigid-motion-pass", [])),
+                                 0 if name == "shape-li" and row["skin"] else 100)
+
+    def test_actor_motion_rejects_skipped_casters_and_missing_timestamps(self):
+        src = (EVIDENCE / "skin-history/li-base.jsonl").read_text().splitlines()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            for field in ("draws", "clocks"):
+                data = json.loads(src[1])
+                if field == "draws":
+                    data["rows"][0][3] -= 1
+                else:
+                    data["passes"]["xgc-shadow-pass"].pop()
+                path.write_text("\n".join([src[0], json.dumps(data), src[2]]), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    actor_motion.verify(path)
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"

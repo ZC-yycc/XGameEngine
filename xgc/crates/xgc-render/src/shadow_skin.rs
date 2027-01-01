@@ -135,7 +135,7 @@ pub(super) fn prepare(
             Some(pose)
                 if !morph_active
                     && context.supports_full_skin_palette()
-                    && skinned::supports_gpu_skin(mesh, pose) =>
+                    && sources.skin_meshes.supports(&item.model, mesh, pose) =>
             {
                 // 顶点属性走主场景同一份缓存；阴影只借用它的缓冲，不改写。
                 sources

@@ -4,7 +4,7 @@
 //! `skinned.rs` 的 `#[cfg(test)] mod tests;` 挂载。
 
 use super::{
-    palette_bytes, palette_fits_device, posed_bounds, supports_gpu_skin, MAX_JOINTS,
+    palette_bytes, palette_fits_device, posed_bounds, GpuSkinMeshCache, MAX_JOINTS,
     MAX_JOINTS_BYTES,
 };
 use crate::{identity, skin_positions, translation, Mesh, SkinData};
@@ -102,6 +102,8 @@ fn posed_bounds_follow_a_translated_palette() {
 
 #[test]
 fn gpu_skin_requires_a_fully_representable_palette() {
+    let supports_gpu_skin =
+        |mesh: &Mesh, pose: &[[f32; 16]]| GpuSkinMeshCache::new().supports("mesh", mesh, pose);
     assert!(supports_gpu_skin(&mesh(0), &[identity()]));
     let mut empty = mesh(0);
     empty.positions.clear();
@@ -125,6 +127,29 @@ fn palette_uses_the_256_slot_capacity() {
     assert_eq!(MAX_JOINTS_BYTES, 256 * 64, "palette uniform 必须是 16 KiB");
     let bytes = palette_bytes(&[identity(); 256], &[identity(); 256]);
     assert_eq!(bytes.len(), MAX_JOINTS_BYTES);
+}
+
+#[test]
+fn cached_skin_requirements_follow_mesh_lifetime_and_each_pose() {
+    let mut cache = GpuSkinMeshCache::new();
+    let quad = blended_quad();
+    for count in [2, 1, 0, 256, 257, 1, 2] {
+        assert_eq!(
+            cache.supports("quad", &quad, &vec![identity(); count]),
+            (2..=256).contains(&count)
+        );
+    }
+    assert_eq!(cache.requirements.len(), 1);
+    let mut invalid = mesh(0);
+    invalid.skin.as_mut().unwrap().weights[0][2] = f32::NAN;
+    assert!(!cache.supports("other", &invalid, &[identity()]));
+    for key in ["quad", "other"] {
+        cache.remove(key);
+        let mut zero = mesh(u16::MAX);
+        zero.skin.as_mut().unwrap().weights[0] = [0., 0., -1., 0.];
+        assert!(cache.supports(key, &zero, &[identity()]));
+        assert!(!cache.supports(key, &zero, &[]));
+    }
 }
 
 #[test]

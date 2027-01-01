@@ -1322,7 +1322,13 @@ python -B -X utf8 bench/engines/actor_motion.py "$out/pair" --programs $before $
 # 已存证据仅重算，用 Cpu 锁。
 python -B -X utf8 bench/engines/actor_motion.py bench/evidence/skin-history/lk-pair.jsonl
 python -B -X utf8 bench/engines/actor_motion.py bench/evidence/skin-history/ll-pair.jsonl
+python -B -X utf8 bench/engines/actor_motion.py bench/evidence/skin-history/lm-pair.jsonl
+python -B -X utf8 bench/engines/actor_motion.py bench/evidence/skin-history/ln-pair.jsonl
 ```
+
+第三组基线是 `c9ba54f`，只改按网格保存的骨骼要求。每帧必须恰好投射 256 次，逐轮保留更新和提交两个区间，便于区分姿态写入与渲染耗时。核对程序的负例各删去一次投射或一次 GPU 时间戳。
+
+末组把最初和最终程序直接比较，使用 `--programs $after $before` 换序起跑。两边的 HDR 和投射量应相同。纯形变的末帧显示必须完全一致。蒙皮开启历史修正会改变显示，应分别与该程序在前一组的结果比对，并另看 96 帧刚体对照。
 
 ## 本机复跑
 
