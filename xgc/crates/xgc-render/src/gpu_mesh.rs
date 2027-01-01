@@ -12,6 +12,9 @@ use super::gpu::GpuContext;
 use super::mesh::Mesh;
 use super::texture_bind::TextureBinding;
 
+#[cfg(test)]
+pub(crate) mod trace;
+
 /// 三角形列表的索引宽度随缓冲绑定，不能按网格顶点总数猜测。
 pub struct GpuIndexBuffer {
     pub buffer: wgpu::Buffer,
@@ -176,16 +179,30 @@ impl GpuMeshCache {
             normals.filter(|values| values.len() == positions.len() && !values.is_empty());
         if let Some(mesh) = self.meshes.get_mut(key) {
             if mesh.vertices as usize == positions.len() {
-                context
-                    .queue()
-                    .write_buffer(&mesh.vertex_buffer, 0, &positions_bytes(positions));
+                #[cfg(test)]
+                let mut timer = trace::Timer::start();
+                let bytes = positions_bytes(positions);
+                #[cfg(test)]
+                timer.mark(|r, t| {
+                    r.count += 1;
+                    r.vertices += positions.len();
+                    r.encode_position += t;
+                });
+                context.queue().write_buffer(&mesh.vertex_buffer, 0, &bytes);
+                #[cfg(test)]
+                timer.mark(|r, t| r.write_position += t);
+                drop(bytes);
                 let normal_bytes = match provided {
                     Some(normals) => normals_bytes(positions, normals),
                     None => vec![0u8; positions.len() * 12],
                 };
+                #[cfg(test)]
+                timer.mark(|r, t| r.encode_normal += t);
                 context
                     .queue()
                     .write_buffer(&mesh.normal_buffer, 0, &normal_bytes);
+                #[cfg(test)]
+                timer.mark(|r, t| r.write_normal += t);
                 mesh.has_normals = provided.is_some();
                 return self.meshes.get(key).unwrap();
             }

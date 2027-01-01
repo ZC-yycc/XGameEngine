@@ -1330,6 +1330,21 @@ python -B -X utf8 bench/engines/actor_motion.py bench/evidence/skin-history/ln-p
 
 末组把最初和最终程序直接比较，使用 `--programs $after $before` 换序起跑。两边的 HDR 和投射量应相同。纯形变的末帧显示必须完全一致。蒙皮开启历史修正会改变显示，应分别与该程序在前一组的结果比对，并另看 96 帧刚体对照。
 
+### 角色服装与顶点打包
+
+从 `xgc/` 执行，锁和隔离方式同上一节。先用 Cpu 锁构建 `cargo build --release --locked -p xgc-player --example grid_bench`，将不同提交各自的程序复制到不同文件名。下例中的 `$a`、`$b` 是这两个实窗程序，`$x`、`$y` 是对应的渲染库测试程序。各输出路径须不存在。以下计时用 Measure 锁，只在本树临时目录内展开角色资产。
+
+```powershell
+python -B -X utf8 bench/engines/actor_motion.py "$out/stages" --trace --programs $x $y
+python -B -X utf8 bench/engines/actor_motion.py "$out/total" --programs $x $y
+python -B -X utf8 bench/engines/patrol_window.py "$out/patrol16" --actors 16 --programs $a $b
+python -B -X utf8 bench/engines/patrol_window.py "$out/patrol64" --actors 64 --programs $a $b
+```
+
+诊断进程在渲染库测试内记录投射体准备、形变累加、法线归一和位置、法线两条流的打包及队列写入，单位 ns。每帧形变 64 次、262,144 顶点，纯 GPU 蒙皮这些计数为零。CPU 时间戳为更新起点起算，投射准备包含这些子步骤，不能重复累加。关闭诊断另测同步整帧。
+
+[角色生成器](engines/patrol_asset.py)写出两份 GLB。两套巡检服分别有 3,916 和 4,252 个顶点，7,660 和 8,316 个三角形，均有 15 个关节、逆绑定、法线、基色贴图、观察和示意两段旋转剪辑、一个服装形变目标。通过模型缓存读入。独立相位与播放速度驱动每个角色的 `Animator`，按 0、1/4、全部三档比例叠加形变权重。[实窗](../crates/xgc-player/examples/grid_bench/patrol.rs)沿用原选卡和交换链，固定单线程、1280 × 720、Vulkan 立即呈现、单采样 TAA、四级 1024² 实时阴影，另加接影地面。预热 24 帧，记录更新、取帧、绘制、呈现和事件泵后的累计时刻，采样后再取连续四帧的显示与线性颜色。此处不含脚本、物理或 AI。每行时间从该帧更新前到事件泵结束，超期按精确的 1/60 秒判定。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

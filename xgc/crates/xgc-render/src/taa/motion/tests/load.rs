@@ -137,6 +137,8 @@ fn measure_actor_motion() {
         ))
         .unwrap();
     let target = resource.as_texture().unwrap();
+    let trace = std::env::var_os("XGC_ACTOR_TRACE").is_some();
+    let mut detail = Vec::new();
     let mut rows = Vec::new();
     for f in 0..24 + SAMPLES {
         if f == 24 {
@@ -156,10 +158,28 @@ fn measure_actor_motion() {
             }
         }
         let updated = start.elapsed().as_nanos();
+        if trace {
+            renderer.begin_cpu_markers();
+            crate::gpu_mesh::trace::begin();
+        }
         let stats = renderer.render(&gpu, target, &world).unwrap();
         let submitted = start.elapsed().as_nanos();
         gpu.device().poll(wgpu::Maintain::Wait);
         let completed = start.elapsed().as_nanos();
+        if trace {
+            let split = crate::gpu_mesh::trace::finish();
+            let points = |marks: &[(&'static str, Instant)]| {
+                marks
+                    .iter()
+                    .map(|&(k, t)| (k, (t - start).as_nanos()))
+                    .collect::<Vec<_>>()
+            };
+            let main = points(renderer.end_cpu_markers());
+            let shadow = points(renderer.shadow_cpu_markers());
+            if f >= 24 {
+                detail.push((split, main, shadow));
+            }
+        }
         assert_eq!(renderer.gpu_skin_mesh_count(), usize::from(skin));
         assert_eq!((stats.draws, stats.draw_calls), (N, N));
         assert_eq!(stats.directional_shadow_passes, 4);
@@ -180,6 +200,13 @@ fn measure_actor_motion() {
             .push((stamp.end - stamp.start).as_nanos());
     }
     let device = format!("{:?}", gpu.adapter_info());
+    if trace {
+        std::fs::write(
+            folder.join("detail.json"),
+            serde_json::to_vec(&detail).unwrap(),
+        )
+        .unwrap();
+    }
     std::fs::write(
         folder.join("frames.json"),
         serde_json::json!({"skin":skin,"work":work,"device":device,"rows":rows,"passes":passes})

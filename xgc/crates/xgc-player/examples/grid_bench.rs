@@ -21,6 +21,9 @@ use xgc_world::{
 #[path = "../src/thread_time.rs"]
 mod thread_time;
 
+#[path = "grid_bench/patrol.rs"]
+mod patrol;
+
 const W: u32 = 1280;
 const H: u32 = 720;
 
@@ -201,6 +204,10 @@ fn main() {
     let text = GameText::default();
     // 只由基准作者显式传入可信源码。文件读取、编译与稳态帧时分开记录。
     let author = std::env::args_os().nth(1).map(PathBuf::from);
+    if author.as_deref() == Some(std::path::Path::new("--patrol")) {
+        patrol::run(&gpu, &surface, &mut events, &mut screen, &dir, threads);
+        return;
+    }
     let project = author.as_ref().filter(|path| path.is_dir());
     let surface_shader = author.as_ref().filter(|file| !file.is_dir()).map(|file| {
         let source = fs::read_to_string(file).expect("读取表面着色器");

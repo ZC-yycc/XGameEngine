@@ -123,6 +123,8 @@ pub(crate) fn deform_geometry(
         return (positions, None);
     };
     let weights = active.unwrap_or(&[]);
+    #[cfg(test)]
+    let mut timer = crate::gpu_mesh::trace::Timer::start();
     let mut positions = mesh.positions.clone();
     let mut normals = if targets.normals.is_empty() {
         Vec::new()
@@ -155,6 +157,8 @@ pub(crate) fn deform_geometry(
             }
         }
     }
+    #[cfg(test)]
+    timer.mark(|r, t| r.evaluate += t);
     if !targets.normals.is_empty() {
         for (normal, base) in normals.iter_mut().zip(mesh.normals.iter()) {
             let length_squared =
@@ -169,6 +173,8 @@ pub(crate) fn deform_geometry(
             }
         }
     }
+    #[cfg(test)]
+    timer.mark(|r, t| r.normalize += t);
     match pose {
         Some(pose) => {
             // CPU 蒙皮回退只重算位置。绑定姿态法线没有随关节旋转，
