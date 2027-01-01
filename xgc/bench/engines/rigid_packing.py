@@ -175,6 +175,56 @@ def cascade_samples(source):
     return result
 
 
+def same_pose(frames):
+    if len(frames) != 500:
+        raise ValueError("同相位对照需要五轮各一百帧")
+    for i, (us, data) in enumerate(frames):
+        if us * 60 <= 10**6:
+            continue
+        controls = [v for t, v in frames[i % 100::100] if t * 60 <= 10**6]
+        if controls:
+            ref = [median(column) for column in zip(*controls, strict=True)]
+            yield i // 100 + 1, i % 100, data, ref
+
+
+def matched_cascades(source, *, device=False):
+    """从另外几轮取相同相位的按时帧。每次只与同一程序、同一工作量的按时帧比较。"""
+    from coast_trace import analyze, thread_samples
+
+    sides = analyze(source, shadows=True, device=device)
+    threads = thread_samples(source) if device else None
+    rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
+    shots = [r for r in rows if "rgba_sha256" in r]
+    keys = {f"{size}-{i}" for size in (0, 512, 1024, 4096) for i in range(4)}
+    if ([r["side"] for r in shots] != list(sides)
+            or any(set(r["rgba_sha256"]) != keys or r["rgba_sha256"] != shots[0]["rgba_sha256"]
+                   for r in shots)):
+        raise ValueError("同相位对照需要各程序相同的十六张回读")
+    # cascade_samples 已逐帧比对各级的剔除数、保留区间数、写入字节及绘制量。
+    matched = {}
+    for name, frames in cascade_samples(source).items():
+        if device:
+            # 调用线程第四段为渲染。设备的最后四列依次为全帧、阴影、主通道和色调映射。
+            frames = [(us, (*data, us*1000, *parts[3][:2], *steps[-4:-2]))
+                      for (us, data), (_, steps), (_, _, _, parts)
+                      in zip(frames, sides[name], threads[name], strict=True)]
+        matched[name] = list(same_pose(frames))
+    return matched
+
+
+def report_matched(source, *, device=False):
+    for name, rows in matched_cascades(source, device=device).items():
+        if not rows:
+            print(name, "无可配对超期帧")
+            continue
+        print(name, len(rows), "个同相位配对。筛选、索引上传中位微秒，依次超期帧和按时对照",
+              [round(median(row[k][j] for row in rows)/1000, 3)
+               for j in (1, 3) for k in (2, 3)])
+        if device:
+            print("相对同相位按时帧的差值中位数。整帧 ms、渲染 ms、渲染百万周期、设备跨度 ms、设备阴影 ms",
+                  [round(median(slow[j]-ref[j] for _, _, slow, ref in rows)/1e6, 3) for j in range(6, 11)])
+
+
 def report_cascades(source):
     for name, samples in cascade_samples(source).items():
         for late in (False, True):
@@ -209,3 +259,43 @@ def report(source):
                   [round(median(v) / 1e6, 5) for v in parts])
             print("任务跨度内按八线程均摊的中位 ms，首任务前、写入求盒、合并、任务间、末任务后",
                   [round(median(v) / 8e6, 5) for v in zip(*coverage, strict=True)])
+
+
+def cascade_rounds(source):
+    """各阶段逐帧求和后再取每轮中位数，单位为 ns。仅在每轮一百帧的配对或基线使用。"""
+    groups = {}
+    for name, frames in cascade_samples(source).items():
+        if len(frames) != 500:
+            raise ValueError("需要五轮各一百帧")
+        rounds = []
+        for start in range(0, len(frames), 100):
+            rows = [(v[0], v[1], sum(v[:5]), us*1000) for us, v in frames[start:start+100]]
+            rounds.append([median(col) for col in zip(*rows, strict=True)])
+        groups[name] = rounds
+    return groups
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--device", action="store_true", help="另对齐调用线程与设备时间戳，需要实窗记录两者")
+    args = parser.parse_args()
+    path = args.source
+    report_matched(path, device=args.device)
+    groups = cascade_rounds(path)
+    print("范围准备、四级筛选、目标准备全段、整帧。各轮中位的中位数，单位微秒")
+    for label, stats in groups.items():
+        print(label, [round(median(col)/1000, 3) for col in zip(*stats, strict=True)])
+    if len(groups) == 2:
+        names = list(groups)
+        a, b = groups.values()
+        print(names[1], "相对", names[0], "逐轮耗时比减一的中位数 %")
+        for col in range(4):
+            if any(row[col] == 0 for row in a):
+                print("基线存在零耗时，不计算百分比")
+            else:
+                ratio = [r[col]/q[col]-1 for q, r in zip(a, b, strict=True)]
+                print(round(median(ratio)*100, 3), "缩短轮数", sum(x < 0 for x in ratio))

@@ -1444,6 +1444,50 @@ if ($LASTEXITCODE) { throw '回读不一致' }
 
 第二个参数也可用同两程序、同海岸材质、同物体数量的五轮无探针短测文件。仅离线复核既有分组计时可执行 `python -B -X utf8 xgc/bench/engines/coast_trace.py xgc/bench/evidence/rigid-extents/lx-task.jsonl --task-clock --device`。不随仓库提交测试程序、原始图像或生成的工程。
 
+## 检查四级投射范围的访问次数与同相位耗时
+
+[逐组复核](engines/cascade_spans.py)使用海岸 32,768 体交错实窗 1024² 第 0 相位。输入是当帧四组光照矩阵和 32,769 个投射矩阵，含接影墙。先按网格八角独立求世界盒，再由正式分类器记录每一级判外和完全包含的位。离线回放只改变大段大小，32 项中段和 8 项小组不变。逐个模型比较叶级保留槽号、绘制范围和压实前的连续区间。出现任何差异都不能采用。访问次数不当作耗时。
+
+```powershell
+python -B -X utf8 xgc/bench/engines/cascade_spans.py xgc/bench/evidence/cascade-spans/mb-spans.jsonl xgc/bench/evidence/rigid-extents/lx-layers.jsonl
+python -B -X utf8 xgc/bench/engines/rigid_packing.py xgc/bench/evidence/cascade-spans/mb-task.jsonl --device
+```
+
+第二条命令从 [实窗分段](engines/coast_trace.py) 的 `--packing --device` 或 `--task-clock --device` 记录复算。每轮预热 24 帧、采 100 帧，五轮间反转程序顺序。先校验各级每帧剔除数、区间数、上传量和前后 16 张回读对应的工作量。每个超期帧只配对同一程序、同一相位的其他轮按时帧。没有按时对照就不计入配对数，原始超期数仍保留。带 `--device` 时需要同时记录调用线程计数和 GPU 时间戳，逐对取差后再取中位数。只采 `--packing --device` 没有线程计数时去掉复算命令末尾的 `--device`。每个文件的百分比以首行第一份程序为分母，调换先发程序后要按名称重新对齐。
+
+若保留了[多模型实窗回读](#多模型刚体的局部范围和显示转换)生成的原始数据，可在仓库根按 Cpu 锁采集分类记录。指定同一帧的原始路径前缀，程序查找 `.frame` 和 `.casters`，在运行 Rust 测试前后均对照摘要。要求 `$run` 下有本次实窗的 `readback` 目录，输出文件须为新路径。
+
+```powershell
+python -B -X utf8 xgc/bench/engines/cascade_spans.py "$run/spans.jsonl" "$run/readback/probe.jsonl" --capture "$run/readback/0-grid-lx-100-8/32768-1024-0"
+```
+
+档案中的 lx 使用 256 项分组，mb 仅改为 1,024 项，mc 另将偏心模型改为逐列比较端点乘积，mj 修复大尺寸分层读回。`mb-*` 是该批文件名的前缀，实际程序名和摘要以文件首行的 `binaries` 为准。独立打包沿用[局部范围计量](#多模型刚体的局部范围和显示转换)的正反两批，正式实窗选择 lx 与 mc，不开启诊断。每组在单独的新输出目录采集，交错布局取 32,768 和 24,336，连续平台及海岸各取 24,336。以下以交错大档为例，`$run` 下已有两版 Release 测试程序。测量结束后再用 Cpu 锁复核分区直方图。
+
+```powershell
+$env:XGC_GRID_LAYOUT='interleaved'
+$surface='xgc/crates/xgc-render/examples/coast'
+python -B -X utf8 xgc/bench/engines/window_shadows.py "$run/short" "$run/grid-lx.exe" "$run/grid-mc.exe" --identical --rounds 5 --surface-all --count 32768 --surface $surface
+if ($LASTEXITCODE) { throw '交错短测失败' }
+python -B -X utf8 xgc/bench/engines/window_shadows.py "$run/long" "$run/grid-mc.exe" --identical --long --count 32768 --surface $surface
+if ($LASTEXITCODE) { throw '交错长测失败' }
+Remove-Item Env:XGC_GRID_LAYOUT
+python -B -X utf8 xgc/bench/engines/shadow_regions.py "$run/short/samples.jsonl" "$run/regions.jsonl" --frames "$run/short/1-grid-mc"
+if ($LASTEXITCODE) { throw '区域核验失败' }
+```
+
+[证据测试](engines/test_grid.py)还需从首行校验程序摘要，检验两版所有轮的绘制与剔除量、16 张回读、长短测相位及区域统计。采样完成不代表逐轮 P99 达到 60 帧预算。
+
+若长短测出现跨进程差异，先保留各自回读和严格失败。用同一程序给出差异所在的尺寸与相位，分进程重复短长两种运行。下面命令在仓库根执行，每次指定一个新的输出目录。在当前检出编译为 `grid-mj.exe`，与 `grid-mc.exe` 按前述五轮命令配对并把输出目录换成 `$run/readback-pair`。后者单独读取 4096² 会超出本机绑定上限。将以下 `512-0` 换成 `4096-0` 可复核另一组。
+
+```powershell
+$env:XGC_GRID_LAYOUT='interleaved'
+python -B -X utf8 xgc/bench/engines/coast_probe.py "$run/diagnose-512" "$run/readback-pair/samples.jsonl" --exe "$run/grid-mj.exe" --surface xgc/crates/xgc-render/examples/coast --key 512-0 --layers --runs 100/8 6000/8
+if ($LASTEXITCODE) { throw '逐层回读不一致' }
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+分层重放记录帧参数、主实例、投射矩阵、四层深度、线性 HDR 及材质与光照分量。重放只用于定位。即使未复现，原始差异仍计入未通过项。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

@@ -50,6 +50,7 @@ import motion_silhouette
 import moving_panels
 import coast_probe
 import cascade_views
+import cascade_spans
 import caster_counts
 import town_reuse
 import surface_updates
@@ -3327,6 +3328,295 @@ class GridTests(unittest.TestCase):
                 if "rgba_sha256" in row:
                     other = next(r for r in ref if r["side"] == row["side"] and "rgba_sha256" in r)
                     self.assertEqual(row["rgba_sha256"], other["rgba_sha256"])
+
+    def test_coast_masks_preserve_model_slots_at_every_span(self):
+        root = EVIDENCE / "cascade-spans"
+        src = root / "mb-spans.jsonl"
+        ref = EVIDENCE / "rigid-extents" / "lx-layers.jsonl"
+        stats = cascade_spans.verify(src, ref)
+        totals = {size: list(map(sum, zip(*layers))) for size, layers in stats.items()}
+        self.assertEqual(totals[256], [516, 3414, 3788, 20082, 4943, 9792])
+        self.assertLess(totals[1024][3], totals[256][3])
+        self.assertLess(totals[1024][4], totals[256][4])
+        header, *layers = map(json.loads, src.read_text().splitlines())
+        self.assertEqual([row["hidden"] for row in layers], [32097, 30497, 30497, 880])
+        # 即使总数没变，改一个保留槽号也必须失败。
+        layer = next(row for row in layers if row["runs"])
+        layer["runs"][0][0] += 1
+        layer["runs"][0][1] += 1
+        with self.assertRaisesRegex(ValueError, "绘制区间"):
+            cascade_spans.replay(layer, 1024)
+
+    def test_cascade_timing_compares_same_pose(self):
+        root = EVIDENCE / "cascade-spans"
+        old = EVIDENCE / "rigid-extents" / "lx-task.jsonl"
+        control = json.loads(old.read_text().splitlines()[0])
+        pair = json.loads((root/"mb-task.jsonl").read_text().splitlines()[0])
+        for name in ["ma-before", "mb-task", "me-task", "mb-terraces-task",
+                     "mb-interleaved-task", "mb-coast-task"]:
+            source = root/f"{name}.jsonl"
+            head, *rows = map(json.loads, source.read_text().splitlines())
+            self.assertEqual(head["binaries"]["grid-lx"], control["binaries"]["grid-lx"])
+            if name == "ma-before":
+                self.assertEqual(list(head["binaries"]), ["grid-lx"])
+            else:
+                self.assertEqual(head["binaries"], pair["binaries"])
+            self.assertEqual(head["surface_sha256"], control["surface_sha256"])
+            data = coast_trace.analyze(source, device=True)
+            samples = rigid_packing.cascade_samples(source)
+            paired = rigid_packing.matched_cascades(source)
+            rounds = rigid_packing.cascade_rounds(source)
+            for side, frames in samples.items():
+                self.assertEqual(len(frames), 500)
+                self.assertEqual([row[1] for row in rounds[side]],
+                                 [median(p[1] for _, p in frames[i:i+100]) for i in range(0, 500, 100)])
+                self.assertEqual([us for us, _ in frames], [us for us, _ in data[side]])
+                late = [i for i, (us, _) in enumerate(frames) if us*60 > 10**6]
+                expected = [i for i in late if any(j not in late for j in range(i % 100, 500, 100))]
+                self.assertEqual([(r-1)*100+k for r, k, _, _ in paired[side]], expected)
+                for trial, pose, slow, matched in paired[side]:
+                    i = (trial-1)*100+pose
+                    self.assertIn(i, late)
+                    self.assertEqual(slow, frames[i][1])
+                    refs = [frames[j][1] for j in range(pose, 500, 100) if j not in late]
+                    self.assertEqual(matched, list(map(median, zip(*refs))))
+                    self.assertEqual(slow[5], matched[5])
+            images = [r["rgba_sha256"] for r in rows if "rgba_sha256" in r]
+            self.assertEqual(len(images), len(data))
+            self.assertEqual(images, [images[0]]*len(images))
+
+    def test_cascade_matching_rejects_wrong_image_and_round(self):
+        path = EVIDENCE / "cascade-spans/mb-task.jsonl"
+        data = list(map(json.loads, path.read_text().splitlines()))
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "mixed.jsonl"
+            shots = next(row["rgba_sha256"] for row in data if "rgba_sha256" in row)
+            saved = shots.pop("1024-0")
+            copy.write_text("\n".join(map(json.dumps, data)), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "十六张回读"):
+                rigid_packing.matched_cascades(copy)
+            shots["1024-0"] = saved
+            next(row for row in data if "round" in row)["round"] = 2
+            copy.write_text("\n".join(map(json.dumps, data)), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "采样顺序"):
+                rigid_packing.matched_cascades(copy)
+
+    def test_cascade_same_pose_checks_thread_and_gpu(self):
+        path = EVIDENCE / "cascade-spans/mb-task.jsonl"
+        data = coast_trace.analyze(path, device=True)
+        clocks = coast_trace.thread_samples(path)
+        matches = rigid_packing.matched_cascades(path, device=True)
+        for side, rows in matches.items():
+            self.assertTrue(rows)
+            for trial, k, slow, ref in rows:
+                i = (trial-1)*100 + k
+                wall, phases = data[side][i]
+                self.assertEqual(slow[6:], (wall*1000, *clocks[side][i][3][3][:2], *phases[-4:-2]))
+                on_time = [t for t, _ in data[side][k::100] if t*60 <= 10**6]
+                self.assertEqual(ref[6], median(on_time)*1000)
+        # 全部轮次在同一相位超期时，不能从相邻相位补对照。
+        frames = [(17000 if i % 100 == 1 else 12000, [i]) for i in range(500)]
+        self.assertEqual(list(rigid_packing.same_pose(frames)), [])
+        frames[201] = (14000, [42])
+        self.assertEqual(list(rigid_packing.same_pose(frames)),
+                         [(n, 1, [(n-1)*100+1], [42]) for n in (1, 2, 4, 5)])
+
+    def test_off_center_endpoints_same_packing(self):
+        root = EVIDENCE / "cascade-spans"
+        ref = EVIDENCE / "rigid-extents" / "lx-cpu.jsonl"
+        previous, *before = map(json.loads, ref.read_text().splitlines())
+        programs = dict(previous["binaries"])
+        for name, baseline, first in [("mc", "lx", False), ("md", "lx", True),
+                                      ("mf", "lw", False), ("mg", "lw", True),
+                                      ("mh", "lx", True), ("mi", "lx", False)]:
+            path = root/f"{name}-cpu.jsonl"
+            results = rigid_extents.verify(path)
+            self.assertEqual(len(results), 8)
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            names = [f"shape-{baseline}", "shape-mc"]
+            self.assertEqual(list(head["binaries"]), names[::-1] if first else names)
+            for side, value in head["binaries"].items():
+                self.assertEqual(programs.setdefault(side, value), value)
+            for a, b in zip(before[:4], rows[:4], strict=True):
+                for key in ("offset", "threads", *rigid_extents.SIZES):
+                    self.assertEqual(a[key], b[key])
+
+    def test_cascade_span_product_control(self):
+        root = EVIDENCE / "cascade-spans"
+        pair = json.loads((root/"mb-task.jsonl").read_text().splitlines()[0])
+        products = None
+        for name in ["mf-task", "mg-task"]:
+            path = root/f"{name}.jsonl"
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            sides = list(head["binaries"])
+            self.assertEqual(sides if name == "mf-task" else sides[::-1], ["grid-mb", "grid-mc"])
+            self.assertEqual(head["binaries"]["grid-mb"], pair["binaries"]["grid-mb"])
+            self.assertEqual(head["surface_sha256"], pair["surface_sha256"])
+            if products is not None:
+                self.assertEqual(products, head["binaries"])
+            products = head["binaries"]
+            sampled = rigid_packing.task_clocks(path)
+            matched = rigid_packing.matched_cascades(path, device=True)
+            self.assertEqual(list(matched), sides)
+            self.assertEqual([len(sampled[side]) for side in sides], [500, 500])
+
+    def test_cascade_geometry_in_motion(self):
+        root = EVIDENCE / "cascade-spans"
+        programs = json.loads((root/"mb-interleaved-32768.jsonl").read_text().splitlines()[0])["binaries"]
+        self.assertEqual(list(programs), ["grid-lx", "grid-mc"])
+        for tag, side in [("mb-task", "grid-lx"), ("mf-task", "grid-mc")]:
+            diagnostic = json.loads((root/f"{tag}.jsonl").read_text().splitlines()[0])
+            self.assertEqual(programs[side], diagnostic["binaries"][side])
+        for layout, count in [("interleaved", 32768), ("interleaved", 24336),
+                              ("terraces", 24336), ("coast", 24336)]:
+            stem = f"mb-{layout}-{count}"
+            short, long = root/f"{stem}.jsonl", root/f"{stem}-long.jsonl"
+            head, *rows = map(json.loads, short.read_text().splitlines())
+            self.assertEqual(head["layout"], layout)
+            self.check_shadow_windows(f"cascade-spans/{stem}", list(programs), programs,
+                                      count, 5, "coast", surface_all=True)
+            work = [r["shadow_work"] for r in rows if "round" in r]
+            self.assertEqual(len(work), 10)
+            for steps in work:
+                self.assertEqual(steps, work[0])
+                window_shadows.check_cascades(layout, steps, count, 100)
+            self.check_shadow_windows(f"cascade-spans/{stem}-long", ["grid-mc"],
+                                      {"grid-mc": programs["grid-mc"]}, count, 1, "coast", frames=6000)
+            if count == 32768:
+                # 正式长测两张图与短测不符，重放检查必须继续拒绝该记录。
+                with self.assertRaisesRegex(ValueError, "2 张.*4096-0.*512-0"):
+                    coast_trace.verify_replay(short, long)
+            else:
+                coast_trace.verify_replay(short, long)
+
+    def test_replay_rejects_the_cross_process_blue_deltas(self):
+        root = EVIDENCE / "cascade-spans"
+        files = [root/f"mb-interleaved-32768{suffix}.jsonl" for suffix in ("", "-long")]
+        before, after = [shadow_regions.inputs(path)[1] for path in files]
+        delta = json.loads((root/"mb-delta.jsonl").read_text())
+        self.assertEqual(delta["stem"], "interleaved-32768")
+        self.assertEqual(set(delta["changes"]), {"512-0", "4096-0"})
+        for key, data in delta["changes"].items():
+            self.assertEqual(data["hashes"], [r["rgba_sha256"][key] for r in (before, after)])
+            self.assertEqual(data["pixels"], [[1176, 455, "B", 39, 38], [974, 658, "B", 200, 201]])
+        stats = [shadow_regions.verify(f, json.loads((root/f"{f.stem}-regions.jsonl").read_text()))
+                 for f in files]
+        self.assertEqual(stats[0][512, "rest"], stats[1][512, "rest"])
+        for size in (512, 1024):
+            self.assertEqual(stats[0][size, "shadow"], stats[1][size, "shadow"])
+        diffs = {k: [b-a for a, b in zip(v, after["errors"][k], strict=True)]
+                 for k, v in before["errors"].items() if v != after["errors"][k]}
+        self.assertEqual(diffs, {"1024-0": [2, 2], "1024-1": [0, 0, 2]})
+
+    def test_terraces_and_interleaving_keep_surface_images(self):
+        root = EVIDENCE / "cascade-spans"
+        def shots(layout):
+            path = root/f"mb-{layout}-24336.jsonl"
+            header, *data = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(header["layout"], layout)
+            self.assertEqual(header["bodies"], 24336)
+            return (header["binaries"], header["surface_sha256"],
+                    {row["side"]: row["rgba_sha256"] for row in data if "rgba_sha256" in row},
+                    [row["shadow_work"] for row in data if "round" in row])
+        column, row = shots("interleaved"), shots("terraces")
+        self.assertEqual(column[:3], row[:3])
+        self.assertNotEqual(column[3][0], row[3][0])
+        for records in zip(column[3], row[3], strict=True):
+            for (first, _), (second, _) in zip(*records, strict=True):
+                self.assertEqual(first, second)
+
+    def test_cascade_span_shadow_regions_and_motion(self):
+        root = EVIDENCE / "cascade-spans"
+        results = {}
+        for key in ("interleaved-32768", "interleaved-24336", "terraces-24336", "coast-24336"):
+            pair = root/f"mb-{key}.jsonl"
+            regions = json.loads((root/f"mb-{key}-regions.jsonl").read_text())
+            stats = shadow_regions.verify(pair, regions)
+            results[key] = stats
+            for name in shadow_regions.REGIONS:
+                lo, high = (stats[size, name] for size in (512, 1024))
+                self.assertEqual(lo["coverage"], high["coverage"])
+                self.assertLess(high["mae"], lo["mae"])
+                self.assertLess(high["motion"], lo["motion"])
+        self.assertEqual(results["interleaved-24336"], results["terraces-24336"])
+
+    def test_cascade_spans_preserve_independent_moving_objects(self):
+        root = EVIDENCE / "cascade-spans"
+        pair = json.loads((root / "mb-interleaved-32768.jsonl").read_text().splitlines()[0])
+        sizes = (100000, 175000, 200000)
+        images = {}
+        for n in sizes:
+            case = f"mb-grid-{n}"
+            h = self.check_dynamic(f"cascade-spans/{case}", ["grid-lx", "grid-mc"],
+                                   1 if n == 100000 else 8, n, images)
+            self.assertEqual(h["default_threads"], n == 100000)
+            self.assertEqual(h["binaries"]["grid-mc"], pair["binaries"]["grid-mc"])
+            prior = EVIDENCE / f"rigid-extents/lx-grid-{n}.jsonl"
+            old, *rows = map(json.loads, prior.read_text().splitlines())
+            self.assertEqual(h["binaries"]["grid-lx"], old["binaries"]["grid-lx"])
+            for row in rows:
+                if "case" in row:
+                    self.assertEqual(row["png_sha256"], images[row["case"]])
+
+    def test_cascade_probe_after_separate_depth_readback(self):
+        root = EVIDENCE / "cascade-spans"
+        ref = root/"mb-interleaved-32768.jsonl"
+        failure = json.loads((root/"mb-layer-4096-failure.jsonl").read_text())
+        self.assertEqual((failure["key"], failure["frames"], failure["exit_code"]), ("4096-0", 100, 3221226505))
+        self.assertIn("缓冲区规模", failure["first_error"][1])
+        pair = root/"mj-interleaved-32768.jsonl"
+        long = root/"mj-interleaved-32768-long.jsonl"
+        old, before = shadow_regions.inputs(ref)
+        current, after = shadow_regions.inputs(pair)
+        programs = current["binaries"]
+        self.assertEqual(programs["grid-mc"], old["binaries"]["grid-mc"])
+        self.assertEqual(programs[failure["program"]], failure["sha256"])
+        self.assertEqual(before["rgba_sha256"], after["rgba_sha256"])
+        self.check_shadow_windows("cascade-spans/mj-interleaved-32768", ["grid-mc", "grid-mj"],
+                                  programs, 32768, 5, "coast", surface_all=True)
+        self.check_shadow_windows("cascade-spans/mj-interleaved-32768-long", ["grid-mj"],
+                                  {"grid-mj": programs["grid-mj"]}, 32768, 1, "coast", frames=6000)
+        coast_trace.verify_replay(pair, long)
+
+        table = (EVIDENCE/"rigid-extents/lx-srgb.jsonl").read_text(encoding="utf8")
+        tables = {hashlib.sha256(table.replace("\n", eol).encode()).hexdigest() for eol in ("\n", "\r\n")}
+        original = None
+        for stem, size in [("mb", 512), ("mj", 512), ("mj", 4096)]:
+            path = root/f"{stem}-layer-{size}.jsonl"
+            records = list(map(json.loads, path.read_text().splitlines()))
+            key = f"{size}-0"
+            baseline = stem == "mb"
+            short = ref if baseline else pair
+            replay = coast_probe.compare(path, short)
+            expected = [(100, 8, [], [])]
+            if baseline or size == 4096:
+                expected.append((6000, 8, [], []))
+            self.assertEqual(replay, expected)
+            data = json.loads((root/f"{stem}-compare-{size}.jsonl").read_text())
+            self.assertEqual(data["key"], key)
+            hashes = [r["planes"]["hdr"][1] for r in records]
+            if baseline:
+                original = records[0]
+            elif size == 512:
+                # 单层复用与改动前的一次性读回逐层相同。
+                for field in ("planes", "layers", "rgba_sha256", "shadow_work"):
+                    self.assertEqual(original[field], records[0][field])
+                hashes.insert(0, original["planes"]["hdr"][1])
+            self.assertEqual(data["hdr"]["hashes"], hashes)
+            self.assertEqual(data["hdr"]["pixels"], [])
+            for r, sample in zip(records, data["results"], strict=True):
+                self.assertEqual(r["key"], key)
+                self.assertEqual(r["program"], "grid-mc" if baseline else "grid-mj")
+                self.assertEqual(r["planes"]["depth"][0], 16 * size**2)
+                self.assertEqual(set(r["layers"]), set(coast_probe.LAYERS))
+                t = sample["transfer"]
+                self.assertIn(t["transfer_sha256"], tables)
+                self.assertEqual(t["hdr"], r["planes"]["hdr"][1])
+                self.assertEqual(t["rgba"], r["rgba_sha256"][key])
+                self.assertEqual(t["rebuilt"], t["rgba"])
+                self.assertEqual(t["mismatches"], [0]*4)
+                self.assertEqual([(p[0], p[1], p[-2]) for p in sample["pixels"]],
+                                 [(1176, 455, 39), (974, 658, 200)])
 
     def test_rigid_extents_packing(self):
         root = EVIDENCE / "rigid-extents"
