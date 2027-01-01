@@ -1,7 +1,7 @@
 //! 时间抗锯齿的历史解析：当前帧颜色 + 深度反投影到上一帧 + 邻域钳制的历史混合。
 //!
 //! 反投影用上一帧**未抖动**的
-//! 视图投影，再补上上一帧的抖动偏移；深度 1 附近（天空）按视线方向推远，避免把天空
+//! 视图投影，将本帧抖动采样点还原到稳定像素中心。深度 1 附近（天空）按视线方向推远，避免把天空
 //! 误判成静止几何；历史先被当前帧 3×3 邻域钳制再混合，抑制拖影。`blend = 0` 即直通
 //! 当前帧（首帧、重投影越界、相机背后），保证默认关 / 重置后的第一帧与不开 TAA 逐位
 //! 一致。
@@ -9,7 +9,7 @@
 struct TaaParams {
     inv_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
-    prev_jitter_uv: vec2<f32>,
+    jitter_uv: vec2<f32>,
     texel: vec2<f32>,
     blend: f32,
     clamp_scale: f32,
@@ -55,10 +55,12 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
         return current;
     }
     let previous_ndc = previous.xy / previous.w;
+    // 当前深度在 uv 处采样，对应无抖动坐标 uv - jitter_uv。
+    // 历史取 uv + (上一帧无抖动投影 - 本帧无抖动投影)。静止镜头下偏移应抵消。
     let previous_uv = vec2<f32>(
         previous_ndc.x * 0.5 + 0.5,
         0.5 - previous_ndc.y * 0.5,
-    ) + params.prev_jitter_uv;
+    ) + params.jitter_uv;
     if previous_uv.x < 0.0 || previous_uv.x > 1.0 || previous_uv.y < 0.0 || previous_uv.y > 1.0 {
         return current;
     }

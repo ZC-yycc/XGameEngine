@@ -94,7 +94,7 @@ pub fn jitter_projection(projection: Mat4, ndc: [f32; 2]) -> Mat4 {
 fn params_bytes(
     inv_view_proj: Mat4,
     prev_view_proj: Mat4,
-    prev_jitter_uv: [f32; 2],
+    jitter_uv: [f32; 2],
     texel: [f32; 2],
     blend: f32,
     clamp_scale: f32,
@@ -107,7 +107,7 @@ fn params_bytes(
     for value in prev_view_proj {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    for value in prev_jitter_uv {
+    for value in jitter_uv {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     for value in texel {
@@ -157,7 +157,6 @@ pub(crate) struct TaaStage {
     frame: u32,
     frames_since_reset: u32,
     jitter: [f32; 2],
-    prev_jitter: [f32; 2],
     prev_view_proj: Option<Mat4>,
     origin: xgc_world::WorldCell,
 }
@@ -200,7 +199,6 @@ impl TaaStage {
             frame: 0,
             frames_since_reset: 0,
             jitter: [0.0; 2],
-            prev_jitter: [0.0; 2],
             prev_view_proj: None,
             origin: xgc_world::WorldCell::ZERO,
         }
@@ -258,7 +256,7 @@ impl TaaStage {
     /// 解析：读当前帧颜色与深度，反投影上一帧，混合历史后写进乒乓的另一张。
     ///
     /// `view_proj` 必须是**未抖动**的相机矩阵：反投影要把它还原成"上一帧真实相机"，
-    /// 抖动偏移单独以 `prev_jitter_uv` 补进纹理坐标。
+    /// 历史纹理已经按稳定像素中心解析。重投影只需抵消本帧反投影带来的抖动。
     /// 返回本帧写好的 HDR 纹理与逻辑 pass 数（1）。
     pub(crate) fn resolve(
         &mut self,
@@ -287,7 +285,7 @@ impl TaaStage {
         let bytes = params_bytes(
             inverse.unwrap_or(IDENTITY),
             centered(self.prev_view_proj.unwrap_or(view_proj)),
-            jitter_to_uv(self.prev_jitter, size),
+            jitter_to_uv(self.jitter, size),
             texel,
             blend,
             NEIGHBORHOOD_SCALE,
@@ -358,7 +356,6 @@ impl TaaStage {
         history.write = read;
         let texture = Arc::clone(&history.textures[write]);
         self.prev_view_proj = Some(view_proj);
-        self.prev_jitter = self.jitter;
         self.frames_since_reset += 1;
         (texture, 1)
     }
