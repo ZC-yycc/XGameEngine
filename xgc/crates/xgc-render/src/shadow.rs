@@ -353,7 +353,12 @@ impl ShadowTarget {
         let device = context.device();
         {
             if !cache_hit {
-                pack_casters(&mut self.batches, items, &mut self.instance_bytes);
+                pack_casters(
+                    &mut self.batches,
+                    items,
+                    &mut self.instance_bytes,
+                    sources.rigid_groups,
+                );
             }
             sources.markers.mark_shadow("pack");
             let need = self.instance_bytes.len() as u64;
@@ -519,13 +524,24 @@ fn pack_casters(
     batches: &mut Vec<super::shadow_skin::CasterBatch>,
     items: &[DrawItem],
     bytes: &mut Vec<u8>,
+    rigid_groups: Option<&[Vec<u32>]>,
 ) {
     bytes.resize(items.len() * 64, 0);
+    let write = |record: &mut [u8], item: &DrawItem| {
+        for (word, value) in record.chunks_exact_mut(4).zip(&item.transform) {
+            word.copy_from_slice(&value.to_le_bytes());
+        }
+    };
+    if let Some(groups) = rigid_groups {
+        // 与主绘制相同的首次出现顺序。每组内部仍按持久 ID 的次序。
+        for (record, &row) in bytes.chunks_exact_mut(64).zip(groups.iter().flatten()) {
+            write(record, &items[row as usize]);
+        }
+        return;
+    }
     let pack = |dst: &mut [u8], src: &[DrawItem]| {
         for (record, item) in dst.chunks_exact_mut(64).zip(src) {
-            for (word, value) in record.chunks_exact_mut(4).zip(&item.transform) {
-                word.copy_from_slice(&value.to_le_bytes());
-            }
+            write(record, item);
         }
     };
     if batches.len() < 2

@@ -78,7 +78,12 @@ impl super::Renderer {
                 Some(bounds) => Some(bounds),
                 None => {
                     // 未分组时也只拟合本帧投射体，避免取景路径把超距分区同步读进缓存。
-                    let bounds = match self.visibility.scene_bounds() {
+                    let bounds = match self.visibility.scene_bounds().or_else(|| {
+                        self.static_draw_cache
+                            .as_ref()?
+                            .models
+                            .rigid_bounds(&self.meshes, list)
+                    }) {
                         Some(bounds) => Some(bounds),
                         None => crate::shot::model_bounds(world, &mut self.meshes, Some(list))
                             .map_err(|err| GpuError::Mesh(err.to_string()))?,
@@ -150,6 +155,10 @@ impl super::Renderer {
         }
         // 蒙皮投射体的 palette / model 并进阴影自己的竞技场，所以这里要可变的 target。
         let mut sources = crate::shadow_skin::CasterSources {
+            rigid_groups: self
+                .static_draw_cache
+                .as_ref()
+                .and_then(|c| c.models.rigid.as_deref()),
             markers: &mut self.markers,
             visibility: &self.visibility,
             meshes: &mut self.meshes,

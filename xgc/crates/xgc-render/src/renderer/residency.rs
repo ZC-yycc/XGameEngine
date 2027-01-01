@@ -94,7 +94,7 @@ impl Renderer {
             if self
                 .static_draw_cache
                 .as_ref()
-                .is_some_and(|cache| cache.models.iter().any(|m| m.as_ref() == model))
+                .is_some_and(|cache| cache.models.paths.iter().any(|m| m.as_ref() == model))
             {
                 self.static_draw_cache = None;
             }

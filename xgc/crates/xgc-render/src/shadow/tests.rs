@@ -82,7 +82,7 @@ fn caster_matrices_follow_batch_order_even_with_a_missing_mesh() {
         })
         .collect();
     let mut bytes = Vec::new();
-    super::pack_casters(&mut batches, &list.items, &mut bytes);
+    super::pack_casters(&mut batches, &list.items, &mut bytes, None);
     assert_eq!(batches.len(), 2);
     assert_eq!(batches[0].slots, 0..2);
     assert_eq!(batches[1].slots, 2..4);
@@ -92,4 +92,63 @@ fn caster_matrices_follow_batch_order_even_with_a_missing_mesh() {
         .map(|record| f32::from_le_bytes(record[48..52].try_into().unwrap()))
         .collect();
     assert_eq!(x, [1., 2., 0., 4.]);
+}
+
+#[test]
+fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
+    use crate::{draw::build_draw_list, frame_color::compose_colors, mesh::Mesh, MeshCache};
+    use xgc_world::{GlobalTransform, MeshRenderer, World};
+
+    let mut world = World::new();
+    for (i, name) in ["triangle", "cube", "triangle", "cube", "cube"]
+        .iter()
+        .enumerate()
+    {
+        let (s, c) = (i as f32 * 0.33).sin_cos();
+        world.spawn((
+            GlobalTransform {
+                position: [i as f32, -1., 2.],
+                rotation: [0., s, 0., c],
+                scale: [-1., 0.75, 2.],
+            },
+            MeshRenderer {
+                model: format!("builtin://{name}"),
+            },
+        ));
+    }
+    let mut meshes = MeshCache::new(".");
+    let mut list = build_draw_list(&world);
+    let models = compose_colors(&mut meshes, &mut list, None, true).unwrap();
+    let groups = models.rigid.as_deref().unwrap();
+    assert_eq!(groups, [vec![0, 2], vec![1, 3, 4]]);
+    let full = crate::shot::scene_bounds(&world, &mut meshes)
+        .unwrap()
+        .unwrap();
+    assert_eq!(models.rigid_bounds(&meshes, &list), Some(full));
+    let mut bytes = Vec::new();
+    super::pack_casters(&mut Vec::new(), &list.items, &mut bytes, Some(groups));
+    let expected: Vec<_> = [0, 2, 1, 3, 4]
+        .into_iter()
+        .flat_map(|i| list.items[i].transform)
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    assert_eq!(bytes, expected);
+
+    // 无缓存资格和模型自带形变两种情况都要交回逐项解析。
+    assert!(compose_colors(&mut meshes, &mut list, None, false)
+        .unwrap()
+        .rigid
+        .is_none());
+    let mut mesh = Mesh::cube();
+    mesh.morph = Some(crate::morph::MorphTargets {
+        defaults: vec![1.],
+        positions: vec![vec![[0., 3., 0.]; mesh.positions.len()]],
+        ..Default::default()
+    });
+    assert!(meshes.insert_prefetched("deforming", mesh));
+    list.items[1].model = "deforming".into();
+    assert!(compose_colors(&mut meshes, &mut list, None, true)
+        .unwrap()
+        .rigid
+        .is_none());
 }

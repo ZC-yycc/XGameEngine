@@ -59,6 +59,7 @@ pub(super) struct SkinnedShadow {
 /// 阴影 pass 要用的网格来源：三份缓存 + 贴图绑定。打成一个结构避免 `render`
 /// 参数爆表，也让"哪些缓存是投影必需的"在一处写清。
 pub(super) struct CasterSources<'a> {
+    pub(super) rigid_groups: Option<&'a [Vec<u32>]>,
     pub(super) markers: &'a mut super::renderer::CpuMarkers,
     pub(super) visibility: &'a super::visibility::Visibility,
     pub(super) meshes: &'a mut MeshCache,
@@ -74,6 +75,30 @@ pub(super) fn prepare(
     items: &[DrawItem],
     sources: &mut CasterSources<'_>,
 ) -> Result<Vec<CasterBatch>, String> {
+    if let Some(groups) = sources.rigid_groups {
+        let mut first = 0;
+        return groups
+            .iter()
+            .map(|rows| {
+                let key = &items[rows[0] as usize].model;
+                let mesh = sources
+                    .meshes
+                    .resident(key)
+                    .ok_or_else(|| format!("阴影投射体模型已离开帧缓存 {key}"))?;
+                sources
+                    .gpu_meshes
+                    .upload(context, key, mesh, sources.textures);
+                let end = first + rows.len() as u32;
+                let slots = first..end;
+                first = end;
+                Ok(CasterBatch {
+                    mesh_key: Arc::clone(key),
+                    slots,
+                    palette: None,
+                })
+            })
+            .collect();
+    }
     let mut casters: Vec<CasterBatch> = Vec::new();
     // 前一项权重为零并不保证下一项也为零，只有无形变目标的模型才能跳过解析。
     let mut reusable = false;

@@ -12,6 +12,34 @@ use super::assets::{Batch, MeshCache};
 use super::draw::DrawList;
 use super::glb::MeshError;
 
+/// 模型首次出现顺序也是主绘制的批次顺序。混合刚体另存组内的绘制序号，
+/// 由主绘制和阴影共用。单模型直接使用原列表，不建逐实例索引。
+pub(crate) struct FrameModels {
+    pub(crate) paths: Vec<Arc<str>>,
+    pub(crate) rigid: Option<Vec<Vec<u32>>>,
+}
+
+impl FrameModels {
+    pub(crate) fn rigid_bounds(
+        &self,
+        meshes: &MeshCache,
+        list: &DrawList,
+    ) -> Option<crate::shot::Bounds> {
+        use crate::shot::Bounds;
+        let mut scene = Bounds::EMPTY;
+        for (path, rows) in self.paths.iter().zip(self.rigid.as_ref()?) {
+            let local = Bounds::from_mesh(meshes.resident(path)?)?;
+            for &i in rows {
+                let placed =
+                    crate::visibility::instance_bounds(&local, list.items[i as usize].transform)?;
+                scene.union_point(placed.min);
+                scene.union_point(placed.max);
+            }
+        }
+        (!scene.is_empty()).then_some(scene)
+    }
+}
+
 /// 依次乘进 `item.color`，最后按需替换选择高亮。
 ///
 /// 材质求值顺序为**模型材质 → `.mat` 资产 → 实体覆盖**。
@@ -25,13 +53,16 @@ pub(crate) fn compose_colors(
     meshes: &mut MeshCache,
     list: &mut DrawList,
     selected: Option<EntityId>,
-) -> Result<Vec<Arc<str>>, MeshError> {
+    cacheable: bool,
+) -> Result<FrameModels, MeshError> {
     let pending = if list.single_model() {
         Vec::new()
     } else {
         meshes.pending_models(list.items.iter().map(|item| item.model.as_ref()))
     };
-    meshes.import_ordered(&pending, |batch| apply_colors(batch, list, selected))
+    meshes.import_ordered(&pending, |batch| {
+        apply_colors(batch, list, selected, cacheable)
+    })
 }
 
 // 路径在抽取时按块共享。用最近四个地址命中重复项，换块或换分配后仍按内容去重。
@@ -75,13 +106,15 @@ fn apply_colors(
     meshes: &mut Batch<'_>,
     list: &mut DrawList,
     selected: Option<EntityId>,
-) -> Result<Vec<Arc<str>>, MeshError> {
+    cacheable: bool,
+) -> Result<FrameModels, MeshError> {
     // 借用材质因子的首次访问顺序收集依赖，避免对每个实例再做一次字符串查找。
     let mut models = Vec::new();
     let mut complete = true;
     let mut mesh_cache = FrameFactors::new();
     let mut material_cache = FrameFactors::new();
-    for item in &mut list.items {
+    let mut rigid = (cacheable && !list.single_model() && !list.has_pose()).then(Vec::new);
+    for (row, item) in list.items.iter_mut().enumerate() {
         let asset = if item.material_asset.is_empty() {
             None
         } else {
@@ -89,19 +122,31 @@ fn apply_colors(
                 meshes.cache.material_factors(&item.material_asset)
             })?
         };
-        let (tint, model_metallic, model_roughness) = mesh_cache.resolve(&item.model, || {
-            // tint 是逐分量乘法，乘白色取因子不改变原运算顺序。
-            Ok(match meshes.get(&item.model)? {
-                Some(mesh) => {
-                    models.push(Arc::clone(&item.model));
-                    (mesh.tint([1.; 4]), mesh.metallic, mesh.roughness)
-                }
-                None => {
-                    complete = false;
-                    ([1.; 4], 0., 0.45)
-                }
-            })
-        })?;
+        let (tint, model_metallic, model_roughness, group) =
+            mesh_cache.resolve(&item.model, || {
+                // tint 是逐分量乘法，乘白色取因子不改变原运算顺序。
+                Ok(match meshes.get(&item.model)? {
+                    Some(mesh) => {
+                        let group = models.len();
+                        models.push(Arc::clone(&item.model));
+                        // 即使实体没有形变组件，模型本身也可能有默认权重。
+                        if mesh.morph.is_some() || mesh.positions.is_empty() {
+                            rigid = None;
+                        } else if let Some(groups) = &mut rigid {
+                            groups.push(Vec::new());
+                        }
+                        (mesh.tint([1.; 4]), mesh.metallic, mesh.roughness, group)
+                    }
+                    None => {
+                        complete = false;
+                        rigid = None;
+                        ([1.; 4], 0., 0.45, 0)
+                    }
+                })
+            })?;
+        if let Some(groups) = &mut rigid {
+            groups[group].push(row as u32);
+        }
         item.color = std::array::from_fn(|index| item.color[index] * tint[index]);
         let mut metallic = model_metallic;
         let mut roughness = model_roughness;
@@ -130,7 +175,10 @@ fn apply_colors(
     if !complete {
         models.clear();
     }
-    Ok(models)
+    Ok(FrameModels {
+        paths: models,
+        rigid,
+    })
 }
 
 #[cfg(test)]
@@ -192,7 +240,7 @@ mod tests {
         let far = [0., 0., 12.];
         let mut list =
             crate::draw::build_draw_list_for_camera(&world, near, 1., &Default::default());
-        compose_colors(&mut meshes, &mut list, None).unwrap();
+        compose_colors(&mut meshes, &mut list, None, true).unwrap();
         let mut renderer = crate::Renderer::new(meshes);
         let selected = renderer
             .resident_view_model(&world, id, Some(near))
@@ -226,7 +274,7 @@ mod tests {
         ));
         let mut list = build_draw_list(&world);
         let mut meshes = MeshCache::new(root);
-        compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
+        compose_colors(&mut meshes, &mut list, None, true).expect("合成材质失败");
         assert_eq!(list.items[0].metallic, 0.0);
         assert_eq!(list.items[0].roughness, 1.0);
     }
@@ -253,7 +301,7 @@ mod tests {
         ));
         let mut list = build_draw_list(&world);
         let mut meshes = MeshCache::new(root);
-        compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
+        compose_colors(&mut meshes, &mut list, None, true).expect("合成材质失败");
         assert_eq!(list.items[0].metallic, 0.0);
         assert_eq!(list.items[0].roughness, 0.2);
     }
@@ -281,7 +329,7 @@ mod tests {
         ));
         let mut list = build_draw_list(&world);
         let mut meshes = MeshCache::new(root);
-        compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
+        compose_colors(&mut meshes, &mut list, None, true).expect("合成材质失败");
         assert_eq!(list.items[0].metallic, 1.0);
         let asset = meshes
             .cached_material("Materials/PolishedMetal.mat")
@@ -310,7 +358,7 @@ mod tests {
         ));
         let mut list = build_draw_list(&world);
         let mut meshes = MeshCache::new(root);
-        compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
+        compose_colors(&mut meshes, &mut list, None, true).expect("合成材质失败");
         assert_eq!(list.items[0].metallic, 1.0);
         assert_eq!(list.items[0].roughness, 0.35);
     }
@@ -336,7 +384,7 @@ mod tests {
         ));
         let mut list = build_draw_list(&world);
         let mut meshes = MeshCache::new(root);
-        compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
+        compose_colors(&mut meshes, &mut list, None, true).expect("合成材质失败");
         assert_eq!(list.items[0].metallic, 0.25);
         assert_eq!(list.items[0].roughness, 0.35);
     }

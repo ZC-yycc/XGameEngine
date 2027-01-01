@@ -268,6 +268,7 @@ pub(crate) struct InstancedRequest<'a> {
     pub(crate) sample_count: u32,
     pub(crate) format: wgpu::TextureFormat,
     pub(crate) list: &'a DrawList,
+    pub(crate) rigid_groups: Option<&'a [Vec<u32>]>,
     /// 仅单模型、无形变批次在重写矩阵时已经按绘制顺序完整打包。
     pub(crate) packed: Option<&'a [u8]>,
     pub(crate) positions_only: bool,
@@ -348,6 +349,20 @@ impl RenderCache {
                 morph_weights: None,
                 instances: Vec::new(),
             }]
+        } else if let Some(groups) = request.rigid_groups {
+            groups
+                .iter()
+                .map(|rows| {
+                    let model = list.items[rows[0] as usize].model.as_ref();
+                    Group {
+                        key: Cow::Borrowed(model),
+                        source: model,
+                        pose: None,
+                        morph_weights: None,
+                        instances: rows.iter().map(|&i| &list.items[i as usize]).collect(),
+                    }
+                })
+                .collect()
         } else {
             let mut groups: HashMap<Cow<'a, str>, usize> = HashMap::new();
             let mut buckets: Vec<Group<'a>> = Vec::new();

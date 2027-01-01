@@ -154,7 +154,7 @@ pub struct Renderer {
 }
 
 struct StaticDrawCache {
-    models: Vec<Arc<str>>,
+    models: crate::frame_color::FrameModels,
     versions: Vec<u64>,
     non_transform: Vec<u64>,
     // 记录匹配的非空原型序号和行号，不持有跨帧引用。
@@ -328,7 +328,11 @@ impl Renderer {
             if world
                 .archetype_versions::<MeshRenderer>()
                 .eq(cache.versions.iter().copied())
-                && cache.models.iter().all(|model| self.meshes.touch(model))
+                && cache
+                    .models
+                    .paths
+                    .iter()
+                    .all(|model| self.meshes.touch(model))
             {
                 return Ok(Arc::clone(&cache.list));
             }
@@ -354,7 +358,7 @@ impl Renderer {
         }
         // 预取若恰好命中本帧可见模型，在这里等它落地，避免 `compose_colors` 走同步读盘。
         self.await_visible_prefetch(&list);
-        let models = compose_colors(&mut self.meshes, &mut list, selected)
+        let models = compose_colors(&mut self.meshes, &mut list, selected, cacheable)
             .map_err(|err| GpuError::Mesh(err.to_string()))?;
         if !cacheable {
             super::animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
@@ -375,7 +379,10 @@ impl Renderer {
         };
         self.visibility.rebuild(&list, mesh);
         let list = Arc::new(list);
-        if cacheable && !models.is_empty() && models.iter().all(|m| self.meshes.contains(m)) {
+        if cacheable
+            && !models.paths.is_empty()
+            && models.paths.iter().all(|m| self.meshes.contains(m))
+        {
             self.static_generation = self.static_generation.wrapping_add(1);
             self.static_draw_cache = Some(StaticDrawCache {
                 models,
@@ -554,6 +561,10 @@ impl Renderer {
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
         self.markers.upload_bytes = 0;
         let mut request = InstancedRequest {
+            rigid_groups: self
+                .static_draw_cache
+                .as_ref()
+                .and_then(|c| c.models.rigid.as_deref()),
             maps: self.surface_maps.as_ref(),
             positions_only: self
                 .static_draw_cache
