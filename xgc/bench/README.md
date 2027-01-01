@@ -1387,6 +1387,34 @@ python -B -X utf8 bench/engines/lift_shadow.py bench/evidence/pose-bounds/lv-lif
 & $exe animation_pose_matches_framing inactive_animator_keeps_unposed_bounds shadow_bounds_sample_the_primary_clip --test-threads=1
 ```
 
+### 角色优化后的动态实窗对照
+
+把上一批全档程序与本次程序分别记作 `$old`、`$new`。自 `xgc/` 在 Measure 锁下依次执行，使用全新输出目录。单模型程序不设置场景布局。第一档不传线程参数。短测逐轮反转启动顺序，混合长测也必须单独核对回读。
+
+```powershell
+python -B -X utf8 bench/engines/stability.py "$out/grid-100000" $old $new --count 100000
+foreach ($n in 175000, 200000) {
+    python -B -X utf8 bench/engines/stability.py "$out/grid-$n" $old $new --count $n --threads 8
+}
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($n in 24336, 32768) {
+    python -B -X utf8 bench/engines/window_shadows.py "$out/interleaved-$n" $old $new --identical --rounds 5 --surface-all --count $n --surface crates/xgc-render/examples/coast
+    python -B -X utf8 bench/engines/window_shadows.py "$out/interleaved-$n-long" $new --identical --long --count $n --surface crates/xgc-render/examples/coast
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+Cpu 锁下用 `python -B -X utf8 bench/engines/test_grid.py` 复核[本轮证据](evidence/pose-bounds/)，其中 `grid-lf` 和 `grid-lv` 对应上面的旧程序和新程序。
+
+复查 32,768 体尖峰时在另一次 Measure 中调换短测首发顺序，完整保存分段。GPU 区间仅在短测开启。长测另起进程，输出 `profile.jsonl`。保持无诊断正式样本和跨进程比较的失败记录。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 bench/engines/coast_trace.py "$out/device" --programs $new $old --device --thread --shadows --count 32768 --surface crates/xgc-render/examples/coast
+python -B -X utf8 bench/engines/coast_trace.py "$out/thread" --programs $new --long --thread --shadows --count 32768 --surface crates/xgc-render/examples/coast
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

@@ -3245,6 +3245,88 @@ class GridTests(unittest.TestCase):
                 self.assertEqual(len(trials), 1 if suffix == "long" else 5)
                 self.assertTrue(all(r[0] >= 60 and r[2]*60 <= 1000 for r in trials))
 
+    def test_pose_bounds_preserve_independent_moving_objects(self):
+        root = EVIDENCE / "pose-bounds"
+        pair = json.loads((root / "lv-64.jsonl").read_text().splitlines()[0])
+        sizes = (100000, 175000, 200000)
+        images = {}
+        for n in sizes:
+            case = f"lv-grid-{n}"
+            h = self.check_dynamic(f"pose-bounds/{case}", ["grid-lf", "grid-lv"],
+                                   1 if n == 100000 else 8, n, images)
+            self.assertEqual(h["default_threads"], n == 100000)
+            self.assertEqual(h["binaries"]["grid-lv"], pair["binaries"]["grid-lv"])
+            prior = EVIDENCE / f"cascade-morph/lf-grid-{n}.jsonl"
+            old, *rows = map(json.loads, prior.read_text().splitlines())
+            self.assertEqual(h["binaries"]["grid-lf"], old["binaries"]["grid-lf"])
+            for row in rows:
+                if "case" in row:
+                    self.assertEqual(row["png_sha256"], images[row["case"]])
+
+    def test_pose_bounds_preserve_interleaved_shadow_work(self):
+        root = EVIDENCE / "pose-bounds"
+        programs = json.loads((root / "lv-grid-175000.jsonl").read_text().splitlines()[0])["binaries"]
+        for n in (24336, 32768):
+            name = f"lv-interleaved-{n}"
+            pair, replay = root / f"{name}.jsonl", root / f"{name}-long.jsonl"
+            head, *rows = map(json.loads, pair.read_text().splitlines())
+            self.assertEqual(head["layout"], "interleaved")
+            self.check_shadow_windows(f"pose-bounds/{name}", list(programs), programs,
+                                      n, 5, "coast", surface_all=True)
+            work = [r["shadow_work"] for r in rows if "round" in r]
+            self.assertEqual(len(work), 10)
+            for steps in work:
+                window_shadows.check_cascades(head["layout"], steps, n, 100)
+                self.assertEqual(steps, work[0])
+            self.check_shadow_windows(f"pose-bounds/{name}-long", ["grid-lv"],
+                                      {"grid-lv": programs["grid-lv"]}, n, 1, "coast", frames=6000)
+            # 失败样本仍由严格复核器拒绝，逐条核对两个程序、相位、通道和像素。
+            diffs = {r["stem"]: r["changes"] for r in map(
+                json.loads, (root / "lv-delta.jsonl").read_text().splitlines())}
+            changes = diffs[f"interleaved-{n}"]
+            expected = ({"512-3", "1024-3"} if n == 24336 else {"512-0", "1024-0", "4096-0"})
+            self.assertEqual(set(changes), expected)
+            with self.assertRaisesRegex(ValueError, f"{len(expected)} 张长测回读与短测不一致"):
+                coast_trace.verify_replay(pair, replay)
+            short = next(row["rgba_sha256"] for row in rows if row["side"] == "grid-lv" and "errors" in row)
+            _, long, trial = map(json.loads, replay.read_text().splitlines())
+            shots = long["rgba_sha256"]
+            self.assertEqual({key for key in short if short[key] != shots[key]}, expected)
+            for key, delta in changes.items():
+                self.assertEqual(delta["hashes"], [short[key], shots[key]])
+                self.assertEqual(delta["pixels"], [[719, 150, "B", 35, 34]] if n == 24336 else
+                                 [[1176, 455, "B", 39, 38], [974, 658, "B", 200, 201]])
+            self.assertEqual(trial["late"], 2)
+            if n == 32768:
+                self.assertEqual((trial["frame_us"][255], trial["update_us"][255]), (65303, 880))
+
+    def test_interleaved_diagnostics_keep_thread_and_gpu_records(self):
+        root = EVIDENCE / "pose-bounds"
+        for label, count in (("thread", 6000), ("device", 500)):
+            path = root / f"lv-32768-{label}.jsonl"
+            samples = coast_trace.thread_samples(path)["grid-lv"]
+            self.assertEqual(len(samples), count)
+            gpu = label == "device"
+            frames = coast_trace.analyze(path, shadows=True, device=gpu)["grid-lv"]
+            self.assertEqual([s[2] for s in samples], [s[0] for s in frames])
+            source = root / ("lv-interleaved-32768.jsonl" if gpu else "lv-interleaved-32768-long.jsonl")
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            baseline, *ref = map(json.loads, source.read_text().splitlines())
+            self.assertEqual(head["binaries"], baseline["binaries"])
+            self.assertEqual(list(head["binaries"]), list(reversed(baseline["binaries"])))
+            self.assertEqual(head["surface_sha256"], baseline["surface_sha256"])
+            self.assertEqual(head["layout"], "interleaved")
+            self.assertEqual(sum(us*60 > 10**6 for us, _ in frames), 11 if gpu else 480)
+            if gpu:
+                self.assertTrue(all(phases[-4]*60 <= 10**9 for _, phases in frames))
+            else:
+                # 诊断长测与正式短测逐帧相同，正式长测的三处摘要差异仍须单独拒绝。
+                _, *ref = map(json.loads, (root / "lv-interleaved-32768.jsonl").read_text().splitlines())
+            for row in rows:
+                if "rgba_sha256" in row:
+                    other = next(r for r in ref if r["side"] == row["side"] and "rgba_sha256" in r)
+                    self.assertEqual(row["rgba_sha256"], other["rgba_sha256"])
+
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"
         probe = root / "ko-175-trace.jsonl"
