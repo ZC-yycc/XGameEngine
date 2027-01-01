@@ -10,5 +10,6 @@ mod tree;
 
 pub use control_properties::ControlType;
 pub use controls::{Button, Container, Control, NumberBox};
+pub use tree::layout::list::{ListView, VirtualList};
 pub use tree::{input, layout};
 pub use tree::{Change, WidgetId, WidgetTree};

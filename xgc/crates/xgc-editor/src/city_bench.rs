@@ -5,6 +5,7 @@ use crate::EditorState;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
+mod list;
 mod viewport;
 
 thread_local! {

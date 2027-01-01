@@ -382,7 +382,7 @@ impl WidgetTree {
         }
     }
 
-    pub(super) fn release_input(&mut self, root: WidgetId) {
+    pub(crate) fn cancel_pointer_in(&mut self, root: WidgetId) {
         if self
             .input
             .capture
@@ -390,6 +390,10 @@ impl WidgetTree {
         {
             self.cancel_pointer();
         }
+    }
+
+    pub(super) fn release_input(&mut self, root: WidgetId) {
+        self.cancel_pointer_in(root);
         if self.input.popup.is_some_and(|p| self.within(root, p.root)) {
             self.close_popup();
         }

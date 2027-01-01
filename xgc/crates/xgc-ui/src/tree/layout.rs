@@ -4,6 +4,7 @@ use crate::Container;
 
 mod arrange;
 mod geometry;
+pub mod list;
 mod measure;
 pub use geometry::*;
 pub use measure::Measure;
@@ -233,12 +234,8 @@ impl WidgetTree {
             .inset(padding, gutters(self.layout_spec(id)?, view.theme))
             .size()[i];
         let range = geometry.max_scroll[i];
-        let travel = length - thumb_length(length, range, view.theme);
-        if travel <= 0. {
-            return Ok(false);
-        }
         let mut offset = geometry.offset;
-        offset[i] = (offset[i] + delta / (travel * view.scale) * range).clamp(0., range);
+        offset[i] = drag_offset(offset[i], delta, length, range, view);
         self.scroll_to(id, offset)
     }
 
@@ -341,6 +338,15 @@ impl WidgetTree {
         self.layout.view = Some(view);
         self.update_hover(self.layout.pointer);
         Ok(stats)
+    }
+}
+
+fn drag_offset(start: f64, delta: f64, length: f64, range: f64, view: View) -> f64 {
+    let travel = length - thumb_length(length, range, view.theme);
+    if travel <= 0. {
+        start
+    } else {
+        (start + delta / (travel * view.scale) * range).clamp(0., range)
     }
 }
 
