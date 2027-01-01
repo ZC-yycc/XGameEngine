@@ -171,7 +171,7 @@ pub(super) fn plain_directory(root: &Path, relative: &str) -> bool {
     true
 }
 
-fn is_hidden_or_link(meta: &std::fs::Metadata) -> bool {
+pub(super) fn is_hidden_or_link(meta: &std::fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;
     }

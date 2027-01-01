@@ -18,18 +18,6 @@ const SLOT: Binding = Binding::Script(Some(0));
 const MID: Binding = Binding::Script(Some(1));
 const JUMPER: &str = "Scripts/Jumper.lua";
 
-fn snapshot(root: &Path) -> BTreeMap<std::path::PathBuf, (std::time::SystemTime, Vec<u8>)> {
-    xgc_asset::find_files(root, |_| true)
-        .unwrap()
-        .into_iter()
-        .map(|p| {
-            let date = fs::metadata(&p).unwrap().modified().unwrap();
-            let bytes = fs::read(&p).unwrap();
-            (p, (date, bytes))
-        })
-        .collect()
-}
-
 #[test]
 fn script_reader_late_syntax_error_fits_in_the_initial_preview_without_any_write() {
     let tmp = script_project(&[SPIN]);

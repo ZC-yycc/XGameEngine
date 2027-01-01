@@ -873,6 +873,20 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 **从空白场景复验。** 在[双场景工程](#从空目录到两个场景)的副本里，将 XGame 的 `Fox.gltf`、`Fox.bin` 和 `Texture.png` 复制到 `Resources`，不复制元数据。选中跳台关实体，设 Y 为 −0.5、三轴缩放为 0.02，添加 `render.mesh` 并选择 Fox。检查缺少世界变换时的提示。点 **添加世界变换**，撤销、重做、保存并重开。确认模型可见、世界位置与缩放正确，引用为 `Resources/Fox.gltf`，没有生成元数据。体检并打包，核对两个外链已随包导出，工程与包各运行 60 帧比较状态。
 
+## 新建 Lua 脚本
+
+当前[脚本槽回归](../../crates/xgc-editor/src/resource_ops/tests/create.rs)覆盖起草、只读预检和离开保护。临时工程 14 项，另用本树准备的只读 XGame 核对 #35 的原始绑定、文件名冲突及新名称预览。只跑临时工程时省略 `--include-ignored`。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+# XGC_SAVE_PROJECT 指向独立的 XGame 副本
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored lua_create_
+```
+
+- 只编译含顶层 `error` 的源码。修改源码使诊断失效。检查后由另一作者占名，再查文件与孤立 `.meta`，确认输入和原件不变。另验脚本根、槽位移位、清单替换与嵌套工程。`Missing/.hidden/Logic` 曾因父目录缺失而漏报，预检应拒绝且不建目录。
+- 草稿有输入时尝试切场、换工程、另存、定位引用、关闭或试玩。隐藏再打开仍保留原文。普通场景保存只提交已确认的世界。放弃确认经继续编辑、改字、隐藏或重开后失效。明确放弃才返回原槽位。
+- [存储层交接](编辑器框架重构.md#ui02-锁定回归并拆除旧框架)后复验原有 6 项。先让其他进程占用目标，再核对写入拒绝且草稿可改。创建成功只写已登记目录的原文，显式应用后才挂载。检查撤销、重做与保存重开。UI19 用独立 `XGC_WINDOWS_OUTPUT` 核对三档列表、语法检查、停靠、最大化、创建和应用。
+
 ## 展开脚本源码
 
 运行[阅读与挂载回归](../../crates/xgc-editor/src/resource_ops/tests/reader.rs)。在仓库根目录设置 `RUST_TEST_THREADS=1`。只跑临时工程时省略 `--include-ignored`。全组要求 `XGC_SAVE_PROJECT` 指向本树已准备的 XGame，输入只读，写回仅在测试副本进行。

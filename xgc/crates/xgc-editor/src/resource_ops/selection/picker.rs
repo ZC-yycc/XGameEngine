@@ -1,5 +1,5 @@
 //! 选择器由编辑会话持有。隐藏控件时可以丢弃操作标识，重新显示时从同一份选择状态取回。
-use super::{reader, Candidate, Change, Library, Picker, Selection, Target};
+use super::{create, Candidate, Change, Library, Picker, ScriptPane, Selection, Target};
 use crate::{authoring::ObjectDraft, AssetEntry, EditorState, WorldSource};
 use std::sync::Arc;
 
@@ -13,6 +13,13 @@ impl EditorState {
     }
 
     pub fn ensure_resources_ready(&self) -> Result<(), &'static str> {
+        if self
+            .resource_selection()
+            .and_then(Selection::script_draft)
+            .is_some_and(create::Draft::pending)
+        {
+            return Err(create::UNSAVED);
+        }
         if self
             .resource_selection()
             .and_then(Selection::model_input)
@@ -60,7 +67,7 @@ impl Picker {
             world: WorldSource::capture(state),
             target,
             candidate: None,
-            reader: None,
+            script: ScriptPane::Preview,
             query: String::new(),
             report: Default::default(),
             group: Default::default(),
@@ -100,8 +107,8 @@ impl Picker {
         &self,
         state: &'a mut EditorState,
     ) -> Result<&'a mut Selection, &'static str> {
-        if self.selection(state)?.reader.is_some() {
-            return Err(reader::READ_ONLY);
+        if let Some(reason) = self.selection(state)?.script.blocked() {
+            return Err(reason);
         }
         state.resource_picker.as_deref_mut().ok_or(CLOSED)
     }
@@ -113,8 +120,10 @@ impl Picker {
         if let Some(model) = selection.candidate.as_mut().and_then(|c| c.model.as_mut()) {
             model.hide();
         }
-        if let Some(reader) = selection.reader.as_mut() {
-            reader.hide();
+        match &mut selection.script {
+            ScriptPane::Preview => {}
+            ScriptPane::Reading(reader) => reader.hide(),
+            ScriptPane::Creating(draft) => draft.hide(),
         }
         Ok(())
     }
@@ -181,9 +190,13 @@ impl Picker {
                 previous.path,
             ));
         }
-        if selection.reader.is_some() {
+        if matches!(selection.script, ScriptPane::Reading(_)) {
             // 刷新重新定位到新诊断。无法读取时回到预览显示错误。
-            selection.reader = selection.script_preview().map(|_| Box::default());
+            selection.script = if selection.script_preview().is_some() {
+                ScriptPane::Reading(Box::default())
+            } else {
+                ScriptPane::Preview
+            };
         }
         state.resource_picker = Some(selection);
         Ok(())
@@ -196,7 +209,13 @@ impl Picker {
     }
 
     pub fn cancel(&self, state: &mut EditorState) -> Result<(), &'static str> {
-        self.selection(state)?;
+        if self
+            .selection(state)?
+            .script_draft()
+            .is_some_and(create::Draft::pending)
+        {
+            return Err(create::UNSAVED);
+        }
         state.resource_picker = None;
         Ok(())
     }

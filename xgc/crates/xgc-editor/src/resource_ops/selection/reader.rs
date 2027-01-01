@@ -1,5 +1,5 @@
 //! 阅读器只持有检索与定位状态。原文、诊断和提交校验共用当前候选的同一份快照。
-use super::{AssetEntry, EditorState, Library, Picker, Preview, Selection};
+use super::{AssetEntry, EditorState, Library, Picker, Preview, ScriptPane, Selection};
 use crate::resource_ops::ScriptPreview;
 use std::{ops::Range, sync::Arc};
 
@@ -57,7 +57,10 @@ impl Selection {
     }
 
     pub fn reader(&self) -> Option<Handle> {
-        Some(self.reader.as_ref()?.handle.clone())
+        match &self.script {
+            ScriptPane::Reading(reader) => Some(reader.handle.clone()),
+            _ => None,
+        }
     }
 }
 
@@ -67,8 +70,10 @@ impl Picker {
         selection
             .script_preview()
             .ok_or("Select a readable script first.")?;
-        let reader = selection.reader.insert(Box::default());
-        Ok(reader.handle.clone())
+        let reader = Session::default();
+        let handle = reader.handle.clone();
+        selection.script = ScriptPane::Reading(Box::new(reader));
+        Ok(handle)
     }
 }
 
@@ -79,9 +84,7 @@ impl Handle {
             .resource_picker
             .as_deref_mut()
             .filter(|s| {
-                s.reader
-                    .as_ref()
-                    .is_some_and(|r| Arc::ptr_eq(&self.0, &r.handle.0))
+                matches!(&s.script, ScriptPane::Reading(r) if Arc::ptr_eq(&self.0, &r.handle.0))
             })
             .ok_or(STALE)
     }
@@ -99,7 +102,7 @@ impl Handle {
     }
 
     pub fn back(&self, state: &mut EditorState) -> Result<(), &'static str> {
-        self.active(state)?.reader = None;
+        self.active(state)?.script = ScriptPane::Preview;
         Ok(())
     }
 
@@ -109,10 +112,13 @@ impl Handle {
         let Ok(Preview::Script(script)) = &c.preview else {
             return Err(STALE);
         };
+        let ScriptPane::Reading(session) = &mut s.script else {
+            return Err(STALE);
+        };
         Ok(View {
             path: c.path(),
             script,
-            session: s.reader.as_deref_mut().ok_or(STALE)?,
+            session,
         })
     }
 }

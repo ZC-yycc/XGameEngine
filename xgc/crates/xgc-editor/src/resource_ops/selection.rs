@@ -5,6 +5,7 @@ use super::{
 use crate::{authoring::ObjectDraft, WorldSource};
 use std::sync::Arc;
 
+pub mod create;
 pub mod model;
 mod picker;
 pub mod reader;
@@ -186,12 +187,29 @@ impl Target {
 #[derive(Clone)]
 pub struct Picker(Arc<()>);
 
+// 脚本槽同时只展示一个步骤。进入阅读或起草时保留列表的查询、候选与绑定目标。
+enum ScriptPane {
+    Preview,
+    Reading(Box<reader::Session>),
+    Creating(Box<create::Draft>),
+}
+
+impl ScriptPane {
+    fn blocked(&self) -> Option<&'static str> {
+        match self {
+            Self::Preview => None,
+            Self::Reading(_) => Some(reader::READ_ONLY),
+            Self::Creating(_) => Some(create::BUSY),
+        }
+    }
+}
+
 pub struct Selection {
     owner: Picker,
     world: WorldSource,
     target: Target,
     candidate: Option<Candidate>,
-    reader: Option<Box<reader::Session>>,
+    script: ScriptPane,
     query: String,
     report: References,
     group: Group,
@@ -270,8 +288,8 @@ impl Selection {
     }
 
     pub fn blocked(&self, state: &EditorState) -> Option<String> {
-        if self.reader.is_some() {
-            return Some(reader::READ_ONLY.into());
+        if let Some(reason) = self.script.blocked() {
+            return Some(reason.into());
         }
         match &self.target {
             Target::References(_) => None,
@@ -281,7 +299,7 @@ impl Selection {
     }
 
     pub fn ready(&self) -> bool {
-        self.reader.is_none()
+        self.script.blocked().is_none()
             && self.candidate().is_some_and(|c| {
                 c.identity.is_ok() && c.preview.as_ref().is_ok_and(|p| p.error().is_none())
             })

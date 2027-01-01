@@ -266,6 +266,10 @@ pub struct ScriptPreview {
 impl ScriptPreview {
     pub(crate) fn read(path: &str, file: &Path) -> Result<Self, String> {
         let source = fs::read_to_string(file).map_err(|e| format!("{path}   {e}"))?;
+        Ok(Self::check(path, source))
+    }
+
+    fn check(path: &str, source: String) -> Self {
         let error = xgc_host::check_source(path, &source).err();
         // 与 Lua 的换行规则一致。两种相邻且不同的换行符只算一行，不改动原文字节。
         let mut lines = vec![0];
@@ -274,11 +278,11 @@ impl ScriptPreview {
             let pair = breaks.next_if(|(j, next)| *j == i + 1 && *next != ch);
             lines.push(i + 1 + usize::from(pair.is_some()));
         }
-        Ok(Self {
+        Self {
             source,
             lines,
             error,
-        })
+        }
     }
 }
 

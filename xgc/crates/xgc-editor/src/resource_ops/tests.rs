@@ -1,4 +1,5 @@
 //! 用临时工程直接驱动资源选择、刷新、绑定与历史，测试不创建窗口或运行脚本。
+mod create;
 mod model;
 mod reader;
 mod references;
@@ -51,6 +52,18 @@ use crate::fixtures::resources::{
     START,
 };
 use crate::scratch::Scratch;
+
+fn snapshot(root: &Path) -> BTreeMap<std::path::PathBuf, (std::time::SystemTime, Vec<u8>)> {
+    xgc_asset::find_files(root, |_| true)
+        .unwrap()
+        .into_iter()
+        .map(|p| {
+            let date = fs::metadata(&p).unwrap().modified().unwrap();
+            let bytes = fs::read(&p).unwrap();
+            (p, (date, bytes))
+        })
+        .collect()
+}
 
 fn open(tmp: &Scratch, id: EntityId) -> EditorState {
     let mut state = EditorState::open(&tmp.0).unwrap();
