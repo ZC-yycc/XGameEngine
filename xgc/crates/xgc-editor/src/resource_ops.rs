@@ -335,13 +335,16 @@ pub struct Usage {
 }
 
 impl Usage {
-    // 必须在新场景已解析、旧草稿尚未提交或丢弃时判断。重复脚本仅比较下标和路径仍可能认错位置。
+    // 切换场景前重新核对成员来源和完整挂载序列。即使模型完全相同，原行也不能指向另一个实例成员。
     pub(crate) fn validate(&self, world: &xgc_world::World) -> Result<(), String> {
+        let key = world.key(self.entity);
+        let source = key
+            .and_then(|k| world.get::<xgc_world::PrefabInstance>(k))
+            .map(|p| (&p.source, p.source_id));
         if self.slot.in_world(world, self.entity) != Some(&self.reference)
+            || source != self.instance.as_ref().map(|(path, id)| (path, id.raw()))
             || self.mounts.as_deref().is_some_and(|paths| {
-                world
-                    .key(self.entity)
-                    .and_then(|key| world.get::<Script>(key))
+                key.and_then(|key| world.get::<Script>(key))
                     .is_none_or(|script| script.paths != paths)
             })
         {

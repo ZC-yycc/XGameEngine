@@ -761,13 +761,22 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 资源引用分组与返回
 
-在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib resource_ops::tests::references::`。这组[无窗口回归](../../crates/xgc-editor/src/resource_ops/tests/references.rs)使用临时工程。
+在仓库根目录运行[引用跳转](../../crates/xgc-editor/src/resource_ops/tests/references.rs)和[来源分组](../../crates/xgc-editor/src/resource_ops/tests/groups.rs)。设置 `XGC_SAVE_PROJECT` 指向本树已准备的 XGame 副本。去掉 `--include-ignored` 可只跑临时工程。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resource_ops::tests::references:: resource_ops::tests::groups::
+```
+
+- XGame 中 Box 有 3 条场景字段和 3 条预制体字段。展开首项到 Pillar #36，定位 #23 Middle 后返回，保留 `box` 与场景分组。两个临时工程交替打开，同一 GUID 分别命中 Box 和 Fox，再回到 Box。对照网格顶点、索引和预览，文件内容和修改时间不变。
+- 变体挂载 #55 指向基底 #16。显式覆盖即使与基底同值也要区分，另验实例改值和撤销重做。删除基底并刷新后显示 `Unknown`。换组、隐藏或刷新后，旧行不能覆盖正在查看的详情。
+- `ff7744d` 在离开确认期间替换另一场景的实例来源，旧确认仍能通过。用相同模型、相同实体分别改预制体 GUID 或源成员编号，旧行必须失效。来源替换后核对保存和放弃均拒绝，原草稿、历史和磁盘保持不变，取消后返回列表重选可继续。
 
 - 同一脚本用 GUID 和路径分别挂到第 0、2 项。定位第 2 项后，旧选择器不能再清除第 0 项。返回后保留 `sPiN` 查询和场景分组，只读查看。检查器锁在别处时，保留其对象和过滤词。
 - 草稿改挂另一脚本，确认切场期间把目标从第 0 项移至第 1 项。保存和放弃均应被拒绝。核对原场景字节、草稿和撤销记录，取消后返回再选新槽位，两条路径分别通过。刷新前的行、重开前的报告和变更身份的资源不能授权跳转。
 - 分开核对草稿、其他场景、预制体和已挂载脚本中的音频字面量。注释、动态拼接和未挂载脚本不产生可定位的音频字段。
 
-以下为 UI19 恢复后的实窗验收。沿用[资源选择工作窗口](#资源选择工作窗口)的环境变量，GPU 用例只读 XGame，其余用例使用临时工程。
+以下待 UI19 接入实窗。沿用[资源选择工作窗口](#资源选择工作窗口)的环境变量，GPU 用例只读 XGame。逐档核查实际执行的窗口用例和新截图，同名前缀的无窗口回归单独计数。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored reference_group_ resident_panels_narrow_source

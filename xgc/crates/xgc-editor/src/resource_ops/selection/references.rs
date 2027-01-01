@@ -28,14 +28,42 @@ impl Selection {
     }
 
     /// 报告按当前草稿、其他场景、预制体顺序收集。筛选只借用连续片段，不复制挂载列表。
-    pub fn usages(&self) -> &[Usage] {
+    fn rows_in(&self, group: Group) -> &[Usage] {
         let rows = self.report.rows(self.path());
-        match self.group {
+        match group {
             Group::All | Group::Bound => rows,
             Group::Scenes => &rows[..rows.partition_point(|row| !row.prefab)],
             Group::Prefabs => &rows[rows.partition_point(|row| !row.prefab)..],
             Group::Lua => &[],
         }
+    }
+
+    pub fn group_count(&self, group: Group) -> usize {
+        let bound = self.rows_in(group).len();
+        if matches!(group, Group::All | Group::Lua) {
+            bound + self.report.lua_rows(self.path()).len()
+        } else {
+            bound
+        }
+    }
+
+    pub fn usages(&self) -> &[Usage] {
+        self.rows_in(self.group)
+    }
+
+    /// 详情只持有当前报告中的行号。展开时沿本次扫描的定义查来源，不再读磁盘。
+    pub fn source_detail(&self) -> Option<&Usage> {
+        self.report.rows(self.path()).get(self.detail?)
+    }
+
+    fn check_row(&self, row: &Usage) -> Result<(), &'static str> {
+        let rows = self.usages();
+        let start = rows.first().ok_or(STALE)?.ordinal;
+        let index = row.ordinal.checked_sub(start).ok_or(STALE)?;
+        if self.detail.is_some() || !rows.get(index).is_some_and(|r| row.same_row(r)) {
+            return Err(STALE);
+        }
+        Ok(())
     }
 
     pub fn literals(&self) -> &[String] {
@@ -56,7 +84,32 @@ impl Picker {
         if matches!(group, Group::Bound | Group::Lua) && selection.slot() != Binding::Audio {
             return Err("Open audio references first.");
         }
-        selection.group = group;
+        if selection.group != group {
+            selection.detail = None;
+            selection.group = group;
+        }
+        Ok(())
+    }
+
+    pub fn inspect_source(&self, state: &mut EditorState, row: &Usage) -> Result<(), &'static str> {
+        if self.selection(state)?.stale(state) {
+            return Err(STALE);
+        }
+        let selection = self.active(state)?;
+        selection.check_row(row)?;
+        selection.detail = Some(row.ordinal);
+        Ok(())
+    }
+
+    pub fn back_to_list(&self, state: &mut EditorState, row: &Usage) -> Result<(), &'static str> {
+        let selection = self.active(state)?;
+        if !selection
+            .source_detail()
+            .is_some_and(|shown| row.same_row(shown))
+        {
+            return Err(STALE);
+        }
+        selection.detail = None;
         Ok(())
     }
 }
@@ -124,14 +177,7 @@ impl Usage {
             state.reference_return = None;
             return Ok(());
         };
-        // 只有场景引用可定位。各组里的场景行都从同一个零下标开始。
-        if !selection
-            .usages()
-            .get(self.ordinal)
-            .is_some_and(|row| self.same_row(row))
-        {
-            return Err(STALE.into());
-        }
+        selection.check_row(self)?;
         let asset = selection
             .candidate()
             .map(|c| {

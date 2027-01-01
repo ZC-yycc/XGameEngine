@@ -71,6 +71,7 @@ impl Picker {
             query: String::new(),
             report: Default::default(),
             group: Default::default(),
+            detail: None,
             revision: state.world().revision(),
         };
         selection.refresh_report(state, library, assets);
@@ -164,7 +165,9 @@ impl Picker {
             .resolve(slot, path)
             .ok_or("Choose an indexed file of the correct type.")?;
         let candidate = Candidate::read(state, library, slot, actual.to_owned());
-        self.active(state)?.candidate = Some(candidate);
+        let selection = self.active(state)?;
+        selection.detail = None;
+        selection.candidate = Some(candidate);
         Ok(())
     }
 
@@ -172,7 +175,9 @@ impl Picker {
         if matches!(self.selection(state)?.target, Target::Create(_)) {
             return Err("Open References first.");
         }
-        self.active(state)?.candidate = None;
+        let selection = self.active(state)?;
+        selection.detail = None;
+        selection.candidate = None;
         Ok(())
     }
 

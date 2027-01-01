@@ -218,6 +218,7 @@ pub struct Selection {
     query: String,
     report: References,
     group: Group,
+    detail: Option<usize>,
     revision: u64,
 }
 
@@ -287,6 +288,7 @@ impl Selection {
 
     fn refresh_report(&mut self, state: &EditorState, library: &Library, assets: &[AssetEntry]) {
         if !matches!(self.target, Target::Create(_)) {
+            self.detail = None;
             self.report = state.scan_references(self.slot(), library, assets, true);
             self.revision = state.world().revision();
         }

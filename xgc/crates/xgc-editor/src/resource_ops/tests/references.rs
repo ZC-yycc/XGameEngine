@@ -294,6 +294,9 @@ fn audio_fields_and_mounted_literals_never_mix_with_dynamic_or_commented_paths()
     let view = picker.selection(&state).unwrap();
     assert_eq!(view.usages().len(), 1);
     assert_eq!(view.literals(), ["Scripts/fx.lua"]);
+    assert_eq!(view.group_count(Group::All), 2);
+    assert_eq!(view.group_count(Group::Bound), 1);
+    assert_eq!(view.group_count(Group::Lua), 1);
     let field = row(&state, 0);
     picker.filter(&mut state, Group::Bound).unwrap();
     assert!(picker.selection(&state).unwrap().literals().is_empty());
