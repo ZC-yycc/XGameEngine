@@ -52,6 +52,10 @@ pub(super) struct HdrStage {
 }
 
 impl HdrStage {
+    pub(super) fn scene_source(&self) -> Option<&wgpu::Texture> {
+        self.target.as_ref().map(|target| target.texture.as_ref())
+    }
+
     pub(super) fn new(context: &GpuContext) -> Self {
         let texture_layout =
             context

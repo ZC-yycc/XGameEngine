@@ -477,7 +477,10 @@ impl GpuContext {
         Ok(pixels)
     }
 
-    fn map_readback<'a>(&self, buffer: &'a wgpu::Buffer) -> Result<wgpu::BufferView<'a>, GpuError> {
+    pub(crate) fn map_readback<'a>(
+        &self,
+        buffer: &'a wgpu::Buffer,
+    ) -> Result<wgpu::BufferView<'a>, GpuError> {
         let slice = buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {

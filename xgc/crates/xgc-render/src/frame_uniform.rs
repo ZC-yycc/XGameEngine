@@ -104,7 +104,7 @@ impl FrameLighting {
     }
 
     /// 按 WGSL `Frame` 的字段顺序打包；不足 16 字节的部分用 0 补齐。
-    fn write(&self, view_proj: Mat4, bytes: &mut Vec<u8>) {
+    pub(crate) fn write(&self, view_proj: Mat4, bytes: &mut Vec<u8>) {
         for value in view_proj {
             bytes.extend_from_slice(&value.to_le_bytes());
         }

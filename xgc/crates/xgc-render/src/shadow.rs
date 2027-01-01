@@ -296,6 +296,10 @@ impl ShadowTarget {
         &frame.bind
     }
 
+    pub(crate) fn caster_bytes(&self) -> &[u8] {
+        &self.instance_bytes
+    }
+
     /// 主 pass 采样用：`(深度图视图, 比较采样器)`；没有阴影时用 1×1 假图。
     pub(crate) fn sample_source(&self, enabled: bool) -> (&wgpu::TextureView, &wgpu::Sampler) {
         let view = if enabled {

@@ -264,6 +264,15 @@ fn main() {
         let mut points = Vec::with_capacity(if trace { end * 16 } else { 0 });
         let mut uploaded = Vec::with_capacity(if trace { end } else { 0 });
         let shots = [1024, 0, 512, 4096];
+        let probe = std::env::var("XGC_GRID_PROBE").ok();
+        if let Some(key) = &probe {
+            assert!(
+                mixed
+                    && shots
+                        .iter()
+                        .any(|size| *size != 0 && (0..4).any(|f| *key == format!("{size}-{f}")))
+            );
+        }
         for frame in 0..end + if mixed { shots.len() * 4 } else { 1 } {
             let now = Instant::now();
             let capture = frame >= end;
@@ -317,9 +326,30 @@ fn main() {
                 points.push((frame, "acquire", now.elapsed().as_nanos()));
                 renderer.begin_cpu_markers();
             }
-            let stats = renderer
-                .render_game(&gpu, &target.texture, &world, &text)
-                .unwrap();
+            let stats = if capture
+                && probe
+                    .as_ref()
+                    .is_some_and(|key| *key == format!("{size}-{f}"))
+            {
+                let (stats, planes) = renderer
+                    .probe_rigid_game(&gpu, &target.texture, &world, &text)
+                    .unwrap();
+                assert_eq!(planes.shadow_size, size);
+                for (name, bytes) in [
+                    ("frame", planes.frame),
+                    ("instances", planes.instances),
+                    ("casters", planes.casters),
+                    ("depth", planes.depth),
+                    ("hdr", planes.hdr),
+                ] {
+                    fs::write(dir.join(format!("{n}-{size}-{f}.{name}")), &bytes).unwrap();
+                }
+                stats
+            } else {
+                renderer
+                    .render_game(&gpu, &target.texture, &world, &text)
+                    .unwrap()
+            };
             if measure {
                 for &(name, at) in renderer.end_cpu_markers() {
                     points.push((frame, name, at.duration_since(now).as_nanos()));

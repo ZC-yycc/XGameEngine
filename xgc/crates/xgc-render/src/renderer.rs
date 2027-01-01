@@ -34,6 +34,8 @@ mod material_worker;
 pub(crate) use markers::CpuMarkers;
 mod picking;
 pub use picking::{view_segment, PickHit};
+mod replay;
+pub use replay::RigidFrameProbe;
 pub use surface::MaterialUpdateStats;
 mod residency;
 mod rigid;
@@ -501,6 +503,9 @@ impl Renderer {
                 self.shadow_settings.cascade_blend,
             )
             .with_point_shadow(point_shadow);
+        if let Some(bytes) = &mut self.markers.probe_frame {
+            lighting.write(view_proj, bytes);
+        }
         let shadow_target = self.shadow.as_ref().unwrap();
         let (shadow_view, shadow_sampler) = shadow_target.sample_source(shadow_matrix.is_some());
         let point_shadow_view = shadow_target.point_shadow_source(point_shadow.is_some());

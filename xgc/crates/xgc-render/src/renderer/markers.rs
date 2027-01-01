@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct CpuMarkers {
+    pub(super) probe_frame: Option<Vec<u8>>,
     pub(crate) upload_bytes: usize,
     pub(crate) rebuilt_items: usize,
     pub(crate) main_groups: usize,

@@ -1,0 +1,149 @@
+"""固定相机运动与海岸材质，用不同帧数和线程数重放同一相位。只比图，不计时。"""
+import argparse
+import json
+import os
+import struct
+from pathlib import Path
+from unittest.mock import patch
+
+import run
+import window_shadows as shots
+from parallel import check_workers, digest
+
+PLANES = ("frame", "instances", "casters", "depth", "hdr")
+KEYS = {f"{s}-{f}" for s in shots.SIZES for f in shots.PHASES}
+
+
+def plane_sizes(count, key):
+    size = int(key.split("-")[0])
+    if key not in KEYS or not size:
+        raise ValueError("需要带方向光阴影的回读相位")
+    return dict(zip(PLANES, (None, (count + 1)*96, (count + 1)*64, size*size*16,
+                             1280*720*8), strict=True))
+
+
+def planes(folder, count, key):
+    result = {}
+    for tag, length in plane_sizes(count, key).items():
+        path = folder / f"{count}-{key}.{tag}"
+        actual = path.stat().st_size
+        if (length is not None and actual != length) or actual == 0 or actual % 16:
+            raise ValueError(f"{tag} 字节数异常 {actual}")
+        result[tag] = [actual, digest(path)]
+    return result
+
+
+def hdr_delta(left, right):
+    """保留半精度编码和实际值，可辨别相邻可表示值跨过显示量化边界的情况。"""
+    a, b = left.read_bytes(), right.read_bytes()
+    if len(a) != 1280*720*8 or len(b) != len(a):
+        raise ValueError("HDR 回读尺寸错误")
+    pixels = []
+    for base in range(0, len(a), 4096):
+        if a[base:base+4096] == b[base:base+4096]:
+            continue
+        for offset in range(base, min(base + 4096, len(a)), 2):
+            if a[offset:offset+2] == b[offset:offset+2]:
+                continue
+            bits = [struct.unpack_from("<H", x, offset)[0] for x in (a, b)]
+            values = [struct.unpack_from("<e", x, offset)[0] for x in (a, b)]
+            pixels.append([offset//8 % 1280, offset//8//1280, "RGBA"[offset//2 % 4], bits, values])
+    return dict(hashes=[digest(left), digest(right)], pixels=pixels)
+
+
+def capture(root, exe, surface, count, trials, key):
+    root.mkdir(parents=True)
+    binary = digest(exe)
+    material = shots.surface_digest(surface)
+    with patch.dict(run.PROGRAMS, xgc=exe.resolve()), patch.dict(os.environ), (
+            root / "probe.jsonl").open("x", encoding="utf8", newline="\n") as out:
+        os.environ.pop("XGC_GRID_TRACE", None)
+        os.environ.pop("XGC_GRID_PROBE", None)
+        if key:
+            os.environ["XGC_GRID_PROBE"] = key
+        for i, (n, threads) in enumerate(trials):
+            if digest(exe) != binary or shots.surface_digest(surface) != material:
+                raise ValueError("程序或测试材质变化")
+            folder = root / f"{i}-{exe.stem}-{n}-{threads}"
+            plan = shots.plan(count, n)
+            report = run.run(folder, "xgc", plan, 380, threads, surface=surface)
+            if digest(exe) != binary or shots.surface_digest(surface) != material:
+                raise ValueError("程序或测试材质变化")
+            workers = json.loads((folder / f"{count}-3.workers").read_text())
+            check_workers(f"{count}-3", workers, threads, n)
+            images = {k: digest(folder / f"{count}-{k}.rgba") for k in sorted(KEYS)}
+            row = dict(program=exe.stem, sha256=binary, surface_sha256=material,
+                       plan=plan, device=report["device"], rgba_sha256=images)
+            if key:
+                row.update(key=key, planes=planes(folder, count, key))
+            print(json.dumps(row, separators=(",", ":")), file=out, flush=True)
+            print("回读", n, threads, images[key or "512-0"], flush=True)
+
+
+def compare(source, reference):
+    meta, *trials = map(json.loads, reference.read_text(encoding="utf8").splitlines())
+    count = meta["bodies"]
+    refs = [t["rgba_sha256"] for t in trials if "rgba_sha256" in t]
+    if (not meta["identical"] or not meta["surface_all"] or len(refs) != len(meta["binaries"])
+            or not refs or set(refs[0]) != KEYS or any(r != refs[0] for r in refs)):
+        raise ValueError("短测对照不一致")
+    rows = list(map(json.loads, source.read_text(encoding="utf8").splitlines()))
+    if not rows:
+        raise ValueError("没有诊断记录")
+    first = rows[0]
+    if meta["binaries"].get(first["program"], first["sha256"]) != first["sha256"]:
+        raise ValueError("与短测同名的程序内容发生变化")
+    changes = []
+    for row in rows:
+        frames = int(row["plan"].split()[-1])
+        if (row["sha256"] != first["sha256"] or row["program"] != first["program"]
+                or row["surface_sha256"] != meta["surface_sha256"]
+                or frames < 1 or row["plan"] != shots.plan(count, frames)
+                or row["device"].rsplit(" threads=", 1)[0] != first["device"].rsplit(" threads=", 1)[0]
+                or set(row["rgba_sha256"]) != KEYS or row.get("key") != first.get("key")
+                or ("key" in row) != ("planes" in row)):
+            raise ValueError("诊断输入或回读不一致")
+        changed = []
+        if "key" in first:
+            if first["key"] not in KEYS or set(row["planes"]) != set(PLANES):
+                raise ValueError("场景中间结果不完整")
+            for k, expected in plane_sizes(count, row["key"]).items():
+                length, sha = row["planes"][k]
+                if (length <= 0 or length % 16 or length != first["planes"][k][0]
+                        or (expected is not None and length != expected) or len(sha) != 64):
+                    raise ValueError("场景中间结果与工作量不符")
+            changed = [k for k in PLANES if row["planes"][k] != first["planes"][k]]
+        images = sorted(k for k in KEYS if row["rgba_sha256"][k] != refs[0][k])
+        changes.append((frames, int(row["device"].split("threads=")[-1]), changed, images))
+    return changes
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("path", type=Path)
+    p.add_argument("reference", type=Path, help="两端相同作者材质的短测记录")
+    p.add_argument("--exe", type=Path)
+    p.add_argument("--surface", type=Path)
+    p.add_argument("--key", help="采样分辨率和相位，如 512-0")
+    p.add_argument("--runs", nargs="+", help="依次指定帧数和线程，如 100/8 6000/8")
+    p.add_argument("--hdr-delta", nargs=2, type=Path, help="逐通道比较这两份 HDR 读回并打印差异")
+    args = p.parse_args()
+    src = args.path
+    if args.exe:
+        if not args.runs or not args.surface:
+            p.error("采集需要场景材质和帧数线程清单")
+        count = json.loads(args.reference.read_text().splitlines()[0])["bodies"]
+        capture(src, args.exe, args.surface, count,
+                [tuple(map(int, trial.split("/"))) for trial in args.runs], args.key)
+        src = src / "probe.jsonl"
+    results = compare(src, args.reference)
+    if args.hdr_delta:
+        delta = hdr_delta(*args.hdr_delta)
+        records = list(map(json.loads, src.read_text(encoding="utf8").splitlines()))
+        if not set(delta["hashes"]) <= {r["planes"]["hdr"][1] for r in records}:
+            raise ValueError("HDR 文件与本组记录不符")
+        print(json.dumps(delta, separators=(",", ":"), allow_nan=False))
+    for sample in results:
+        print(*sample)
+    if any(planes_changed or images for _, _, planes_changed, images in results):
+        raise SystemExit(1)

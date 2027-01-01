@@ -144,6 +144,37 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
     let mut live = renderer();
     let mut previous = draw(&mut live, &world, false);
     assert_eq!(live.last_batch_rebuilds().0, 3);
+    // 诊断必须保留正常游戏的颜色，命中静态缓存时也能取回同一组投射体。
+    {
+        let mut probe = renderer();
+        let text = xgc_asset::localization::GameText::default();
+        let take = |r: &mut Renderer, w: &World| r.probe_rigid_game(&gpu, &target, w, &text);
+        let (_, first) = take(&mut probe, &world).unwrap();
+        assert!(previous == gpu.read_texture_rgba8(&target, 160, 120).unwrap());
+        assert_eq!(first.instances.len(), 3 * 96);
+        assert_eq!(first.casters.len(), 3 * 64);
+        assert_eq!(first.hdr.len(), 160 * 120 * 8);
+        assert_eq!(first.shadow_size, 512);
+        assert_eq!(first.depth.len(), 4 * 512 * 512 * 4);
+        assert!(first.depth.chunks_exact(4).any(|d| {
+            let z = f32::from_le_bytes(d.try_into().unwrap());
+            (0.0..1.0).contains(&z)
+        }));
+        let (_, second) = take(&mut probe, &world).unwrap();
+        assert_eq!(probe.last_instance_upload_bytes(), 0);
+        assert!(first.instances == second.instances && first.casters == second.casters);
+        assert!(
+            first.frame == second.frame && first.depth == second.depth && first.hdr == second.hdr
+        );
+        let mut without_shadow = env.clone();
+        without_shadow.lights[0].casts_shadow = false;
+        world.set_environment(without_shadow);
+        assert!(take(&mut probe, &world).is_err());
+        world.set_environment(env.clone());
+        let (_, restored) = take(&mut probe, &world).unwrap();
+        assert!(first.frame == restored.frame && first.depth == restored.depth);
+        assert!(previous == gpu.read_texture_rgba8(&target, 160, 120).unwrap());
+    }
     for step in 0..4 {
         match step {
             0 => {
