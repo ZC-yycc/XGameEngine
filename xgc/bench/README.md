@@ -1145,6 +1145,23 @@ python -B -X utf8 bench/engines/taa_mixed.py $mixed --programs $oldMixed $newMix
 
 [混合场景](../crates/xgc-render/tests/mixed_motion.rs)另起进程启用 TAA，880 个运动体和一面接影墙，三种模型、四种材质参数、四级 512² 阴影，1280×720。每轮预热 24 帧再测 100 帧，墙钟包含每帧 GPU 等待，单独报告 TAA 设备时间。计时结束才读取末帧场景 HDR 和显示结果。两版 HDR、投射工作量与同版输出分别要求一致。独占计时脚本只给原版时先量一轮，给两个程序时交替五对。
 
+### 投射体端点与显示取整
+
+从 `xgc/` 按[同机互斥](../../tools/README.md#同机验证互斥)逐次执行，正式和带探针的实窗都选 `Measure`，渲染库 GPU 测试选 `Window`。沿用[局部变换登记与运动斜边](#局部变换登记与运动斜边)的两版 Release 程序与混合档。下例中 `$old` 与 `$new` 指向两份实窗程序，`$shots` 指向原版参与的同布局、同材质 24,336 体五对短测 `samples.jsonl`，`$trace` 和 `$view` 分别为新的输出目录。各命令单独检查退出码。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 bench/engines/coast_trace.py $trace --programs $old $new --surface crates/xgc-render/examples/coast --count 32768 --shadows --device --packing
+python -B -X utf8 bench/engines/coast_probe.py $view $shots --exe $old --surface crates/xgc-render/examples/coast --key 1024-3 --layers --runs 100/8 6000/8 6000/8
+Remove-Item Env:XGC_GRID_LAYOUT
+$env:RUST_TEST_THREADS = '1'
+cargo test --locked -p xgc-render --lib half_float_to_srgb -- --nocapture
+```
+
+`coast_trace.py` 也接受已归档的 `profile.jsonl` 加 `--device --packing`。先按工作线程排序并拒绝重叠，在全帧首个任务开始至最后一个结束之间，分别统计每个线程的首任务前、写入求盒、任务内合并、相邻任务间和末任务后。未接到任务的线程计入首任务前。五段总和必须等于任务跨度的八倍。输出先逐帧除以八，再对每段取中位，不能相加推算整帧。
+
+分层重放发现差异时 `coast_probe.py` 以非零状态退出。保留 `probe.jsonl`，传 `--hdr-delta` 和同一相位两份原始 `.hdr`，逐像素对照 `.rgba`。离屏测试将 0 到 0x3cff 的半精度位型直接送入同一条显示转换管线，关闭曲线和光晕，曝光为 1。每条 `XGC_SRGB` 之后的 JSON 按 0 到 255 顺序记录设备首次输出该值时的输入位型。按不大于输入的最大阈值还原该机的字节结果。两种目标格式分别记录，不能用其他设备的阈值替换。整图摘要仍严格比较。[本轮证据](evidence/caster-endpoints)由 `python -B -X utf8 bench/engines/test_grid.py` 复核。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
