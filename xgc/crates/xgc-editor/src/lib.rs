@@ -152,6 +152,7 @@ pub struct EditorState {
     reference_return: Option<Box<resource_ops::selection::Trail>>,
     /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
     project_context: Arc<()>,
+    opened_project: Option<Box<scene_ops::project::Opened>>,
     project_copy: Option<Box<scene_ops::copy::Session>>,
     views: scene_ops::views::Session,
     /// 单世界没有项目声明，只有独立组件目录。
@@ -191,6 +192,7 @@ impl EditorState {
             resource_picker: None,
             reference_return: None,
             project_context: Arc::new(()),
+            opened_project: None,
             project_copy: None,
             views: Default::default(),
             registry: world.registry(),
@@ -298,6 +300,13 @@ impl EditorState {
             bytes,
         });
         if let Some((session, scene)) = binding {
+            state.opened_project = Some(Box::new(scene_ops::project::Opened {
+                location: scene_ops::project::Location::read(
+                    session.manifest_path(),
+                    session.manifest().name.clone(),
+                ),
+                replaced: None,
+            }));
             state.project = Some(session);
             state.scene = Some(scene);
         }

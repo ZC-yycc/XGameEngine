@@ -1,7 +1,7 @@
 //! 最近工程只读取清单。查询不改历史，只有明确操作才能更新固定项或发起打开。
 use super::{
     display_path,
-    project::{Action, Identity, ProjectRequest},
+    project::{current_manifest, folder_label, Action, Identity, ProjectRequest},
 };
 use crate::EditorState;
 use std::path::{Path, PathBuf};
@@ -22,14 +22,32 @@ impl Recent {
         }
     }
 
-    pub fn matches(&self, query: &str) -> bool {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn folder(&self) -> &str {
+        self.info
+            .as_ref()
+            .map_or(&self.path, |item| item.location.folder())
+    }
+
+    pub fn label(&self, recent: &List, fits: impl FnMut(&str) -> bool) -> String {
+        match &self.info {
+            Ok(item) => item.location.label(recent, fits),
+            Err(_) => folder_label(self.folder(), None, recent, fits),
+        }
+    }
+
+    fn matches(&self, query: &str) -> bool {
         query.is_empty()
             || self.path.to_lowercase().contains(query)
             || match &self.info {
                 Ok(identity) => {
-                    identity.name.to_lowercase().contains(query)
-                        || identity.kind.to_lowercase().contains(query)
-                        || identity.game.as_str().contains(query)
+                    identity.location.name().to_lowercase().contains(query)
+                        || identity.location.folder().to_lowercase().contains(query)
+                        || identity.location.kind().to_lowercase().contains(query)
+                        || identity.game.as_str().to_lowercase().contains(query)
                 }
                 Err(status) => status.to_lowercase().contains(query),
             }
@@ -101,27 +119,35 @@ impl List {
         })
     }
 
-    pub fn paths(&self) -> impl Iterator<Item = &PathBuf> {
-        self.items.iter().map(|row| &row.root)
+    pub fn matching(&self, query: &str) -> impl Iterator<Item = &Recent> {
+        let query = query.trim().to_lowercase();
+        self.items.iter().filter(move |row| row.matches(&query))
+    }
+
+    pub(super) fn folders(&self) -> impl Iterator<Item = &str> {
+        self.items.iter().map(Recent::folder)
     }
 }
 
 impl EditorState {
-    pub fn remember_project(
-        &self,
-        history: &mut RecentProjects,
-        replaced: Option<&Path>,
-    ) -> Result<(), String> {
-        // 会话根目录保留用户输入的路径，最近列表只写入已校验清单所在的真实目录。
-        if let Some(root) = self
-            .project
-            .as_ref()
-            .and_then(|p| p.manifest_path().parent())
-        {
-            history
-                .remember(Path::new(&display_path(root)), replaced)
-                .map_err(|err| format!("Project open. Could not save recent projects. {err}"))?;
+    pub fn remember_project(&mut self, history: &mut RecentProjects) -> Result<(), String> {
+        let (Some(project), Some(open)) = (&self.project, &mut self.opened_project) else {
+            return Ok(());
+        };
+        let current = current_manifest(project)?;
+        if current.name != open.location.name() {
+            return Err("Project changed. Reopen it before updating Recent Projects.".into());
         }
+        // 定位成功后原目录仍可能恢复。只允许移除同一清单的别名或仍不可用的旧目录。
+        if open.replaced.as_ref().is_some_and(|old| {
+            Identity::read(old).is_ok_and(|item| !project.matches_manifest_path(&item.file))
+        }) {
+            return Err("The original project is available again. Refresh Recent Projects.".into());
+        }
+        history
+            .remember(Path::new(open.location.folder()), open.replaced.as_deref())
+            .map_err(|_| "Project open. Could not save recent projects. Check the history file.")?;
+        open.replaced = None;
         Ok(())
     }
 }

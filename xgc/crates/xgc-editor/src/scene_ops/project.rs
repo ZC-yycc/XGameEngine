@@ -6,6 +6,10 @@ use xgc_base::GameId;
 use xgc_store::ProjectSession;
 use xgc_world::World;
 mod collect;
+mod location;
+pub(super) use location::folder_label;
+pub use location::Location;
+pub(crate) use location::Opened;
 
 pub type Preview = Result<(PathBuf, String), &'static str>;
 
@@ -71,7 +75,7 @@ pub enum Action {
     },
 }
 
-pub fn project_kind(manifest: &Path) -> &'static str {
+fn project_kind(manifest: &Path) -> &'static str {
     let root = manifest.parent().unwrap_or(manifest);
     if xgc_store::project::containing_release(manifest).is_some() {
         "Build copy"
@@ -84,10 +88,9 @@ pub fn project_kind(manifest: &Path) -> &'static str {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Identity {
-    file: PathBuf,
+    pub(super) file: PathBuf,
     pub(crate) game: GameId,
-    pub(crate) name: String,
-    pub(crate) kind: &'static str,
+    pub(crate) location: Location,
     pub(crate) entry: String,
     world: String,
 }
@@ -105,9 +108,8 @@ impl Identity {
         }
         let data = xgc_store::load_project(&file).map_err(|_| "Invalid")?;
         Ok(Self {
-            kind: project_kind(&file),
+            location: Location::read(&file, data.name),
             file,
-            name: data.name,
             game: data.game_id,
             world: data
                 .scene_catalog
@@ -131,11 +133,10 @@ impl Identity {
             .ok_or("Expected a project manifest.")?;
         let manifest = session.manifest();
         if self.game != manifest.game_id
-            || self.name != manifest.name
+            || next.project_location() != Some(&self.location)
             || self.entry != manifest.scene_catalog.entry_scene
             || self.world != session.entry_scene()
             || self.file != session.manifest_path()
-            || self.kind != project_kind(session.manifest_path())
         {
             return Err("Project changed. Cancel and review the location.".into());
         }
@@ -189,6 +190,12 @@ impl ProjectRequest {
                     state.save_draft(draft)?;
                     next = identity.open(path)?;
                 }
+                // 只有实际打开的会话才能替换点击时的历史项，不能再由界面补传路径。
+                let open = next
+                    .opened_project
+                    .as_mut()
+                    .ok_or("Expected a project manifest.")?;
+                open.replaced = replaced.clone();
                 next
             }
             Action::Create { first, template } => {

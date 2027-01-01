@@ -95,6 +95,14 @@ impl Export {
         state.project.as_ref().ok_or("Open a project first.")
     }
 
+    pub fn source<'a>(
+        &self,
+        state: &'a EditorState,
+    ) -> Result<&'a crate::scene_ops::project::Location, &'static str> {
+        self.session(state)?;
+        state.project_location().ok_or("Open a project first.")
+    }
+
     pub fn edit_profile(&mut self) {
         if !self.running() && self.draft.is_none() {
             self.draft = self.document.as_ref().map(|d| d.profile().clone());
@@ -194,12 +202,16 @@ impl Export {
         }
         let mut cmd = Command::new(cli);
         cmd.creation_flags(0x08000000);
+        let source = session
+            .manifest_path()
+            .parent()
+            .ok_or("Missing project folder.")?;
         match action {
             Action::Check => {
-                cmd.arg("check").arg(session.root()).arg("--editor-report");
+                cmd.arg("check").arg(source).arg("--editor-report");
             }
             Action::Build => {
-                cmd.arg("export-game").arg(session.root());
+                cmd.arg("export-game").arg(source);
                 let output = self.path.trim();
                 if !output.is_empty() {
                     if !Path::new(output).is_absolute() {

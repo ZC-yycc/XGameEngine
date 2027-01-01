@@ -8,6 +8,8 @@ use crate::scene_ops::{
 };
 use xgc_store::project::RecentProjects;
 
+mod location;
+
 fn form(path: &Path) -> ProjectForm {
     let mut form = ProjectForm::default();
     form.drop_path(path);
@@ -104,19 +106,15 @@ fn filter_pin_relocate_and_reopen_only_the_selected_root() {
         fs::create_dir(&parent).unwrap();
         let root = parent.join("一个游戏");
         create(&root, Template::Empty)
-            .remember_project(&mut history, None)
+            .remember_project(&mut history)
             .unwrap();
         root
     });
     let mut list = List::default();
     list.load(&history);
-    let matching: Vec<_> = list
-        .items
-        .iter()
-        .filter(|row| row.matches("alpha"))
-        .collect();
+    let matching: Vec<_> = list.matching("alpha").collect();
     assert_eq!(matching.len(), 1);
-    assert!(matching[0].matches("standalone"));
+    assert_eq!(list.matching("standalone").count(), 2);
     let old = matching[0].root.clone();
     list.pin(&mut history, &old, true).unwrap();
     let moved = tmp.0.join("新址");
@@ -133,7 +131,7 @@ fn filter_pin_relocate_and_reopen_only_the_selected_root() {
     let request = form.submit(form.request().unwrap()).unwrap();
     let mut state = EditorState::default();
     request.open_clean(&mut state).unwrap();
-    state.remember_project(&mut history, Some(&old)).unwrap();
+    state.remember_project(&mut history).unwrap();
     let saved = RecentProjects::at(file);
     assert_eq!(saved.roots().len(), 2);
     assert!(!saved.roots()[0]
@@ -160,7 +158,7 @@ fn change_of_entry_world_rejects_open_and_pin_before_writing() {
     let file = tmp.0.join("recent.txt");
     let mut history = RecentProjects::at(file.clone());
     create(&root, Template::Empty)
-        .remember_project(&mut history, None)
+        .remember_project(&mut history)
         .unwrap();
     let target = history.roots()[0].clone();
     let recent = fs::read(&file).unwrap();
