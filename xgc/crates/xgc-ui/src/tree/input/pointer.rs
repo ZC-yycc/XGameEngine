@@ -74,6 +74,7 @@ impl WidgetTree {
         }
         if hit.part == Part::Body && !self.binding(hit.widget).is_some_and(|b| b.draggable) {
             self.set_focus(self.focusable(hit.widget).then_some(hit.widget));
+            self.point_field(hit.widget, point, false);
         }
         self.input.capture = Some(Press {
             end: None,
@@ -112,12 +113,18 @@ impl WidgetTree {
         self.drag_threshold(point);
         if let Some(target) = self.captured().or_else(|| self.pointer_hit(point)) {
             let handled = self.send(target, Action::Move(point));
+            if !handled && self.captured().is_some() && target.part == Part::Body {
+                self.point_field(target.widget, point, true);
+            }
             return handled || self.captured().is_some() || self.popup().is_some();
         }
         self.popup().is_some()
     }
 
     pub fn wheel(&mut self, point: [f32; 2], delta: [f32; 2]) -> bool {
+        if self.menu_wheel(delta[1]) {
+            return true;
+        }
         self.pointer_hit(point)
             .is_some_and(|h| self.send(h, Action::Scroll(delta)))
             || self.popup().is_some()
@@ -245,7 +252,7 @@ impl WidgetTree {
                 .input
                 .clicks
                 .twice(p.hit, end.point, end.seconds, 0.4, distance);
-            self.send(p.hit, Action::Activate { double });
+            self.activate(p.hit, double);
         }
         true
     }

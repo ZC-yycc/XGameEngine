@@ -35,6 +35,8 @@ impl Clipboard for DesktopClipboard {
 }
 
 pub struct Draft {
+    line: Option<(std::rc::Rc<crate::text::TextLayout>, [f32; 2])>,
+    error: Option<String>,
     text: String,
     anchor: usize,
     cursor: usize,
@@ -45,6 +47,9 @@ pub struct Draft {
 }
 
 impl Draft {
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -66,6 +71,8 @@ impl Draft {
     }
 
     pub(super) fn replace(&mut self, value: &str) {
+        self.line = None;
+        self.error = None;
         let range = self.selection();
         let end = range.start + value.len();
         self.text.replace_range(range, value);
@@ -146,6 +153,33 @@ impl Draft {
 }
 
 impl WidgetTree {
+    pub(in crate::tree) fn field_layout(
+        &mut self,
+        layout: std::rc::Rc<crate::text::TextLayout>,
+        origin: [f32; 2],
+        area: Pixels,
+    ) {
+        if let Some(d) = self.input.draft.as_mut() {
+            d.area = Some(area);
+            d.line = (!d.composing()).then_some((layout, origin));
+        }
+    }
+    pub(super) fn point_field(&mut self, id: WidgetId, point: [f32; 2], extend: bool) {
+        if self.focused() != Some(id) {
+            return;
+        }
+        let Some(d) = self.draft().filter(|d| !d.composing()) else {
+            return;
+        };
+        let Some((layout, origin)) = &d.line else {
+            return;
+        };
+        let Some(hit) = layout.hit([point[0] - origin[0], point[1] - origin[1]]) else {
+            return;
+        };
+        let anchor = if extend { d.anchor } else { hit.byte };
+        let _ = self.select_text(anchor, hit.byte);
+    }
     pub fn draft(&self) -> Option<&Draft> {
         self.input.draft.as_ref()
     }
@@ -161,6 +195,8 @@ impl WidgetTree {
         let restore = self.focused().filter(|&old| old != id);
         self.focus(Some(id))?;
         self.input.draft = Some(Draft {
+            line: None,
+            error: None,
             text,
             anchor: 0,
             cursor: 0,
@@ -200,12 +236,21 @@ impl WidgetTree {
         d.area
             .or_else(|| self.geometry(self.focused()?).map(|g| g.visible))
     }
-    pub(super) fn finish_edit(&mut self, submit: bool, restore: bool) {
-        let Some(d) = self.input.draft.take() else {
-            return;
+    pub(super) fn finish_edit(&mut self, submit: bool, restore: bool) -> bool {
+        let Some(mut d) = self.input.draft.take() else {
+            return false;
         };
         let id = self.focused().unwrap();
         self.queue(id, Damage::PAINT);
+        if submit {
+            if let Err(message) = self.update_field(id, &d.text) {
+                d.error = Some(message);
+                d.anchor = 0;
+                d.cursor = d.text.len();
+                self.input.draft = Some(d);
+                return false;
+            }
+        }
         self.send(
             body(id),
             if submit {
@@ -214,9 +259,14 @@ impl WidgetTree {
                 Action::Cancel
             },
         );
-        if restore {
+        if restore
+            && (d.restore.is_some()
+                || (self.get::<crate::NumberBox>(id).is_none()
+                    && self.get::<crate::TextBox>(id).is_none()))
+        {
             self.set_focus(d.restore.filter(|&target| self.focusable(target)));
         }
+        true
     }
 
     pub fn ime(&mut self, event: Ime) -> bool {

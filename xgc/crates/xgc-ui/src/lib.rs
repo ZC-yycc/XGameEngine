@@ -9,7 +9,10 @@ pub mod text;
 mod tree;
 
 pub use control_properties::ControlType;
-pub use controls::{Button, Container, Control, NumberBox};
+pub use controls::{
+    Button, Choice, Container, Control, Label, NumberBox, TableRow, TextBox, Toggle, TreeRow,
+};
 pub use tree::layout::list::{ListView, VirtualList};
-pub use tree::{input, layout};
+pub use tree::outline::{Group, Outline, Sort, Table};
+pub use tree::{input, layout, visual};
 pub use tree::{Change, WidgetId, WidgetTree};

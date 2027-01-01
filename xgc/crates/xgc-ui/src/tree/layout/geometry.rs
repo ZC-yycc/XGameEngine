@@ -61,7 +61,9 @@ impl LayoutSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
+    pub colors: crate::visual::Palette,
     pub font_size: f64,
+    pub indent: f64,
     pub control_height: f64,
     pub text_padding: f64,
     pub number_width: f64,
@@ -75,7 +77,9 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
+            colors: Default::default(),
             font_size: 14.,
+            indent: 18.,
             control_height: 26.,
             text_padding: 8.,
             number_width: 88.,
@@ -90,6 +94,7 @@ impl Default for Theme {
 impl Theme {
     pub(super) fn valid(self) -> bool {
         [
+            self.indent,
             self.font_size,
             self.control_height,
             self.number_width,
@@ -171,6 +176,7 @@ pub struct Geometry {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
+    MenuItem(usize),
     Body,
     Divider,
     Track(Axis),

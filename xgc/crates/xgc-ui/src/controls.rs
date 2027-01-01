@@ -1,4 +1,6 @@
 use std::sync::OnceLock;
+mod common;
+pub use common::{Choice, Label, TableRow, TextBox, Toggle, TreeRow};
 
 use crate::{
     layout::{Damage, Measure},
@@ -127,6 +129,10 @@ impl NumberBox {
 }
 
 impl Control for NumberBox {
+    const ROLE: crate::input::Role = crate::input::Role::Text;
+    fn accessible_name(&self) -> &str {
+        "Value"
+    }
     fn measure(&self, input: &mut Measure<'_>) -> [f64; 2] {
         [input.theme.number_width, input.theme.control_height]
     }

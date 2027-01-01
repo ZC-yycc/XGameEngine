@@ -9,6 +9,8 @@ mod tests;
 
 pub mod input;
 pub mod layout;
+pub mod outline;
+pub mod visual;
 use layout::{Damage, Measure, Update};
 
 /// 树的编号隔离不同窗口或文档，槽位换代阻止已销毁控件的旧引用命中新实例。

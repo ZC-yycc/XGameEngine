@@ -143,9 +143,18 @@ impl WidgetTree {
         Some(self.node(id).ok()?.layout.desired)
     }
 
+    pub fn view_metrics(&self) -> Option<([u32; 2], f64, Theme)> {
+        self.layout.view.map(|v| (v.size, v.scale, v.theme))
+    }
     pub fn hit_test(&self, point: [u32; 2]) -> Option<Hit> {
         if !self.ready() {
             return None;
+        }
+        if let Some(menu) = self.menu_layout() {
+            return menu.item(point).map(|i| Hit {
+                widget: menu.owner,
+                part: Part::MenuItem(i),
+            });
         }
         let mut widget = self.popup().unwrap_or(self.root);
         let mut node = self.node(widget).ok()?;

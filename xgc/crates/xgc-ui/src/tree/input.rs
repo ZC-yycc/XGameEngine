@@ -3,7 +3,10 @@
 use super::{WidgetId, WidgetTree};
 use crate::layout::{Damage, Hit, Part};
 
+mod fields;
 mod keys;
+mod menu;
+pub use menu::MenuLayout;
 mod pointer;
 mod policy;
 mod typing;
@@ -72,6 +75,7 @@ pub enum Action {
     Scroll([f32; 2]),
     Cancel,
     Dismiss,
+    Choose(usize),
     Edited,
     Submit(String),
     ClipboardError(String),
@@ -94,6 +98,8 @@ pub(super) struct Hooks {
 
 #[derive(Clone, Copy)]
 struct Popup {
+    current: usize,
+    first: usize,
     root: WidgetId,
     restore: Option<WidgetId>,
 }
@@ -334,7 +340,15 @@ impl WidgetTree {
         self.cancel_pointer();
         let restore = self.focused();
         self.set_focus(None);
-        self.input.popup = Some(Popup { root, restore });
+        let current = self
+            .get::<crate::Choice>(root)
+            .map_or(0, |v| v.index as usize);
+        self.input.popup = Some(Popup {
+            root,
+            restore,
+            current,
+            first: 0,
+        });
         self.refresh_hover();
         self.focus_next(false);
         Ok(())
@@ -412,6 +426,9 @@ impl WidgetTree {
     }
 
     pub(super) fn refresh_input(&mut self, id: WidgetId) {
+        if self.popup() == Some(id) && self.get::<crate::Choice>(id).is_some() {
+            self.close_popup();
+        }
         if !self.node(id).unwrap().properties.interactive() {
             self.release_input(id);
         }

@@ -75,10 +75,18 @@ impl WidgetTree {
         let plain = mods.is_empty();
         let shift = mods == ModifiersState::SHIFT;
         let tab = stroke.key == Key::Named(Tab) && (plain || shift);
+        if self.menu_key(&stroke) {
+            return true;
+        }
+        if self.draft().is_none() {
+            if self.field_key(target, &stroke) {
+                return true;
+            }
+            self.type_to_edit(target, &stroke);
+        }
         if self.draft().is_some() {
             if tab {
-                if !stroke.repeat {
-                    self.finish_edit(true, false);
+                if !stroke.repeat && self.finish_edit(true, false) {
                     self.focus_next(shift);
                 }
             } else if esc || stroke.key == Key::Named(Enter) {
@@ -105,7 +113,7 @@ impl WidgetTree {
             && self.role(target) == Some(Role::Button)
         {
             if !stroke.repeat {
-                self.send(body(target), Action::Activate { double: false });
+                self.activate(body(target), false);
             }
             return true;
         }
@@ -120,7 +128,7 @@ impl WidgetTree {
             .find(|(k, m, _)| *m == mods && *k == key)
         {
             if !stroke.repeat && self.available(id) {
-                self.send(body(id), Action::Activate { double: false });
+                self.activate(body(id), false);
             }
             return true;
         }
