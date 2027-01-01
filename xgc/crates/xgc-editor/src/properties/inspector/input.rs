@@ -11,6 +11,8 @@ pub(super) enum Intent {
     Press,
     Submit(String),
     Step(i32),
+    Scrub { delta: f32, finish: bool },
+    Discard,
     Choose(usize),
     Wheel(f32),
     Drag(f32),
@@ -18,12 +20,45 @@ pub(super) enum Intent {
 }
 
 pub(super) fn listen(t: &mut Tree, id: Id, number: bool, events: Queue) -> Result<(), String> {
+    let mut start = 0.;
+    let mut dragging = false;
     let clickable = t.get::<Button>(id).is_some() || t.get::<Toggle>(id).is_some();
     t.on_input(id, move |e| {
         if e.phase != Phase::Target {
             return Reply::Pass;
         }
         let intent = match e.action {
+            Action::Down {
+                button: MouseButton::Left,
+                point,
+            } if number => {
+                start = point[0];
+                dragging = false;
+                return Reply::Pass;
+            }
+            Action::DragStart if number => {
+                dragging = true;
+                return Reply::Pass;
+            }
+            Action::Move(point) | Action::Up { point, .. } if dragging => {
+                let finish = matches!(e.action, Action::Up { .. });
+                dragging = !finish;
+                let event = Intent::Scrub {
+                    delta: point[0] - start,
+                    finish,
+                };
+                // 同一批只需最后一个样本。释放坐标也可能是唯一跨过阈值的样本。
+                let mut queue = events.borrow_mut();
+                if matches!(queue.last(),Some((last,Intent::Scrub{finish:false,..})) if *last==id) {
+                    queue.pop();
+                }
+                queue.push((id, event));
+                return Reply::Handled;
+            }
+            Action::Cancel if dragging => {
+                dragging = false;
+                Intent::Discard
+            }
             Action::Activate { .. } if clickable => Intent::Press,
             Action::Choose(i) => Intent::Choose(*i),
             Action::Submit(s) => Intent::Submit(s.clone()),

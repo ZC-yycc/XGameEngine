@@ -72,7 +72,11 @@ impl WidgetTree {
         if button != MouseButton::Left || handled {
             return handled || self.popup().is_some();
         }
-        if hit.part == Part::Body && !self.binding(hit.widget).is_some_and(|b| b.draggable) {
+        // 可拖动的数值输入仍须正常获得文字焦点，编辑中只允许拖选文字。
+        if hit.part == Part::Body
+            && (self.role(hit.widget) == Some(super::Role::Text)
+                || !self.binding(hit.widget).is_some_and(|b| b.draggable))
+        {
             self.set_focus(self.focusable(hit.widget).then_some(hit.widget));
             self.point_field(hit.widget, point, false);
         }
@@ -94,8 +98,9 @@ impl WidgetTree {
         let d = (point[0] - p.origin[0]).hypot(point[1] - p.origin[1]);
         if p.end.is_none() && !p.crossed && d >= 4. * self.input_scale() {
             p.crossed = true;
-            p.dragging =
-                p.hit.part == Part::Body && self.binding(p.hit.widget).is_some_and(|b| b.draggable);
+            p.dragging = p.hit.part == Part::Body
+                && self.binding(p.hit.widget).is_some_and(|b| b.draggable)
+                && !(self.draft().is_some() && self.focused() == Some(p.hit.widget));
             self.input.capture = Some(p);
             if p.dragging {
                 self.send(p.hit, Action::DragStart);

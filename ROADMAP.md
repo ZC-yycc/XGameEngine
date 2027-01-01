@@ -52,7 +52,7 @@
 
 [执行计划与 Goal 启动指令](xgc/acceptance/m3-mouse/编辑器框架重构.md) / [任务顺序](Docs/差距分析.md#编辑器-ui-框架重构) / [进度读法](xgc/acceptance/m3-mouse/编辑器框架重构.md#进度与交接)
 
-当前任务为 UI12，工作分支 `codex/xgc-ui-rebuild`。下一步核对已验主线，用 XGame 副本拖动 Position X，核验子树与视口、撤销重做、取消和保存重开。正式图形入口、工作区面板和截图待接入。工程锁内复核、插件登记与移除、输入映射制作与手柄、回放与计时、框选、多分支复制、画布导航、灯槽、多选变换、动画、粒子曲线、过场、脚本创建和混音监听仍待 Core 审核。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)吸收已验主线。
+当前任务为 UI13，工作分支 `codex/xgc-ui-rebuild`。下一步用稳定面板实例统一停靠树，验证跨区移动、取消、窄屏和隐藏面板的草稿与任务。正式图形入口、工作区面板和截图待接入。工程锁内复核、插件登记与移除、输入映射制作与手柄、回放与计时、框选、多分支复制、画布导航、灯槽、多选变换、动画、粒子曲线、过场、脚本创建和混音监听仍待 Core 审核。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)吸收已验主线。
 
 #### 基线、拆除与反射
 
@@ -73,7 +73,7 @@
 - [ ] [UI09 焦点与事件路由](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui09-焦点与事件路由) 🟨 已验待合入 [焦点与事件路由](xgc/docs/modules/编辑器.md#焦点与事件路由) · [键盘、双窗拖放与场景放置](xgc/acceptance/m3-mouse/ui09.zip)。输入专项 15 项通过，原清单 22 项的创作入口分阶段复验。
 - [ ] [UI10 主题与通用控件](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui10-主题与通用控件) 🟨 已验待合入 [通用控件和复跑](xgc/docs/modules/编辑器.md#主题与通用控件)，[五万行虚拟列表](xgc/acceptance/m3-mouse/ui10-list.zip)峰值 27 个节点，[真实场景三档画面与输入](xgc/acceptance/m3-mouse/ui10.zip)覆盖 18 帧。
 - [ ] [UI11 反射检查与属性编辑](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui11-反射检查与属性编辑) 🟨 已验待合入 [检查器与复跑](xgc/docs/modules/编辑器.md#反射检查与属性编辑)，[控件与组件专项、实窗和三档画面](xgc/acceptance/m3-mouse/ui11.zip)覆盖按钮编辑、取消和动态注册。
-- [ ] [UI12 以真实工程验证最短编辑流程](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui12-以真实工程验证最短编辑流程)
+- [ ] [UI12 以真实工程验证最短编辑流程](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui12-以真实工程验证最短编辑流程) 🟨 已验待合入 [真实工程复跑](xgc/docs/modules/编辑器.md#真实工程拖动与重开)，[同步核对、实窗与回归](xgc/acceptance/m3-mouse/ui12.zip)覆盖三档拖动、取消、单步撤销、重做与保存重开。
 
 #### 工作区与应用入口
 

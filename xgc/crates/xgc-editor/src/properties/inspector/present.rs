@@ -396,6 +396,7 @@ impl Builder<'_> {
                         id,
                         Binding {
                             role: Role::Text,
+                            draggable: true,
                             name: if vector {
                                 format!("{} {name}", methods::title(&f.name))
                             } else {
@@ -406,7 +407,21 @@ impl Builder<'_> {
                     )?;
                     id
                 }
-                Editor::Line(text) => self.t.mount(row, text)?,
+                Editor::Line(text) => {
+                    let id = self.t.mount(row, text)?;
+                    if step {
+                        self.t.bind(
+                            id,
+                            Binding {
+                                role: Role::Text,
+                                draggable: true,
+                                name: name.into(),
+                                ..Default::default()
+                            },
+                        )?;
+                    }
+                    id
+                }
                 Editor::Flag(_) => unreachable!(),
             };
             size(self.t, id, Length::Fill(1.))?;

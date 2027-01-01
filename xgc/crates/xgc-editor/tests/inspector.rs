@@ -127,3 +127,6 @@ fn animator_event_invalid_edit_preserves_world_and_history() {
     assert!(!editor.undo().unwrap(), "失败的编辑不能记录撤销点");
     assert!(!editor.can_redo());
 }
+
+#[path = "inspector/drag.rs"]
+mod drag;

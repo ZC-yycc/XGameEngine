@@ -23,10 +23,7 @@ struct Source {
 impl Source {
     fn preview(state: &EditorState) -> Result<(Self, World), String> {
         let source = state.world();
-        let mut preview = source.empty_with_same_components();
-        // 实体快照不含场景环境。拖动和试按必须使用同一份实际灯光。
-        preview.restore_snapshot(&source.snapshot())?;
-        preview.set_environment(source.environment().clone());
+        let preview = state.preview_world()?;
         let origin = Self {
             context: state.edit_context.clone(),
             revision: source.revision(),

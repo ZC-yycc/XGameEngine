@@ -1,5 +1,6 @@
 //! 控件检查与单个组件的字段面板。类型和权限只取自 xgc-reflect。
 mod catalog;
+mod drag;
 mod input;
 mod present;
 mod target;
@@ -39,6 +40,7 @@ pub struct Inspector {
     model: Model,
     assets: Assets,
     form: Form,
+    preview: Option<drag::Preview>,
 }
 
 /// 注册名保留完整命名空间，显示时分开路径和单词。
@@ -84,6 +86,7 @@ impl Inspector {
             model,
             assets,
             form,
+            preview: None,
         })
     }
 
@@ -145,7 +148,14 @@ impl Inspector {
             if matches!(event, Intent::Step(_)) && t.draft().is_some() {
                 continue;
             }
+            if matches!(event, Intent::Discard) {
+                self.preview = None;
+                self.refresh(t)?;
+                continue;
+            }
             if !self.model.current(t, state.as_deref()) {
+                self.preview = None;
+                self.refresh(t)?;
                 let message = "Target changed. Reopen the inspector.";
                 self.form.feedback(t, message, true)?;
                 return Err(message.into());
@@ -153,6 +163,7 @@ impl Inspector {
             match self.apply(t, state.as_deref_mut(), id, &event) {
                 Ok(result) => changed |= result,
                 Err(error) => {
+                    self.preview = None;
                     self.refresh(t)?;
                     self.form.feedback(t, &error, true)?;
                     return Err(error);
@@ -190,6 +201,20 @@ impl Inspector {
             .get(&id)
             .ok_or("Editor was removed.")?
             .clone();
+        let step;
+        let event = if let (Link::Field(at), Intent::Scrub { delta, finish }) = (&link, event) {
+            let scale = t.view_metrics().ok_or("Layout is not ready.")?.1;
+            let distance = (f64::from(*delta) / scale).round() as i32;
+            if !finish {
+                self.scrub(t, state.as_deref(), id, at, distance)?;
+                return Ok(false);
+            }
+            step = Intent::Step(distance);
+            &step
+        } else {
+            event
+        };
+        self.preview = None;
         let (changed, rebuild, feedback) = match link {
             Link::Run(i) => {
                 let (changed, result) = self.model.call(t, state, i)?;

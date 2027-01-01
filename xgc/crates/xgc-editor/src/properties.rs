@@ -143,7 +143,12 @@ impl FieldTransaction {
         self.entity == entity && self.component == ComponentId(component) && self.path == path
     }
 
-    pub fn commit(&mut self, state: &mut EditorState, change: Change<'_>) -> Result<usize, String> {
+    // 预览世界和正式提交共用权限检查、字段校验及层级计划。只有正式提交写入历史。
+    fn prepare(
+        &self,
+        state: &EditorState,
+        change: Change<'_>,
+    ) -> Result<Option<(Plan, usize)>, String> {
         if state.is_playing() {
             return Err("Read-only during Play".into());
         }
@@ -184,7 +189,7 @@ impl FieldTransaction {
             }
             // 原值再次提交不能写入新修订或清空重做分支。
             if current == value {
-                return Ok(0);
+                return Ok(None);
             }
             let plan = state.field_plan(id, self.component.0, &self.path, value)?;
             (plan, 1)
@@ -192,8 +197,15 @@ impl FieldTransaction {
             self.group_plan(state, change)?
         };
         if plan.is_valid() && plan.is_empty() {
-            return Ok(0);
+            return Ok(None);
         }
+        Ok(Some((plan, count)))
+    }
+
+    pub fn commit(&mut self, state: &mut EditorState, change: Change<'_>) -> Result<usize, String> {
+        let Some((plan, count)) = self.prepare(state, change)? else {
+            return Ok(0);
+        };
         if self.submitted {
             state.apply_gesture_plan(&plan)?;
         } else {

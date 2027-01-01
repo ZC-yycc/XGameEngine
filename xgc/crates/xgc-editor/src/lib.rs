@@ -349,6 +349,16 @@ impl EditorState {
         self.play.is_some()
     }
 
+    /// 供画布与属性手势使用。预览只写入独立世界。
+    fn preview_world(&self) -> Result<World, String> {
+        let source = self.world();
+        let mut preview = source.empty_with_same_components();
+        // 实体快照不含场景环境。拖动和试按必须使用同一份实际灯光。
+        preview.restore_snapshot(&source.snapshot())?;
+        preview.set_environment(source.environment().clone());
+        Ok(preview)
+    }
+
     pub fn world(&self) -> &World {
         match &self.play {
             Some(session) => session.runner.world(),
