@@ -63,7 +63,7 @@
 
 #### 窗口与绘制
 
-- [ ] [UI05 原生窗口与共享设备](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui05-原生窗口与共享设备)
+- [ ] [UI05 原生窗口与共享设备](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui05-原生窗口与共享设备) 🟨 [选卡接口交接](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui05-原生窗口与共享设备)待 Core 确认，双窗实测未过。
 - [ ] [UI06 布局与局部更新](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui06-布局与局部更新)
 - [ ] [UI07 绘制与视口纹理](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui07-绘制与视口纹理)
 - [ ] [UI08 文字与字形回退](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui08-文字与字形回退)
