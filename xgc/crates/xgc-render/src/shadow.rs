@@ -306,6 +306,11 @@ impl ShadowTarget {
         std::mem::take(&mut self.instance_bytes)
     }
 
+    /// 诊断按级联顺序逐层采样，复用渲染时的二维视图。
+    pub(crate) fn directional_layers(&self) -> &[wgpu::TextureView; SHADOW_CASCADES] {
+        &self.layer_views
+    }
+
     /// 主 pass 采样用：`(深度图视图, 比较采样器)`；没有阴影时用 1×1 假图。
     pub(crate) fn sample_source(&self, enabled: bool) -> (&wgpu::TextureView, &wgpu::Sampler) {
         let view = if enabled {

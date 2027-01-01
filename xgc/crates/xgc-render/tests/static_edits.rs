@@ -291,6 +291,74 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
 
 // 2,047 项走完整投射。增加一份重合球体触发大批次，范围与像素应当不变。
 #[test]
+#[ignore = "需要设备支持 4096² 四级方向光与单层 64 MiB 存储缓冲"]
+fn full_resolution_probe_reads_depth_one_layer_at_a_time() {
+    let gpu = GpuContext::headless().unwrap();
+    let target = gpu
+        .create_resource(&ResourceDesc::texture2d(
+            "full-cascade-probe",
+            "rgba8unorm-srgb",
+            161,
+            119,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap()
+        .into_texture()
+        .unwrap();
+    let mut world = World::new();
+    let mut env = xgc_world::SceneEnvironment::default();
+    env.lights[0].casts_shadow = true;
+    env.lights[0].shadow_resolution = 4096;
+    env.lights[0].direction = [0.3, -0.7, -0.4];
+    world.set_environment(env);
+    world.spawn((
+        GlobalTransform {
+            position: [0., 0., 4.],
+            ..Default::default()
+        },
+        Camera {
+            active: true,
+            far: 20.,
+            ..Default::default()
+        },
+    ));
+    for (x, model) in [(-1.2, "cube"), (0., "sphere"), (1.2, "cube")] {
+        world.spawn((
+            GlobalTransform {
+                position: [x, 0., 0.],
+                ..Default::default()
+            },
+            MeshRenderer {
+                model: format!("builtin://{model}"),
+            },
+            Material::default(),
+        ));
+    }
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    renderer.set_sample_count(1);
+    let (_, frame) = renderer
+        .probe_rigid_game(&gpu, &target, &world, &Default::default())
+        .unwrap();
+    assert_eq!(frame.shadow_size, 4096);
+    let layer = 4096 * 4096 * 4;
+    assert_eq!(frame.depth.len(), 4 * layer);
+    let coverage: Vec<_> = frame
+        .depth
+        .chunks_exact(layer)
+        .map(|bytes| {
+            bytes
+                .chunks_exact(4)
+                .filter(|&d| f32::from_le_bytes(d.try_into().unwrap()) < 1.)
+                .count()
+        })
+        .collect();
+    assert!(coverage.iter().any(|&n| n > 0));
+    assert!(coverage.windows(2).any(|pair| pair[0] != pair[1]));
+    assert_eq!(frame.hdr.len(), 161 * 119 * 8);
+    assert_eq!(frame.hdr, renderer.read_scene_hdr(&gpu).unwrap());
+}
+
+#[test]
 fn empty_cascades_are_cleared_and_repopulated_with_each_view() {
     use xgc_world::{SceneEnvironment, SceneLight, WorldCell};
     let gpu = GpuContext::headless().unwrap();
