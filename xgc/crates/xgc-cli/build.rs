@@ -106,16 +106,6 @@ fn main() {
         if let Some(file) = p["license_file"].as_str() {
             files.insert(dir.join(file));
         }
-        if name == "epaint_default_fonts" {
-            for file in [
-                "OFL.txt",
-                "UFL.txt",
-                "Hack-Regular.txt",
-                "emoji-icon-font-mit-license.txt",
-            ] {
-                files.insert(dir.join("fonts").join(file));
-            }
-        }
         write!(
             text,
             "{} {} | {}",

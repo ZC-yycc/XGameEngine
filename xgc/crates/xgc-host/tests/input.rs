@@ -90,10 +90,9 @@ fn action_press_is_visible_for_one_step_while_axis_stays_held() {
     assert_eq!(fixture.velocity(), [0.0; 3]);
 }
 
-#[cfg(feature = "editor-window")]
+#[cfg(feature = "window-input")]
 #[test]
 fn short_window_press_survives_multiple_repaints_and_runs_once() {
-    use egui::{Context, Event, Key, Modifiers, RawInput};
     use xgc_host::window::WindowInput;
 
     let mut fixture = InputScript::new(
@@ -108,47 +107,29 @@ fn short_window_press_survives_multiple_repaints_and_runs_once() {
         "#,
     );
     let map = InputMap::parse_ron(r#"InputMap(actions: {"Jump": [Key(Space)]})"#).unwrap();
-    let context = Context::default();
     let mut input = WindowInput::default();
-    let sample = |input: &mut WindowInput, events| {
-        let _ = context.run(
-            RawInput {
-                events,
-                ..RawInput::default()
-            },
-            |ctx| input.sample(ctx, None),
-        );
-    };
-    let key = |pressed, repeat| Event::Key {
-        key: Key::Space,
-        physical_key: Some(Key::Space),
-        pressed,
-        repeat,
-        modifiers: Modifiers::NONE,
-    };
-    for pressed in [true, false] {
-        sample(&mut input, vec![key(pressed, false)]);
-    }
+    input.key(KeyCode::Space, true);
+    input.key(KeyCode::Space, false);
     for _ in 0..3 {
         fixture.runner.step_window(Some(&map), &mut input).unwrap();
         assert_eq!(fixture.velocity(), [1.0, 1.0, 0.0]);
     }
 
-    sample(&mut input, vec![key(true, false)]);
+    input.key(KeyCode::Space, true);
     fixture.runner.step_window(Some(&map), &mut input).unwrap();
     assert_eq!(fixture.velocity(), [2.0, 1.0, 1.0]);
-    sample(&mut input, vec![key(true, true)]);
+    input.key(KeyCode::Space, true);
     fixture.runner.step_window(Some(&map), &mut input).unwrap();
     assert_eq!(fixture.velocity(), [2.0, 1.0, 1.0]);
 
-    sample(&mut input, vec![key(false, false), key(true, false)]);
-    sample(&mut input, vec![Event::WindowFocused(false)]);
+    input.key(KeyCode::Space, false);
+    input.key(KeyCode::Space, true);
+    // 工作窗口失活时丢弃本步未消费的边沿，不能把失焦误当成一次游戏操作。
+    input.lose_focus();
+    input.discard_edges();
     fixture.runner.step_window(Some(&map), &mut input).unwrap();
     assert_eq!(fixture.velocity(), [2.0, 1.0, 0.0]);
-    sample(
-        &mut input,
-        vec![Event::WindowFocused(true), key(false, false)],
-    );
+    input.key(KeyCode::Space, false);
     fixture.runner.step_window(Some(&map), &mut input).unwrap();
     assert_eq!(fixture.velocity(), [2.0, 1.0, 0.0]);
 }
@@ -192,12 +173,10 @@ fn headless_input_snapshot_reaches_entity_key_and_mouse_api() {
     assert_eq!(fixture.velocity(), [0.0, 0.0, 0.0]);
 }
 
-#[cfg(feature = "editor-window")]
+#[cfg(feature = "window-input")]
 #[test]
 fn window_pointer_delta_and_wheel_reach_entity_mouse_api() {
-    use egui::{Context, Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Vec2};
-    use xgc_host::window::{fit_viewport, WindowInput};
-    use xgc_sim::DEFAULT_UI_VIEWPORT;
+    use xgc_host::window::WindowInput;
 
     let mut fixture = InputScript::new(
         "window_mouse",
@@ -210,37 +189,14 @@ fn window_pointer_delta_and_wheel_reach_entity_mouse_api() {
         end
         "#,
     );
-    let context = Context::default();
+    // 宿主只接收游戏像素。显示坐标的换算和可见区裁剪由编辑器 Game 视口验证。
     let mut input = WindowInput::default();
-    let area = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(640.0, 420.0));
-    let viewport = fit_viewport(area, DEFAULT_UI_VIEWPORT).unwrap();
-    let sample = |input: &mut WindowInput, events| {
-        let _ = context.run(
-            RawInput {
-                events,
-                ..RawInput::default()
-            },
-            |ctx| input.sample(ctx, Some(viewport)),
-        );
-    };
-    sample(
-        &mut input,
-        vec![Event::PointerMoved(viewport.min + Vec2::new(100.0, 50.0))],
-    );
+    input.move_to(Some([200.0, 100.0]));
     fixture.runner.step_window(None, &mut input).unwrap();
     assert_eq!(fixture.velocity(), [300.0, 0.0, 0.0]);
 
-    sample(
-        &mut input,
-        vec![
-            Event::PointerMoved(viewport.min + Vec2::new(110.0, 55.0)),
-            Event::MouseWheel {
-                unit: MouseWheelUnit::Point,
-                delta: Vec2::new(0.0, 2.0),
-                modifiers: Modifiers::NONE,
-            },
-        ],
-    );
+    input.move_to(Some([220.0, 110.0]));
+    input.wheel([0.0, 2.0]);
     fixture.runner.step_window(None, &mut input).unwrap();
     assert_eq!(fixture.velocity(), [330.0, 30.0, 2.0]);
 

@@ -1,10 +1,9 @@
 //! S1 与 S5 显式选择实窗测量时共用一条交换链合成路径。
-//! 用与播放器相同的 egui-wgpu 原生纹理合成，直接观测交换链获取与 present 返回两个边界。
+//! 场景和窗口尺寸相同，直接逐像素合成。保留获取、提交、呈现的计时边界。
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui_wgpu::{wgpu, Renderer, ScreenDescriptor};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -55,9 +54,9 @@ pub(super) struct Display {
     compose_label: &'static str,
     events: EventLoop<()>,
     app: App,
-    painter: Renderer,
-    ui: egui::Context,
-    image: Option<egui::TextureId>,
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    view_format: wgpu::TextureFormat,
 }
 
 pub(super) struct Acquired {
@@ -96,7 +95,19 @@ impl Display {
         .expect("实窗测量需要支持交换链的 GPU");
         let mut config = surface.get_default_config(&adapter, WIDTH, HEIGHT).unwrap();
         let caps = surface.get_capabilities(&adapter);
-        config.format = egui_wgpu::preferred_framebuffer_format(&caps.formats).unwrap();
+        // 保持原来优先选择的线性交换链格式。用对应的 sRGB 视图编码一次。
+        use wgpu::TextureFormat::{Bgra8Unorm, Rgba8Unorm};
+        config.format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| matches!(f, Bgra8Unorm | Rgba8Unorm))
+            .unwrap_or(config.format);
+        let view_format = config.format.add_srgb_suffix();
+        assert!(view_format.is_srgb(), "实窗测试需要 sRGB 输出视图");
+        if view_format != config.format {
+            config.view_formats.push(view_format);
+        }
         config.present_mode = wgpu::PresentMode::Fifo;
         if capture {
             assert!(
@@ -115,7 +126,8 @@ impl Display {
         ))
         .expect("窗口测量要求设备时间戳");
         surface.configure(&device, &config);
-        let painter = Renderer::new(&device, config.format, None, 1, true);
+        let pipeline = display_pipeline(&device, view_format);
+        let layout = pipeline.get_bind_group_layout(0);
         let gpu = GpuContext::from_arc(
             Arc::new(device),
             Arc::new(queue),
@@ -134,9 +146,9 @@ impl Display {
             compose_label,
             events,
             app,
-            painter,
-            ui: egui::Context::default(),
-            image: None,
+            pipeline,
+            layout,
+            view_format,
         };
         (display, gpu)
     }
@@ -187,45 +199,25 @@ impl Display {
     ) -> Presentation {
         assert_eq!((scene.width(), scene.height()), (WIDTH, HEIGHT));
         let device = gpu.device();
-        let image = *self.image.get_or_insert_with(|| {
-            self.painter.register_native_texture(
-                device,
-                &scene.create_view(&Default::default()),
-                wgpu::FilterMode::Linear,
-            )
+        assert_eq!(scene.format(), wgpu::TextureFormat::Rgba8UnormSrgb);
+        let source = scene.create_view(&Default::default());
+        let scene_binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(self.compose_label),
+            layout: &self.layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&source),
+            }],
         });
-        let screen = ScreenDescriptor {
-            size_in_pixels: [WIDTH, HEIGHT],
-            pixels_per_point: 1.0,
-        };
-        let rect =
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH as f32, HEIGHT as f32));
-        let input = egui::RawInput {
-            screen_rect: Some(rect),
-            ..Default::default()
-        };
-        let output = self.ui.run(input, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::none())
-                .show(ctx, |ui| {
-                    ui.put(rect, egui::Image::new((image, rect.size())));
-                });
-        });
-        let jobs = self.ui.tessellate(output.shapes, output.pixels_per_point);
-        assert!(jobs.iter().any(|job| matches!(&job.primitive,
-            egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id == image && !mesh.indices.is_empty())));
         let mut encoder = device.create_command_encoder(&Default::default());
-        for (id, delta) in &output.textures_delta.set {
-            self.painter.update_texture(device, gpu.queue(), *id, delta);
-        }
-        let commands =
-            self.painter
-                .update_buffers(device, gpu.queue(), &mut encoder, &jobs, &screen);
         let Acquired { frame, wait } = ready.unwrap_or_else(|| self.acquire());
         let acquired = Instant::now();
-        let view = frame.texture.create_view(&Default::default());
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.view_format),
+            ..Default::default()
+        });
         {
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(self.compose_label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -239,14 +231,11 @@ impl Display {
                 timestamp_writes: gpu.pass_timestamps(self.compose_label),
                 occlusion_query_set: None,
             });
-            self.painter
-                .render(&mut pass.forget_lifetime(), &jobs, &screen);
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &scene_binding, &[]);
+            pass.draw(0..3, 0..1);
         }
-        gpu.queue()
-            .submit(commands.into_iter().chain([encoder.finish()]));
-        for id in output.textures_delta.free {
-            self.painter.free_texture(&id);
-        }
+        gpu.queue().submit([encoder.finish()]);
         // 只在计量区间外读取真正的交换链图像，不用输入纹理替代窗口输出。
         if let Some(pixels) = readback {
             *pixels = gpu
@@ -264,4 +253,51 @@ impl Display {
             end,
         }
     }
+}
+
+/// 取当前片元对应的源像素。纹理读取解码 sRGB，目标视图编码 sRGB。
+/// 不经过几何缩放、滤波或 CPU 回读，S1 和 S5 共用同一次绘制。
+fn display_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("xgc-window-blit"),
+        source: wgpu::ShaderSource::Wgsl(
+            r#"
+@group(0) @binding(0) var scene: texture_2d<f32>;
+
+@vertex
+fn vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
+    let x = f32((id << 1u) & 2u);
+    let y = f32(id & 2u);
+    return vec4f(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+    return textureLoad(scene, vec2i(pixel.xy), 0);
+}
+"#
+            .into(),
+        ),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("xgc-window-blit"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    })
 }

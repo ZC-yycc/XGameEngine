@@ -129,3 +129,64 @@ fn safe_area_checks_only_visible_hud_content_and_keeps_legend_off_the_image() {
     assert!(outside.contains(&[0., 2., 35., 20.]) && outside.contains(&[980., 450., 20., 20.]));
     assert_eq!(before, world.world_data());
 }
+
+#[test]
+fn layout_coordinates_and_keyboard_edges_use_the_displayed_viewport() {
+    use xgc_host::window::WindowInput;
+    use xgc_sim::{KeyCode, DEFAULT_UI_VIEWPORT};
+    let area = [10., 20., 640., 420.];
+    let viewport = GameView::default()
+        .place(area, area, DEFAULT_UI_VIEWPORT, 1., Pan::default())
+        .unwrap();
+    assert_eq!(viewport.image, [10., 50., 640., 360.]);
+    let mut state = WindowInput::default();
+    viewport.move_pointer(&mut state, Some([330., 230.]));
+    state.key(KeyCode::ArrowRight, true);
+    state.key(KeyCode::Enter, true);
+    let input = state.take_ui_input();
+    assert_eq!(input.position, Some([640., 360.]));
+    assert_eq!(input.navigation, Some("right"));
+    assert!(input.confirm);
+    assert!(state.gameplay().keys.contains(&KeyCode::ArrowRight));
+    viewport.move_pointer(&mut state, Some([10., 20.]));
+    state.key(KeyCode::ArrowRight, true);
+    state.key(KeyCode::Enter, true);
+    assert_eq!(state.take_ui_input(), xgc_world::HostUiInput::default());
+    assert!(state.gameplay().keys.contains(&KeyCode::ArrowRight));
+    state.key(KeyCode::ArrowRight, false);
+    state.key(KeyCode::Enter, false);
+    assert!(state.gameplay().keys.is_empty());
+    for (point, expected) in [([110., 100.], [200., 100.]), ([120., 105.], [220., 110.])] {
+        viewport.move_pointer(&mut state, Some(point));
+        assert_eq!(state.take_ui_input().position, Some(expected));
+    }
+}
+
+#[test]
+fn clipped_game_input_keeps_pixel_coordinates_and_rejects_the_adjacent_panel() {
+    use xgc_host::window::WindowInput;
+    let mut state = WindowInput::default();
+    let viewport = GameView::default()
+        .place(
+            [0., 0., 400., 200.],
+            [100., 40., 250., 140.],
+            [800, 400],
+            1.5,
+            Pan::default(),
+        )
+        .unwrap();
+    viewport.move_pointer(&mut state, Some([100., 40.]));
+    let input = state.take_ui_input();
+    assert_eq!(input.position, Some([200., 80.]));
+    assert_eq!(input.viewport, Some([800, 400]));
+    for outside in [
+        Some([99., 40.]),
+        Some([350., 40.]),
+        Some([100., 180.]),
+        Some([f32::NAN, 45.]),
+        None,
+    ] {
+        viewport.move_pointer(&mut state, outside);
+        assert_eq!(state.take_ui_input().position, None);
+    }
+}

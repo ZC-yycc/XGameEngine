@@ -302,7 +302,7 @@ pub fn player_status(
     )
 }
 
-#[cfg(all(test, feature = "editor-window"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -323,70 +323,63 @@ mod tests {
 
     #[test]
     fn six_languages_have_complete_menu_glyphs() {
-        check_menu(crate::window::install_fonts);
+        check_menu(|c| xgc_render::FontAtlas::coverage(c) != xgc_render::GlyphCoverage::Missing);
     }
 
     #[test]
     fn portable_menu_without_system_fonts() {
-        check_menu(|ctx| crate::window::install_window_fonts(ctx, []));
+        check_menu(|c| xgc_render::FontAtlas::coverage(c) == xgc_render::GlyphCoverage::Bundled);
     }
 
-    fn check_menu(install: impl FnOnce(&egui::Context)) {
-        let ctx = egui::Context::default();
-        install(&ctx);
-        let _ = ctx.run(Default::default(), |ctx| {
-            for lang in Language::ALL {
-                let mut all = vec![lang.native_name()];
-                all.extend(CONTROLS.iter().map(|(_, words)| lang.select(*words)));
-                for row in [
-                    SETTINGS,
-                    LANGUAGE,
-                    VOLUME,
-                    QUALITY,
-                    PROJECT,
-                    LOW,
-                    MEDIUM,
-                    HIGH,
-                    KEYS,
-                    PRESS,
-                    CANCEL,
-                    GENERAL,
-                    RESET_KEYS,
-                    RESET_ONE,
-                    SCOPE,
-                    KEY_SCOPE,
-                    RESET,
-                    APPLY,
-                    BROKEN,
-                    FAILED,
-                    HINT,
-                    SHARED,
-                    SCENE,
-                    FRAMES,
-                    ENTITIES,
-                    SAVED,
-                    UNSAVED,
-                    AGAIN_FAILED,
-                    CHECK_STORAGE,
-                    RETRY,
-                    SKIP_SAVE,
-                    SAVE_AND_QUIT,
-                    CANCEL_QUIT,
-                    QUIT_UNSAVED,
-                ] {
-                    let text = lang.select(row);
-                    assert!(!text.is_empty());
-                    all.push(text);
-                }
-                let id = egui::FontId::proportional(15.);
-                ctx.fonts(|fonts| {
-                    for text in all {
-                        for c in text.chars() {
-                            assert!(fonts.has_glyph(&id, c), "{} 缺少字符 {c}", lang.code());
-                        }
-                    }
-                });
+    fn check_menu(covered: impl Fn(char) -> bool) {
+        for lang in Language::ALL {
+            let mut all = vec![lang.native_name()];
+            all.extend(CONTROLS.iter().map(|(_, words)| lang.select(*words)));
+            for row in [
+                SETTINGS,
+                LANGUAGE,
+                VOLUME,
+                QUALITY,
+                PROJECT,
+                LOW,
+                MEDIUM,
+                HIGH,
+                KEYS,
+                PRESS,
+                CANCEL,
+                GENERAL,
+                RESET_KEYS,
+                RESET_ONE,
+                SCOPE,
+                KEY_SCOPE,
+                RESET,
+                APPLY,
+                BROKEN,
+                FAILED,
+                HINT,
+                SHARED,
+                SCENE,
+                FRAMES,
+                ENTITIES,
+                SAVED,
+                UNSAVED,
+                AGAIN_FAILED,
+                CHECK_STORAGE,
+                RETRY,
+                SKIP_SAVE,
+                SAVE_AND_QUIT,
+                CANCEL_QUIT,
+                QUIT_UNSAVED,
+            ] {
+                let text = lang.select(row);
+                assert!(!text.is_empty());
+                all.push(text);
             }
-        });
+            for text in all {
+                for c in text.chars() {
+                    assert!(covered(c), "{} 缺少字符 {c}", lang.code());
+                }
+            }
+        }
     }
 }

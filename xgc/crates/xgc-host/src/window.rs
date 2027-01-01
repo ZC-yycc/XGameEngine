@@ -4,20 +4,9 @@ use xgc_sim::{InputEdge, InputState, KeyCode, MouseButton, DEFAULT_UI_VIEWPORT};
 use xgc_world::{HostUiInput, UiPointerEdge};
 mod settings;
 pub use settings::{words, BindingRow, SaveChoice, SettingsMenu};
-#[cfg(feature = "editor-window")]
-mod editor;
-#[cfg(all(test, feature = "editor-window"))]
-use editor::install_window_fonts;
-#[cfg(feature = "editor-window")]
-pub use editor::{fit_viewport, install_fonts};
-
 #[derive(Default)]
 pub struct WindowInput {
     resolution: Option<[u32; 2]>,
-    #[cfg(feature = "editor-window")]
-    clip: Option<egui::Rect>,
-    #[cfg(feature = "editor-window")]
-    blocked_keys: Vec<egui::Key>,
     gameplay: InputState,
     gameplay_edges: Vec<InputEdge>,
     pressed_mouse_in_viewport: [bool; 3],
@@ -72,20 +61,9 @@ impl WindowInput {
     }
 
     pub fn button(&mut self, button: MouseButton, pressed: bool) {
+        let point = self.pointer;
         if button == MouseButton::Left {
-            self.primary_down = pressed && self.pointer.is_some();
-        }
-        self.pointer_button(button, pressed, self.pointer, true);
-    }
-
-    fn pointer_button(
-        &mut self,
-        button: MouseButton,
-        pressed: bool,
-        point: Option<[f32; 2]>,
-        visible: bool,
-    ) {
-        if button == MouseButton::Left && visible {
+            self.primary_down = pressed && point.is_some();
             self.pointer_edges.push(if pressed {
                 UiPointerEdge::Press(point)
             } else {
@@ -112,31 +90,25 @@ impl WindowInput {
         use KeyCode::*;
         let held =
             |left, right| self.gameplay.keys.contains(&left) || self.gameplay.keys.contains(&right);
-        let mods = [
+        let modifiers = [
             held(ShiftLeft, ShiftRight),
             held(ControlLeft, ControlRight),
             held(AltLeft, AltRight),
         ];
-        self.record_key(code, pressed, mods, true);
-    }
-
-    fn record_key(
-        &mut self,
-        code: KeyCode,
-        pressed: bool,
-        modifiers: [bool; 3],
-        has_viewport: bool,
-    ) {
         if self.gameplay.keys.contains(&code) == pressed {
             return;
         }
-        self.set_key(code, pressed);
+        if pressed {
+            self.gameplay.keys.insert(code);
+        } else {
+            self.gameplay.keys.remove(&code);
+        }
         self.gameplay_edges.push(InputEdge::Key {
             code,
             pressed,
             modifiers,
         });
-        if pressed && has_viewport && !modifiers[1] && !modifiers[2] {
+        if pressed && !modifiers[1] && !modifiers[2] {
             match code {
                 KeyCode::Tab => self.navigation = Some("tab"),
                 KeyCode::ArrowUp => self.navigation = Some("up"),
@@ -146,14 +118,6 @@ impl WindowInput {
                 KeyCode::Enter | KeyCode::Space => self.confirm = true,
                 _ => {}
             }
-        }
-    }
-
-    fn set_key(&mut self, code: KeyCode, pressed: bool) {
-        if pressed {
-            self.gameplay.keys.insert(code);
-        } else {
-            self.gameplay.keys.remove(&code);
         }
     }
 

@@ -1,5 +1,5 @@
 //! 静态城实窗验收。只在明确运行此 Release 测试时创建窗口，未提供交换链或时间戳就失败。
-//! 用与离屏版本相同的视口和四级阴影，额外计入 egui 原生纹理合成，FIFO 等待另列。
+//! 用与离屏版本相同的视口和四级阴影，额外计入 wgpu 逐像素合成，FIFO 等待另列。
 #![cfg(windows)]
 
 #[path = "support/display.rs"]
@@ -10,7 +10,6 @@ mod fixture;
 use std::time::Instant;
 
 use display::{Display, Presentation};
-use egui_wgpu::wgpu;
 use fixture::{
     assert_cascades, assert_frame, assert_world, image_hash, City, Workload, HEIGHT, WIDTH,
 };
@@ -60,7 +59,7 @@ fn check_display(
         image_hash(&scene),
         image_hash(&output)
     );
-    // egui 在显示空间量化时可带抖动。与原视口逐通道对照，防止二次转色。
+    // 允许 sRGB 往返的一档量化误差。逐通道对照真实交换链，防止二次转色。
     assert!(
         max_diff <= 1,
         "交换链与源视口的颜色不一致，最大差 {max_diff}"

@@ -13,7 +13,7 @@ xgc-world = { path = "../xgc-world" }
 pollster = "0.4"
 rayon = "1.12"
 png = "0.17"
-# 真字体光栅化：旧端 UI 文本用的也是 ab_glyph（epaint 依赖树里），版本对齐缓存
+# 系统字体和随包字形共用的光栅化版本。
 ab_glyph = "=0.2.32"
 ron = "0.8.1"
 serde.workspace = true

@@ -157,7 +157,7 @@ impl GpuSkinMeshCache {
 
 /// 设备能否绑定 256 槽 palette（16 KiB）。
 ///
-/// downlevel GL 路径（egui 窗口在 GL 后端下发的是 `downlevel_webgl2_defaults`）的
+/// 采用 `downlevel_webgl2_defaults` 的 GL 路径上，
 /// `max_uniform_buffer_binding_size` **正好是 16 KiB**：等于上限仍然合法，但零余量。
 /// 上限更小的设备必须在路由阶段就退回 CPU，而不是等 pipeline 创建校验失败。
 pub(crate) fn palette_fits_device(max_uniform_binding: u64) -> bool {

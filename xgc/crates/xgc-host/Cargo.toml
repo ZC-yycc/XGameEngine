@@ -8,13 +8,11 @@ description = "XGC 的共用脚本帧宿主"
 
 [features]
 window-input = []
-editor-window = ["window-input", "dep:egui"]
 window-audio = ["dep:xgc-audio"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-egui = { version = "0.30", default-features = false, optional = true }
 xgc-asset = { path = "../xgc-asset" }
 xgc-audio = { path = "../xgc-audio", optional = true }
 xgc-base = { path = "../xgc-base" }
@@ -35,7 +33,6 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win
 
 # S5 通过真实窗口的交换链测量合成和 present，运行时宿主不引入窗口依赖。
 [target.'cfg(windows)'.dev-dependencies]
-egui = { version = "0.30", default-features = false }
-egui-wgpu = "0.30"
+wgpu = "23.0.1"
 pollster = "0.4"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }

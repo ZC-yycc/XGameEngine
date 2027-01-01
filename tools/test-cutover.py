@@ -20,90 +20,13 @@ def repository_files():
     return [name for name in paths if name and (ROOT / name).is_file()]
 
 
-HOST = "xgc/crates/xgc-host/"
-
-
-def pending_host(manifests):
-    """只从本次检查的内存副本里扣除 UI02 已登记的宿主声明和对应的锁文件边。"""
-    host = manifests.get(HOST + "Cargo.toml", {})
-    if host.get("package", {}).get("name") != "xgc-host":
-        return {}
-
-    sites = {}
-    direct = set()
-    features = host.get("features", {})
-    deps = host.get("dependencies", {})
-    windows = host.get("target", {}).get("cfg(windows)", {}).get("dev-dependencies", {})
-    if (features.get("editor-window") == ["window-input", "dep:egui"]
-            and deps.get("egui") == {"version": "0.30", "default-features": False, "optional": True}):
-        del features["editor-window"], deps["egui"]
-        direct.add("egui")
-        sites.update({
-            "src/window.rs": {"editor-window": 5, "egui": 2},
-            "src/window/editor.rs": {"egui": 11},
-            "src/window/settings/words.rs": {"editor-window": 1, "egui": 3},
-            "tests/input.rs": {"editor-window": 2, "egui": 2},
-        })
-    if (windows.get("egui") == {"version": "0.30", "default-features": False}
-            and windows.get("egui-wgpu") == "0.30"):
-        del windows["egui"], windows["egui-wgpu"]
-        direct.update(("egui", "egui-wgpu"))
-        sites.update({
-            "tests/static_city_window.rs": {"egui_wgpu": 1},
-            "tests/support/display.rs": {"egui": 11, "egui_wgpu": 2, "epaint": 1},
-        })
-
-    if direct:
-        pending_host_lock(manifests.get("xgc/Cargo.lock", {}), direct)
-    return {HOST + name: counts for name, counts in sites.items()}
-
-
-def pending_host_lock(lock, direct):
-    """从宿主逐边核销。同名多份、换源、换版本、其他使用方及孤立旧包仍留给通用拒绝检查。"""
-    edges = {
-        "xgc-host": direct,
-        "egui-wgpu": {"egui", "epaint"},
-        "egui": {"emath", "epaint"},
-        "epaint": {"ecolor", "emath"},
-        "ecolor": {"emath"},
-        "emath": set(),
-    }
-    packages = {}
-    for entry in lock.get("package", []):
-        name = entry["name"]
-        if name in edges:
-            packages[name] = None if name in packages else entry
-    host = packages.get("xgc-host")
-    if not host or "source" in host:
-        return
-    stack = ["xgc-host"]
-    seen = set()
-    while stack:
-        parent = stack.pop()
-        if parent in seen:
-            continue
-        seen.add(parent)
-        deps = packages[parent].get("dependencies", [])
-        for name in edges[parent]:
-            child = packages.get(name)
-            if (child and name in deps and child.get("version") == "0.30.0"
-                    and child.get("source") == "registry+https://github.com/rust-lang/crates.io-index"):
-                deps.remove(name)
-                stack.append(name)
-    for name in seen - {"xgc-host"}:
-        del packages[name]["name"]
-
-
 def editor_ui_conflicts(root, files):
-    """始终禁止编辑器和启动补丁回流。仅在宿主交接前允许其现存依赖。"""
-    current = re.compile(r"(?<![\w-])xgc[-_]ui(?![\w-])")
+    """所有目标一律拒绝旧依赖，包括可选特性和 Windows 测试。"""
     old = r"(?:eframe|egui(?:[-_]\w+)*|epaint(?:[-_]\w+)*|emath|ecolor|editor-window)"
     dependency = re.compile(rf"\b{old}\b")
     # 游戏 HUD 的 GPU 标签和 xtask 拒绝名单只是字符串，不能当成导入。
     rust = re.compile(rf'\b{old}\b(?=\s*::)|(?:\buse|\bextern\s+crate|[{{,])\s*{old}\b'
                       r'|\bfeature\s*=\s*"editor-window"')
-    introduced = any(name.startswith("xgc/crates/xgc-ui/") for name in files)
-    # 先判定是否接入新框架。锁文件可能在清单之前枚举，结果不能依赖枚举顺序。
     manifests = {}
     for name in files:
         path = root / name
@@ -113,10 +36,7 @@ def editor_ui_conflicts(root, files):
             doc = tomllib.loads(path.read_text(encoding="utf-8-sig"))
             if path.name == "Cargo.toml" and isinstance(doc.get("package"), dict):
                 doc["package"] = {"name": doc["package"].get("name")}
-            introduced = introduced or bool(current.search(json.dumps(doc, default=str)))
             manifests[name] = doc
-    # 登记新框架即停止扣除。完成交接时将 sites 改为空表并删除临时核销函数。
-    sites = {} if introduced else pending_host(manifests)
     hits = []
     for name in files:
         path = root / name
@@ -131,19 +51,14 @@ def editor_ui_conflicts(root, files):
             continue
         if path.suffix not in {".rs", ".py", ".ps1", ".cmd", ".yml", ".yaml", ".sh"}:
             continue
-        pattern = rust if path.suffix == ".rs" else dependency
+        pattern = rust if path.suffix == ".rs" and path.name != "build.rs" else dependency
         source = path.read_text(encoding="utf-8-sig")
         if name == "xgc/acceptance/editor.py":
             # 唯一历史例外是固定程序收据中的未测项。不能放过其他引用。
             source = source.replace("egui_gpu_compositor=unmeasured native_surface=unmeasured$", "", 1)
         comment = r"(?m)^\s*//.*" if path.suffix == ".rs" else r"(?m)^\s*#.*"
-        remaining = sites.get(name, {}).copy()
-        for match in pattern.finditer(re.sub(comment, "", source)):
-            token = dependency.search(match[0])[0]
-            if remaining.get(token, 0) == 0:
-                hits.append((name, token))
-                break
-            remaining[token] -= 1
+        if match := pattern.search(re.sub(comment, "", source)):
+            hits.append((name, dependency.search(match[0])[0]))
     return hits
 
 
@@ -155,10 +70,10 @@ class ProductTests(unittest.TestCase):
     def test_single_editor_framework(self):
         hits = editor_ui_conflicts(ROOT, self.files)
         if hits:
-            self.fail(f"xgc-ui 接入前必须拆净旧框架，仍有 {len(hits)} 处命中：{hits[:8]}")
+            self.fail(f"旧界面框架回流，仍有 {len(hits)} 处命中：{hits[:8]}")
 
     def test_editor_framework_s6_has_no_injected_backend(self):
-        # 宿主交接前先锁住 S6，不能再按旧窗口实现改写源码或通过环境变量启动补丁。
+        # S6 不能再按旧窗口实现改写源码或通过环境变量启动补丁。
         offenders = []
         retired = re.compile(r"\b(?:eframe|egui(?:[-_]\w+)*|epaint|xgc_s6_surface|XGC_S6_WINDOW_MODE|patch_painter|patch_display_app)\b")
         for name in self.files:
@@ -172,7 +87,7 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(offenders, [], "S6 仍引用旧框架或原生采集补丁")
 
     def test_editor_framework_host_handoff(self):
-        # 宿主交接尚未完成，不能让特性或开发依赖沿另一个清单回到编辑器。
+        # 不能让旧特性或开发依赖沿另一个清单回到编辑器。
         host = "xgc/crates/xgc-host/Cargo.toml"
         editor = "xgc/crates/xgc-editor/Cargo.toml"
         marker = "xgc/crates/xgc-ui/src/lib.rs"
@@ -200,8 +115,8 @@ class ProductTests(unittest.TestCase):
                 self.assertTrue(editor_ui_conflicts(root, [archive]))
 
     def test_editor_framework_host_scope(self):
-        """宿主待交接时也必须能查出新增消费者、移位的平台依赖和旧包增量。"""
-        host = HOST
+        """原宿主声明、锁与源码不再有豁免，即使原样一起恢复也必须逐个报告。"""
+        host = "xgc/crates/xgc-host/"
         manifest = host + "Cargo.toml"
         lock = "xgc/Cargo.lock"
         feature = ('[package]\nname = "xgc-host"\n[features]\n'
@@ -225,20 +140,30 @@ class ProductTests(unittest.TestCase):
                     (root / name).write_text(body, encoding="utf8")
                 return editor_ui_conflicts(root, list(files))
 
-            self.assertEqual(scan(**{lock: package + edge, display: source}), [])
+            self.assertEqual(scan(""), [])
+            for selection in (feature, windows, normal):
+                with self.subTest(previous=selection):
+                    self.assertEqual({name for name, _ in scan(selection, **{
+                        lock: package + edge, display: source, host + "src/window.rs": "use egui::Key;",
+                    })}, {manifest, lock, display, host + "src/window.rs"})
+            self.assertTrue(scan("", **{"xgc/examples/behaviors-plugin/Cargo.lock": package}))
+            self.assertTrue(scan("", **{"xgc/crates/xgc-cli/build.rs": 'if name == "epaint_default_fonts" {}'}))
             for marker, body in (("xgc/crates/xgc-ui/src/lib.rs", ""),
                                  ("xgc/Cargo.toml", '[workspace]\nmembers = ["crates/xgc-ui"]')):
                 with self.subTest(marker=marker):
                     files = {lock: package + edge, display: source, marker: body}
                     self.assertEqual({path for path, _ in scan(**files)}, {manifest, lock, display})
                     self.assertEqual(scan("", **{marker: body}), [])
-            # 删除其中一组声明时，另一组不得为它的源码提供豁免。
-            self.assertTrue(scan(feature, **{display: source}))
-            self.assertTrue(scan(windows, **{host + "tests/input.rs": "use egui::Context;"}))
-            self.assertTrue(scan(feature, **{lock: package}))
-            self.assertTrue(scan(**{lock: package.replace("registry+", "git+") + edge}))
-            self.assertTrue(scan(**{lock: package + edge.replace('"egui"', '"egui", "egui"')}))
-            self.assertTrue(scan(**{lock: package + edge, "xgc/examples/behaviors-plugin/Cargo.lock": package}))
+            # 单独的源码、锁项和其他平台声明同样拒绝。
+            for name, body in (
+                (display, source),
+                (host + "tests/input.rs", "use egui::Context;"),
+                (lock, package),
+                (lock, package.replace("registry+", "git+") + edge),
+                (lock, package + edge.replace('"egui"', '"egui", "egui"')),
+            ):
+                with self.subTest(removed=name):
+                    self.assertTrue(scan("", **{name: body}))
             for bad in (normal.replace("dev-dependencies", "build-dependencies"),
                         normal.replace("cfg(windows)", "cfg(unix)"),
                         normal.replace("optional = true", "optional = false"),
@@ -256,7 +181,7 @@ class ProductTests(unittest.TestCase):
                 (lock, package + edge + package),
             ):
                 with self.subTest(file=name, body=body):
-                    self.assertTrue(scan(**{name: body}))
+                    self.assertTrue(scan("", **{name: body}))
             # 去掉宿主声明后不能留下锁条目或测试入口，即使没有新框架标志。
             for name, body in ((lock, package + edge), (display, source)):
                 with self.subTest(leftover=name):
