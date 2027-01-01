@@ -360,7 +360,8 @@ fn leave_session_authored_counts_target_and_undo_to_the_save_point() {
 
 #[test]
 fn leave_session_save_as_respects_input_ownership_and_preserves_the_project_draft() {
-    use crate::workspace_input::Keyboard;
+    use crate::workspace_input::save_as;
+    use xgc_ui::input::Keyboard;
     let (root, mut state) = draft();
     let scene = root.0.join("showcase.json");
     let before = fs::read(&scene).unwrap();
@@ -388,10 +389,10 @@ fn leave_session_save_as_respects_input_ownership_and_preserves_the_project_draf
             ..Default::default()
         },
     ] {
-        assert!(ownership.save_as(&mut state).unwrap().is_none());
+        assert!(save_as(ownership, &mut state).unwrap().is_none());
         assert!(state.project_copy().is_none());
     }
-    let Some(Outcome::ProjectCopy(form)) = Keyboard::default().save_as(&mut state).unwrap() else {
+    let Some(Outcome::ProjectCopy(form)) = save_as(Keyboard::default(), &mut state).unwrap() else {
         panic!("Expected Save Project As")
     };
     form.escape(&mut state).unwrap();
@@ -401,7 +402,7 @@ fn leave_session_save_as_respects_input_ownership_and_preserves_the_project_draf
     assert!(state.is_dirty() && state.can_undo());
     assert_eq!(fs::read(scene).unwrap(), before);
     let mut standalone = EditorState::demo();
-    let Some(Outcome::File(page)) = Keyboard::default().save_as(&mut standalone).unwrap() else {
+    let Some(Outcome::File(page)) = save_as(Keyboard::default(), &mut standalone).unwrap() else {
         panic!("Expected Save Scene As")
     };
     assert!(matches!(page.destination(), Destination::Stay));

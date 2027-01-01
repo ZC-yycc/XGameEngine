@@ -208,6 +208,7 @@ pub(super) struct Screen {
     pub window: Arc<Window>,
     pub info: WindowInfo,
     pub tree: WidgetTree,
+    pub device: super::input::Device,
     configured: Option<PhysicalSize<u32>>,
     retry: Retry,
 }
@@ -234,6 +235,7 @@ impl Screen {
             window,
             info,
             tree: WidgetTree::new(),
+            device: Default::default(),
             configured: None,
             retry: Retry::default(),
         })

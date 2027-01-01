@@ -1,0 +1,284 @@
+//! winit 事件立即交给对应树。只有释放提交等到本批事件结束。
+use super::{surface::Screen, PhysicalPosition, PhysicalSize, State, WindowEvent, WindowKey};
+use crate::{
+    input::{ModifiersState, MouseButton, Stroke},
+    layout::Pixels,
+    WidgetId,
+};
+use winit::event::{ElementState, MouseScrollDelta, TouchPhase};
+
+#[derive(Default)]
+pub(super) struct Device {
+    cursor: Option<[f32; 2]>,
+    modifiers: ModifiersState,
+    touch: Option<u64>,
+    ime: Option<WidgetId>,
+    area: Option<Pixels>,
+}
+
+impl Screen {
+    pub(super) fn sync_ime(&mut self) {
+        let field = self.tree.draft().and_then(|_| self.tree.focused());
+        if self.device.ime != field {
+            if self.device.ime.is_some() {
+                self.window.set_ime_allowed(false);
+            }
+            if field.is_some() {
+                self.window.set_ime_allowed(true);
+            }
+            self.device.ime = field;
+            self.device.area = None;
+        }
+        if let Some(area) = self.tree.ime_area() {
+            if self.device.area != Some(area) {
+                let [x, y] = area.min;
+                self.window.set_ime_cursor_area(
+                    PhysicalPosition::new(x as i32, y as i32),
+                    PhysicalSize::new(
+                        area.max[0].saturating_sub(x).max(1),
+                        area.max[1].saturating_sub(y).max(1),
+                    ),
+                );
+                self.device.area = Some(area);
+            }
+        }
+    }
+
+    pub(super) fn interrupt(&mut self) {
+        self.tree.window_focus(false);
+        self.sync_ime();
+        self.device = Device::default();
+    }
+
+    fn inside(&self, [x, y]: [f32; 2]) -> bool {
+        let size = self.info.size;
+        x >= 0. && y >= 0. && x < size.width as f32 && y < size.height as f32
+    }
+
+    fn local(&self, to: &Screen, point: [f32; 2]) -> Option<[f32; 2]> {
+        let a = self.window.inner_position().ok()?;
+        let b = to.window.inner_position().ok()?;
+        Some([
+            a.x as f32 - b.x as f32 + point[0],
+            a.y as f32 - b.y as f32 + point[1],
+        ])
+    }
+}
+
+impl<M> State<M> {
+    fn capture(&self) -> Option<WindowKey> {
+        self.screens
+            .iter()
+            .find(|(_, s)| s.tree.keyboard().pointer_busy)
+            .map(|(&id, _)| id)
+    }
+
+    // 只在离开原客户区后做桌面坐标换算。候选重叠时不猜测遮挡顺序。
+    fn receiver(&self, key: WindowKey, point: [f32; 2]) -> Option<(WindowKey, [f32; 2])> {
+        let from = &self.screens[&key];
+        if from.inside(point) {
+            return None;
+        }
+        let mut targets = self.screens.iter().filter_map(|(&id, s)| {
+            if id == key || !s.info.drawable() {
+                return None;
+            }
+            let local = from.local(s, point)?;
+            s.inside(local).then_some((id, local))
+        });
+        let only = targets.next()?;
+        targets.next().is_none().then_some(only)
+    }
+
+    fn pair(&mut self, key: WindowKey, other: WindowKey) -> (&mut Screen, &mut Screen) {
+        debug_assert_ne!(key, other);
+        let mut range = self.screens.range_mut(key.min(other)..=key.max(other));
+        let first = range.next().unwrap().1;
+        let last = range.next_back().unwrap().1;
+        if key < other {
+            (first, last)
+        } else {
+            (last, first)
+        }
+    }
+
+    fn button(&mut self, key: WindowKey, button: MouseButton, pressed: bool) -> bool {
+        let origin = self.capture().unwrap_or(key);
+        let cursor = self.screens[&key].device.cursor;
+        let point = cursor.and_then(|p| {
+            if origin == key {
+                Some(p)
+            } else {
+                self.screens[&key].local(&self.screens[&origin], p)
+            }
+        });
+        let Some(point) = point else {
+            self.screens.get_mut(&origin).unwrap().tree.cancel_pointer();
+            return true;
+        };
+        if pressed {
+            return self
+                .screens
+                .get_mut(&origin)
+                .unwrap()
+                .tree
+                .press(button, point);
+        }
+        let seconds = self.started_at.elapsed().as_secs_f64();
+        if let Some((other, local)) = self.receiver(origin, point) {
+            let (from, to) = self.pair(origin, other);
+            return from
+                .tree
+                .release(button, point, seconds, Some((&to.tree, local)));
+        }
+        self.screens
+            .get_mut(&origin)
+            .unwrap()
+            .tree
+            .release(button, point, seconds, None)
+    }
+
+    fn motion(&mut self, key: WindowKey, point: [f32; 2]) -> bool {
+        let owner = self.capture().unwrap_or(key);
+        self.screens.get_mut(&key).unwrap().device.cursor = Some(point);
+        let local = if owner == key {
+            Some(point)
+        } else {
+            self.screens[&key].local(&self.screens[&owner], point)
+        };
+        let s = self.screens.get_mut(&owner).unwrap();
+        let old = s.tree.hovered();
+        let handled = s.tree.pointer_moved(local.unwrap_or([f32::NAN; 2]));
+        if old != s.tree.hovered() || owner != key {
+            s.redraw();
+        }
+        handled
+    }
+
+    pub(super) fn input(&mut self, key: WindowKey, event: &WindowEvent) -> bool {
+        let screen = self.screens.get_mut(&key).unwrap();
+        match event {
+            WindowEvent::Focused(false) => {
+                let active = screen.tree.focused().is_some()
+                    || screen.tree.keyboard().pointer_busy
+                    || screen.tree.popup().is_some();
+                screen.interrupt();
+                if active {
+                    screen.redraw();
+                }
+                false
+            }
+            WindowEvent::Focused(true) => {
+                screen.tree.window_focus(true);
+                false
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                screen.device.modifiers = m.state();
+                false
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if *is_synthetic {
+                    return true;
+                }
+                let stroke = Stroke {
+                    key: event.logical_key.clone(),
+                    text: event.text.as_ref().map(ToString::to_string),
+                    modifiers: screen.device.modifiers,
+                    pressed: event.state.is_pressed(),
+                    repeat: event.repeat,
+                };
+                screen.tree.key(stroke, &mut self.clipboard)
+            }
+            WindowEvent::Ime(ime) => screen.tree.ime(ime.clone()),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.motion(key, [position.x as f32, position.y as f32])
+            }
+            WindowEvent::CursorLeft { .. } => {
+                // 有捕获时系统也会报告移出。只保留已记录的窗外坐标。
+                if screen.device.cursor.is_some_and(|p| screen.inside(p)) {
+                    screen.device.cursor = None;
+                }
+                if screen.tree.hovered().is_some() {
+                    screen.redraw();
+                }
+                screen.tree.update_hover(None);
+                false
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.button(key, *button, *state == ElementState::Pressed)
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let delta = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        [*x, *y].map(|n| n * 32. * screen.info.scale_factor as f32)
+                    }
+                    MouseScrollDelta::PixelDelta(p) => [p.x as f32, p.y as f32],
+                };
+                screen
+                    .device
+                    .cursor
+                    .is_some_and(|p| screen.tree.wheel(p, delta))
+            }
+            WindowEvent::Touch(t) => {
+                let point = [t.location.x as f32, t.location.y as f32];
+                match t.phase {
+                    TouchPhase::Started if screen.device.touch.is_none() => {
+                        screen.device.touch = Some(t.id);
+                        screen.device.cursor = Some(point);
+                        self.button(key, MouseButton::Left, true)
+                    }
+                    _ if screen.device.touch != Some(t.id) => true,
+                    TouchPhase::Moved => self.motion(key, point),
+                    TouchPhase::Ended => {
+                        screen.device.touch = None;
+                        screen.device.cursor = Some(point);
+                        self.button(key, MouseButton::Left, false)
+                    }
+                    TouchPhase::Cancelled | TouchPhase::Started => {
+                        screen.device.touch = None;
+                        screen.tree.cancel_pointer();
+                        true
+                    }
+                }
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn finish_input(&mut self) -> Vec<WindowKey> {
+        let mut changed = Vec::new();
+        let owner = self.capture();
+        for (&key, s) in &mut self.screens {
+            if Some(key) != owner {
+                s.tree.finish_input_batch(None);
+            }
+        }
+        if let Some(key) = owner {
+            let dest = self.screens[&key].tree.drop_window().and_then(|root| {
+                self.screens
+                    .iter()
+                    .find(|(_, s)| s.tree.root() == root)
+                    .map(|(&id, _)| id)
+            });
+            let released = if let Some(to) = dest {
+                let (a, b) = self.pair(key, to);
+                changed.push(to);
+                a.tree.finish_input_batch(Some(&mut b.tree))
+            } else {
+                self.screens
+                    .get_mut(&key)
+                    .unwrap()
+                    .tree
+                    .finish_input_batch(None)
+            };
+            if released {
+                changed.push(key);
+            }
+        }
+        changed
+    }
+}

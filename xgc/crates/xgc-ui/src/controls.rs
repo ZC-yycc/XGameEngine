@@ -9,6 +9,10 @@ use xgc_reflect::{reflect_methods, ReflectValue};
 /// 控件类型描述属性、测量和交互能力。实例行为由树单独挂载。
 pub trait Control: ReflectValue + Default + 'static {
     const ACCEPTS_CHILDREN: bool = false;
+    const ROLE: crate::input::Role = crate::input::Role::Group;
+    fn accessible_name(&self) -> &str {
+        ""
+    }
     /// 新控件默认保守失效，可按字段和方法缩小更新范围。
     fn damage(&self, _: Change<'_>) -> Damage {
         Damage::TEXT
@@ -52,6 +56,10 @@ impl Button {
 }
 
 impl Control for Button {
+    const ROLE: crate::input::Role = crate::input::Role::Button;
+    fn accessible_name(&self) -> &str {
+        &self.label
+    }
     fn damage(&self, change: Change<'_>) -> Damage {
         match change {
             Change::Method("set_enabled") => Damage::HIT,

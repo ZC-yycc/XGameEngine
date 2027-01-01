@@ -1,11 +1,9 @@
 //! 层级导航只保存位置与输入目标。行数据、检索和选区始终取自当前场景。
 use super::View;
-use crate::{
-    hierarchy::parenting::ParentTrail, scene_view::flags::Column, workspace_input::Clicks,
-    EditorState,
-};
+use crate::{hierarchy::parenting::ParentTrail, scene_view::flags::Column, EditorState};
 use std::sync::Arc;
 use xgc_base::{EntityId, EntityKey};
+use xgc_ui::input::Clicks;
 use xgc_world::World;
 
 #[derive(Default)]
@@ -14,7 +12,7 @@ pub(super) struct Navigation {
     page: Option<usize>,
     origin: Option<(usize, Option<EntityId>)>,
     trail: ParentTrail,
-    clicks: Clicks,
+    clicks: Clicks<u64>,
     press: Arc<()>,
     hide_ids: bool,
 }
@@ -388,7 +386,6 @@ impl RowPress {
                             id.raw(),
                             click.point,
                             click.time,
-                            false,
                             click.delay,
                             click.distance,
                         );

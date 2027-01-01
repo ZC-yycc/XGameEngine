@@ -3,9 +3,9 @@ use crate::{
     assets_ops::browser::Browser,
     prefab_ops::placement::Surface,
     scene_view::{flags::SceneFlags, picking::SceneRay, Orbit},
-    workspace_input::Drag,
 };
 use xgc_render::{MeshCache, Renderer};
+use xgc_ui::input::Drag;
 
 #[test]
 fn placement_session_repeated_release_creates_only_one_tree() {
@@ -186,7 +186,7 @@ fn placement_session_rejects_a_missing_root_transform_before_allocating() {
 
 #[test]
 fn placement_session_escape_right_drag_outside_and_lost_capture_never_allocate() {
-    use crate::workspace_input::ButtonChange::{Other, PrimaryUp};
+    use xgc_ui::input::ButtonChange::{Other, PrimaryUp};
     let (dir, mut state) = project();
     state.open_scene(OTHER).unwrap();
     let path = dir.0.join(ASSET);

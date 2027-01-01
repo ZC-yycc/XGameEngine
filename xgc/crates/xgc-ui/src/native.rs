@@ -8,6 +8,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::window::WindowId;
 
 use crate::WidgetTree;
+mod input;
 mod surface;
 use surface::Screen;
 
@@ -30,6 +31,8 @@ pub enum Event<M> {
     /// CloseRequested 交由应用确认后调用 close，Destroyed 表示系统已销毁窗口。
     Window(WindowKey, WindowEvent),
     Presented(WindowKey),
+    /// 控件已经处理，应用可取走行为排队的意图，不再重复分发原始按键。
+    Input(WindowKey),
 }
 
 pub trait Application {
@@ -70,6 +73,8 @@ impl<M: 'static> Sender<M> {
 
 struct State<M: 'static> {
     screens: BTreeMap<WindowKey, Screen>,
+    started_at: Instant,
+    clipboard: crate::input::DesktopClipboard,
     gpu: Option<Graphics>,
     select: SelectAdapter,
     sender: Sender<M>,
@@ -118,7 +123,12 @@ impl<M: Send + 'static> Windows<'_, M> {
     }
 
     pub fn close(&mut self, key: WindowKey) -> bool {
-        self.state.screens.remove(&key).is_some()
+        if let Some(mut s) = self.state.screens.remove(&key) {
+            s.interrupt();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn window(&self, key: WindowKey) -> Option<&Window> {
@@ -205,6 +215,7 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
         } else {
             for screen in self.state.screens.values_mut() {
                 screen.resume();
+                screen.tree.window_focus(screen.window.has_focus());
             }
         }
     }
@@ -212,6 +223,7 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.state.suspended = true;
         for screen in self.state.screens.values_mut() {
+            screen.interrupt();
             screen.discard_surface();
         }
     }
@@ -248,12 +260,18 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
                 }
             }
             WindowEvent::Destroyed => {
+                screen.interrupt();
                 self.state.screens.remove(&key);
                 self.dispatch(active, Event::Window(key, event));
             }
             _ => {
                 screen.update(&event);
-                self.dispatch(active, Event::Window(key, event));
+                if self.state.input(key, &event) {
+                    self.state.screens[&key].redraw();
+                    self.dispatch(active, Event::Input(key));
+                } else {
+                    self.dispatch(active, Event::Window(key, event));
+                }
             }
         }
     }
@@ -261,8 +279,15 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
     fn about_to_wait(&mut self, active: &ActiveEventLoop) {
         let mut next = None;
         if !self.state.suspended {
+            for key in self.state.finish_input() {
+                if let Some(screen) = self.state.screens.get(&key) {
+                    screen.redraw();
+                    self.dispatch(active, Event::Input(key));
+                }
+            }
             let now = Instant::now();
             for screen in self.state.screens.values_mut() {
+                screen.sync_ime();
                 if let Some(deadline) = screen.retry_deadline(now) {
                     next = Some(deadline.min(next.unwrap_or(deadline)));
                 }
@@ -272,6 +297,9 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        for screen in self.state.screens.values_mut() {
+            screen.interrupt();
+        }
         self.state.screens.clear();
     }
 }
@@ -286,6 +314,8 @@ pub fn run<A: Application>(app: &mut A, select: SelectAdapter) -> Result<(), Str
         app,
         state: State {
             screens: BTreeMap::new(),
+            started_at: Instant::now(),
+            clipboard: Default::default(),
             gpu: None,
             select,
             sender: Sender(events.create_proxy()),

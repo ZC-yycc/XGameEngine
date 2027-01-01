@@ -2,12 +2,12 @@
 use super::{ground, position, Point, Preview};
 use crate::{
     scene_view::{flags::SceneFlags, picking::SceneRay},
-    workspace_input::Drag,
     EditorState,
 };
 use std::{path::Path, sync::Arc};
 use xgc_base::EntityId;
 use xgc_render::Renderer;
+use xgc_ui::input::Drag;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {

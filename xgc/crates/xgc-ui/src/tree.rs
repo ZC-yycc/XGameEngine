@@ -7,6 +7,7 @@ use xgc_reflect::{FieldPath, FieldSchema, MethodSchema, Value};
 #[cfg(test)]
 mod tests;
 
+pub mod input;
 pub mod layout;
 use layout::{Damage, Measure, Update};
 
@@ -31,6 +32,8 @@ type Behavior = Box<dyn FnMut(WidgetId, Change<'_>)>;
 
 // 异构节点只擦除类型，不复制字段表或维护第二份实例值。
 trait Properties {
+    fn role(&self) -> input::Role;
+    fn accessible_name(&self) -> &str;
     fn data(&self) -> &dyn Any;
     fn measure(&self, measure: &mut Measure<'_>) -> [f64; 2];
     fn damage(&self, change: Change<'_>) -> Damage;
@@ -44,6 +47,12 @@ trait Properties {
 }
 
 impl<T: Control> Properties for T {
+    fn role(&self) -> input::Role {
+        T::ROLE
+    }
+    fn accessible_name(&self) -> &str {
+        Control::accessible_name(self)
+    }
     fn measure(&self, measure: &mut Measure<'_>) -> [f64; 2] {
         Control::measure(self, measure)
     }
@@ -81,6 +90,7 @@ struct Node {
     children: Vec<WidgetId>,
     properties: Box<dyn Properties>,
     behaviors: Vec<Behavior>,
+    hooks: Option<Box<input::Hooks>>,
     layout: layout::Cache,
 }
 
@@ -91,6 +101,7 @@ impl Node {
             children: Vec::new(),
             properties: Box::new(properties),
             behaviors: Vec::new(),
+            hooks: None,
             layout: layout::Cache::default(),
         }
     }
@@ -109,6 +120,7 @@ pub struct WidgetTree {
     free: Vec<u32>,
     pending: Vec<u32>,
     layout: layout::State,
+    input: input::State,
 }
 
 impl Default for WidgetTree {
@@ -139,6 +151,7 @@ impl WidgetTree {
             free: Vec::new(),
             pending: vec![0],
             layout: layout::State::default(),
+            input: input::State::default(),
         }
     }
 
@@ -271,6 +284,8 @@ impl WidgetTree {
     /// 迭代释放整棵子树。换代耗尽的槽永久退役，绝不绕回旧编号。
     pub fn destroy(&mut self, id: WidgetId) -> Result<(), String> {
         let (parent, position) = self.position(id)?;
+        self.release_input(id);
+        self.remove_commands(id);
         self.node_mut(parent)?.children.remove(position);
         let mut stack = vec![id];
         while let Some(current) = stack.pop() {
@@ -330,6 +345,7 @@ impl WidgetTree {
 
     fn notify(&mut self, id: WidgetId, change: Change<'_>) {
         self.changed(id, change);
+        self.refresh_input(id);
         for behavior in &mut self.node_mut(id).expect("通知只发往存活控件").behaviors {
             behavior(id, change);
         }

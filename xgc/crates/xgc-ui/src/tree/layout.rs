@@ -119,6 +119,10 @@ impl WidgetTree {
         Ok(true)
     }
 
+    pub(super) fn input_scale(&self) -> f32 {
+        self.layout.view.map_or(1., |v| v.scale as f32)
+    }
+
     fn ready(&self) -> bool {
         self.layout.view.is_some() && !self.node(self.root).unwrap().layout.arrange_dirty
     }
@@ -142,7 +146,7 @@ impl WidgetTree {
         if !self.ready() {
             return None;
         }
-        let mut widget = self.root;
+        let mut widget = self.popup().unwrap_or(self.root);
         let mut node = self.node(widget).ok()?;
         if !node.layout.output.visible.contains(point) {
             return None;
@@ -162,6 +166,10 @@ impl WidgetTree {
             }
             return Some(Hit { widget, part });
         }
+    }
+
+    pub(super) fn refresh_hover(&mut self) {
+        self.update_hover(self.layout.pointer);
     }
 
     pub fn hovered(&self) -> Option<Hit> {
