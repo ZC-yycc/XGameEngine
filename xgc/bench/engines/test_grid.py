@@ -1,5 +1,6 @@
 import hashlib
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,7 @@ import town_maps
 import town_sky
 import town_shadow
 import coast_trace
+import coast_probe
 import town_reuse
 import surface_updates
 import window_shadows
@@ -1335,6 +1337,81 @@ class GridTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "程序"):
             coast_trace.verify_replay(EVIDENCE / "coast-motion/tile-coast.jsonl",
                                       folder / "coast-control.jsonl")
+
+    def test_coast_probe_localizes_the_known_long_run_difference(self):
+        folder = EVIDENCE / "coast-replay"
+        prior = EVIDENCE / "cell-town-packed"
+        ref = prior / "coast-large.jsonl"
+        first = folder / "first.jsonl"
+        threads = folder / "threads.jsonl"
+        stages = folder / "stages.jsonl"
+        self.assertEqual(coast_probe.compare(first, ref),
+                         [(n, 8, [], []) for n in (100, 400, 1000, 2000, 3000)])
+        self.assertEqual(coast_probe.compare(threads, ref),
+                         [(6000, 1, [], []), (6000, 8, [], ["512-0"])])
+        self.assertEqual(coast_probe.compare(stages, ref),
+                         [(100, 8, [], []), (6000, 8, [], []), (6000, 1, ["hdr"], ["512-0"])])
+        direct = folder / "direct.jsonl"
+        normal = folder / "normal.jsonl"
+        self.assertEqual(coast_probe.compare(direct, ref), [(100, 8, [], []), (6000, 8, [], [])])
+        self.assertEqual(coast_probe.compare(normal, ref),
+                         [(100, 8, [], []), (6000, 1, ["hdr"], ["512-0"]), (6000, 8, [], [])])
+        old = json.loads((prior / "coast-large-delta.json").read_text())["512-0"]
+        rows = list(map(json.loads, stages.read_text().splitlines()))
+        self.assertEqual([r["key"] for r in rows], ["512-0"]*3)
+        self.assertEqual([r["rgba_sha256"]["512-0"] for r in rows[1:]], old["hashes"])
+        self.assertEqual(json.loads(threads.read_text().splitlines()[-1])["rgba_sha256"],
+                         rows[-1]["rgba_sha256"])
+        delta = json.loads((folder / "hdr-delta.json").read_text())
+        self.assertEqual([r["planes"]["hdr"][1] for r in rows[1:]], delta["hashes"])
+        self.assertEqual(len(delta["pixels"]), 13)
+        self.assertEqual(len({(x, y) for x, y, *_ in delta["pixels"]}), 13)
+        for x, y, channel, bits, values in delta["pixels"]:
+            self.assertEqual(abs(bits[0] - bits[1]), 1)
+            self.assertEqual(tuple(values), struct.unpack("<2e", struct.pack("<2H", *bits)))
+        self.assertIn([653, 167, "G", [13388, 13387], [0.2685546875, 0.268310546875]], delta["pixels"])
+        other = list(map(json.loads, normal.read_text().splitlines()))
+        self.assertEqual([r["key"] for r in other], ["1024-0"]*3)
+        self.assertEqual(rows[0]["sha256"], json.loads(direct.read_text().splitlines()[0])["sha256"])
+        for a, b in zip(rows, [other[0], other[2], other[1]], strict=True):
+            for field in ("sha256", "surface_sha256", "plan", "device", "rgba_sha256"):
+                self.assertEqual(a[field], b[field])
+            for plane in ("instances", "casters"):
+                self.assertEqual(a["planes"][plane], b["planes"][plane])
+        second = json.loads((folder / "hdr-normal-delta.json").read_text())
+        self.assertEqual([r["planes"]["hdr"][1] for r in other[:2]], second["hashes"])
+        self.assertEqual(len(second["pixels"]), 10)
+        self.assertEqual(sum(p in delta["pixels"] for p in second["pixels"]), 9)
+        self.assertEqual(len({r["rgba_sha256"]["1024-0"] for r in other}), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "missing.jsonl"
+            del rows[1]["planes"]["depth"]
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            with self.assertRaisesRegex(ValueError, "不完整"):
+                coast_probe.compare(path, ref)
+
+    def test_explicit_direct_light_multiply_add_failed_image_identity(self):
+        folder = EVIDENCE / "coast-replay"
+        ref = EVIDENCE / "cell-town-packed/coast-large.jsonl"
+        source = folder / "fma.jsonl"
+        changes = sorted(coast_probe.KEYS - {"512-2"})
+        self.assertEqual(coast_probe.compare(source, ref), [(100, t, [], changes) for t in (8, 1)])
+        a = json.loads((folder / "stages.jsonl").read_text().splitlines()[0])
+        b, serial = map(json.loads, source.read_text().splitlines())
+        self.assertNotEqual(a["sha256"], b["sha256"])
+        self.assertEqual(a["key"], b["key"])
+        self.assertEqual(b["rgba_sha256"], serial["rgba_sha256"])
+        for k in ("frame", "instances", "casters", "depth"):
+            self.assertEqual(a["planes"][k], b["planes"][k])
+        hdr = json.loads((folder / "hdr-fma-delta.json").read_text())
+        self.assertEqual(hdr["hashes"], [r["planes"]["hdr"][1] for r in (a, b)])
+        self.assertEqual(len(hdr["pixels"]), 67)
+        rgba = json.loads((folder / "fma-delta.json").read_text())
+        self.assertEqual(sorted(rgba), changes)
+        for tag, row in rgba.items():
+            self.assertEqual(row["hashes"], [r["rgba_sha256"][tag] for r in (a, b)])
+        diffs = [abs(x - y) for row in rgba.values() for _, _, _, x, y in row["pixels"]]
+        self.assertEqual(diffs, [1]*24)
 
     def test_signed_motion_residual(self):
         from PIL import Image

@@ -770,6 +770,40 @@ python -B -X utf8 bench/engines/test_grid.py
 
 对归档中 `coast-large-long` 和 `coast-large-repeat` 的命令均应非零退出，指出 `512-0`，`coast-large-reference` 应通过。回归测试核对历史失败仍能检出。新采集出现任一差异都须报告，不能用复跑替换原始样本。
 
+### 海岸阴影回读的分层定位
+
+从 `4ae7f7c` 和 `8877865` 分别构建 Release 示例 `grid_bench`，命名为 `grid-mx.exe` 和 `grid-px.exe`。在 `xgc/` 下执行，沿用[上一轮](#刚体范围与实例流)的工程材质目录、设备、独占和隔离设置。每组使用全新目录。每个 `帧数/线程数` 对应一个独立进程，先预热 24 帧，再运行指定帧数，最后重放 4 种阴影配置的 4 个相位。只比图，帧时不作性能结论。
+
+[采集工具](engines/coast_probe.py)使用 `--key 尺寸-相位` 设置子进程的 `XGC_GRID_PROBE`。只在该次回读时同步读出[分层结果](../crates/xgc-render/src/renderer/replay.rs)，运行计时和其余相位沿用正常渲染。无 `--key` 时只对照 16 张最终图。场景使用 24,336 档，需核对原始程序和材质文件哈希。复验旧证据直接执行第二段命令，重新编译的程序另用名字，不能覆盖旧二进制或替换原始记录。
+
+```powershell
+$ref = 'bench/evidence/cell-town-packed/coast-large.jsonl'
+$surface = 'crates/xgc-render/examples/coast'
+python -B -X utf8 bench/engines/coast_probe.py "$work/px-first" $ref --exe "$work/grid-mx.exe" --surface $surface --runs 100/8 400/8 1000/8 2000/8 3000/8
+python -B -X utf8 bench/engines/coast_probe.py "$work/px-threads" $ref --exe "$work/grid-mx.exe" --surface $surface --runs 6000/1 6000/8
+python -B -X utf8 bench/engines/coast_probe.py "$work/px-stages" $ref --exe "$work/grid-px.exe" --surface $surface --key 512-0 --runs 100/8 6000/8 6000/1
+python -B -X utf8 bench/engines/coast_probe.py "$work/px-direct" $ref --exe "$work/grid-px.exe" --surface $surface --runs 100/8 6000/8
+python -B -X utf8 bench/engines/coast_probe.py "$work/px-normal" $ref --exe "$work/grid-px.exe" --surface $surface --key 1024-0 --runs 100/8 6000/1 6000/8
+```
+
+`probe.jsonl` 的每行记录程序与材质摘要、实际设备、网格与运行长度、全部最终图摘要以及可选的分层长度和摘要。每张最终图都对照同一份历史短测，五层数据在组内对照首轮。输出按帧数、线程数、变化的中间层和变化的图像排列。有任一差异时进程返回非零。每次都需检查退出码，核对是否集齐指定各轮，检查失败原因和[实际差异](../../Docs/决策记录.md#海岸阴影回读的分层定位)。
+
+```powershell
+$ref = 'bench/evidence/cell-town-packed/coast-large.jsonl'
+$ev = 'bench/evidence/coast-replay'
+foreach ($name in 'first','threads','stages','direct','normal','fma') {
+    python -B -X utf8 bench/engines/coast_probe.py "$ev/$name.jsonl" $ref
+    Write-Output "$name exit $LASTEXITCODE"
+}
+python -B -X utf8 bench/engines/test_grid.py
+```
+
+另有本机的原始读回时，给对应命令增加 `--hdr-delta "$work/px-stages/0-grid-px-100-8/24336-512-0.hdr" "$work/px-stages/2-grid-px-6000-1/24336-512-0.hdr"`，核对两份文件都属于本组并逐通道复算。输出首行的[差异清单](evidence/coast-replay/hdr-delta.json)存放两个完整哈希、左上起零基坐标、通道、两个半精度编码和对应数值。采集程序与回归的退出码分开解释，历史失败必须能被检出。
+
+同理，1024 档用 `px-normal/0-grid-px-100-8` 和 `px-normal/1-grid-px-6000-1` 中的 `24336-1024-0.hdr` 对照[该档差异](evidence/coast-replay/hdr-normal-delta.json)。未采用的 `grid-fma.exe` 仅修改[决策记录](../../Docs/决策记录.md#海岸阴影回读的分层定位)列出的一个直接光表达式。以同样的 `--key 512-0 --runs 100/8 100/1` 记录，`0-grid-fma-100-8` 和原版 `0-grid-px-100-8` 的逐通道差异分别见 [HDR](evidence/coast-replay/hdr-fma-delta.json) 和 [RGBA](evidence/coast-replay/fma-delta.json)。后者通过 `coast_trace.differences` 比较两端实际输出目录。
+
+本轮归档的 `first` 和 `direct` 应完整匹配，`threads`、`stages`、`normal` 和 `fma` 应报告差异并返回 1。检查时区分正常列出的差异和异常退出，每次新采集独立验收。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
