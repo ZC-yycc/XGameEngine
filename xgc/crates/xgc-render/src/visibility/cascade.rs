@@ -13,10 +13,10 @@ pub(crate) struct RigidCasters<'a> {
     pub(crate) chunks: &'a [Bounds],
 }
 
-// 1,024 项并行任务按模型拆成 256 项大段和 32 项小段。每段都不越过任务边界。
-const SPAN: usize = 256 / CASTER_GROUP;
+// 每个打包任务对应一个大段。交错模型中减少重复测试的大盒，边界仍下探到 32 项和 8 项。
+const SPAN: usize = crate::workers::CHUNK / CASTER_GROUP;
 const BRANCH: usize = 32 / CASTER_GROUP;
-const _: () = assert!(crate::workers::CHUNK % (SPAN * CASTER_GROUP) == 0 && SPAN % BRANCH == 0);
+const _: () = assert!(SPAN % BRANCH == 0);
 
 fn enclose(children: &[Bounds]) -> Bounds {
     let mut bounds = children[0];
@@ -276,6 +276,9 @@ fn volume(matrix: Mat4, scene: Bounds) -> Option<Volume> {
 }
 
 #[cfg(test)]
+mod coverage;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -343,14 +346,16 @@ mod tests {
     fn shared_spans_preserve_every_leaf_slot_after_motion_and_origin_changes() {
         // 模型尾段不对齐，行号逆序。跨任务后仍按矩阵槽升序比较每层保留和跳过的集合。
         let mut n = 0;
-        let groups: Vec<Vec<u32>> = [1, 7, 8, 9, 1031, 2055, 771, 2]
-            .into_iter()
-            .map(|len| {
-                let rows = (n..n + len).rev().collect();
-                n += len;
-                rows
-            })
-            .collect();
+        let groups: Vec<Vec<u32>> = [
+            1, 7, 8, 9, 31, 32, 33, 255, 256, 257, 1023, 1024, 1025, 1031, 2055, 771, 2,
+        ]
+        .into_iter()
+        .map(|len| {
+            let rows = (n..n + len).rev().collect();
+            n += len;
+            rows
+        })
+        .collect();
         let mut spans = Vec::new();
         let mut layer = Layer::default();
         for shift in [0., 131072., -65536.] {

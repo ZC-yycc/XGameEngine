@@ -115,7 +115,7 @@ impl InstanceBounds {
     }
 }
 
-/// 齐次 w 恒为 1。按系数符号选取两端，沿用 transform_point 的加法次序。
+/// 齐次 w 恒为 1。两端先分别投影再排序，沿用 transform_point 的加法次序。
 /// 不用 min/max 忽略 NaN，保留错误值供调用方拒绝。
 fn affine_bounds(local: &Bounds, model: Mat4) -> Bounds {
     let mut result = Bounds::EMPTY;
@@ -124,13 +124,11 @@ fn affine_bounds(local: &Bounds, model: Mat4) -> Bounds {
         let mut hi = 0.0;
         for column in 0..3 {
             let factor = model[column * 4 + axis];
-            let (a, b) = if factor < 0.0 {
-                (local.max[column], local.min[column])
-            } else {
-                (local.min[column], local.max[column])
-            };
-            lo += factor * a;
-            hi += factor * b;
+            let a = factor * local.min[column];
+            let b = factor * local.max[column];
+            let (lower, upper) = if a < b { (a, b) } else { (b, a) };
+            lo += lower;
+            hi += upper;
         }
         result.min[axis] = lo + model[12 + axis];
         result.max[axis] = hi + model[12 + axis];
@@ -617,6 +615,33 @@ mod tests {
                 assert_eq!(offset.transform(identity), Some(local));
                 local.min[a] = -extent;
             }
+        }
+    }
+
+    #[test]
+    fn asymmetric_projection_matches_corners_under_shear() {
+        let mut state = 23u32;
+        let mut sample = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state as i32) as f32 / 16777216.
+        };
+        for i in 0..4096 {
+            let min: [f32; 3] = std::array::from_fn(|_| sample());
+            let mut local = Bounds {
+                min,
+                max: min.map(|lo| lo + sample().abs()),
+            };
+            if i % 2 == 0 {
+                local.max[i % 3] = min[i % 3];
+            }
+            let mut m = std::array::from_fn(|_| sample());
+            for a in [3, 7, 11] {
+                m[a] = 0.;
+            }
+            m[15] = 1.;
+            let project = InstanceBounds::new(local);
+            assert!(!project.symmetric);
+            assert_eq!(project.transform(m), Some(local.transformed(m)));
         }
     }
 
