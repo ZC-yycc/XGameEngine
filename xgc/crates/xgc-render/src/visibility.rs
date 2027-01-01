@@ -1,5 +1,5 @@
-//! 单模型静态批次的实例索引。相机和每个方向光级联各自筛选，只更新 4 字节槽号，
-//! 保留原始矩阵与材质缓冲。点光、动态、形变与小批次共用顺序索引。
+//! 相机和每个方向光级联独立选择实例。单模型按簇筛选，多模型刚体的方向光
+//! 仅在可见区间不连续时写入 4 字节槽号。点光、形变与小批次共用顺序索引。
 
 use super::camera::Mat4;
 use super::draw::DrawList;
@@ -13,7 +13,7 @@ mod capture;
 mod cascade;
 pub(crate) use capture::CameraSource;
 pub use capture::{InstanceVisibility, ViewVisibility, VisibilityCapture};
-pub(crate) use cascade::RigidCasters;
+pub(crate) use cascade::{RigidCasters, CASTER_GROUP};
 
 // 对大批次按连续实例合并包围盒，机位变化时不再逐实例投影。
 // 空间相距很远的相邻行提前分组，避免一条横跨整个场景的盒子挡住剔除。
@@ -384,9 +384,10 @@ impl Visibility {
                     self.captured_skips
                         .resize(rigid.groups.iter().map(Vec::len).sum(), 0);
                 }
-                for (layer, &matrix) in self
+                for ((layer, indices), &matrix) in self
                     .rigid_sun
                     .iter_mut()
+                    .zip(&mut self.sun)
                     .zip(&cascades.view_proj[..cascades.count])
                 {
                     let capture = self
@@ -394,6 +395,16 @@ impl Visibility {
                         .is_some()
                         .then_some(self.captured_skips.as_mut_slice());
                     layer.prepare(matrix, &rigid, capture);
+                    if !layer.runs.is_empty() {
+                        let bytes = &mut self.scratch.bytes;
+                        bytes.clear();
+                        for slots in &layer.runs {
+                            bytes.extend(slots.clone().flat_map(u32::to_le_bytes));
+                        }
+                        indices.upload(context, bytes);
+                        indices.matrix = None;
+                        debug_assert_eq!(layer.slots.last().unwrap().end, indices.count);
+                    }
                 }
             }
             return;
@@ -419,9 +430,13 @@ impl Visibility {
     pub fn shadow(&self, level: Option<usize>) -> &Indices {
         // 每个有效级联保留真实的投射体绘制。整级判空时保守提交完整列表，
         // 不用空 draw 冒充投射体，也不把相机列表借给阴影。
-        if let Some(i) = level
-            .filter(|&i| !self.groups.is_empty() && self.sun[i].count > 0 && !self.sun[i].ordered)
-        {
+        if let Some(i) = level.filter(|&i| {
+            if self.groups.is_empty() {
+                !self.rigid_sun[i].runs.is_empty()
+            } else {
+                self.sun[i].count > 0 && !self.sun[i].ordered
+            }
+        }) {
             &self.sun[i]
         } else {
             &self.direct

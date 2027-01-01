@@ -226,6 +226,15 @@ impl crate::frame_color::FrameModels {
         casters.resize(list.len() * 64, 0);
         let mut matrices = casters.as_mut_slice();
         let mut dst = stream.as_mut_slice();
+        // 调度仍以 1,024 项为单位。任务内顺手记录较小的连续范围，模型尾段单独计算。
+        let step = if list.len() >= crate::visibility::MIN_INSTANCES {
+            crate::visibility::CASTER_GROUP
+        } else {
+            CHUNK
+        };
+        let count = groups.iter().map(|rows| rows.len().div_ceil(step)).sum();
+        caster_chunks.resize(count, Bounds::EMPTY);
+        let mut parts = caster_chunks.as_mut_slice();
         let mut chunks = Vec::with_capacity(groups.len() + list.len() / CHUNK);
         for (rows, bounds) in groups.iter().zip(local) {
             let (group, rest) = dst.split_at_mut(rows.len() * INSTANCE_BYTES);
@@ -239,29 +248,41 @@ impl crate::frame_color::FrameModels {
                 .zip(bases.chunks_mut(CHUNK * BASIS_BYTES))
                 .zip(shadow.chunks_mut(CHUNK * 64))
             {
-                chunks.push((rows, positions, bases, depth, bounds));
+                let (output, rest) = parts.split_at_mut(rows.len().div_ceil(step));
+                parts = rest;
+                chunks.push((rows, positions, bases, depth, bounds, output));
             }
         }
-        debug_assert!(dst.is_empty() && matrices.is_empty());
-        type Chunk<'a> = (&'a [u32], &'a mut [u8], &'a mut [u8], &'a mut [u8], Bounds);
-        // 任务与投射体矩阵按同一模型顺序分段。独立写入每段范围，避免之后重扫实体。
-        caster_chunks.resize(chunks.len(), Bounds::EMPTY);
-        let fill = |((rows, positions, bases, depth, local), output): (Chunk<'_>, &mut Bounds)| {
-            let mut bounds = Bounds::EMPTY;
-            for (((&row, position), record), matrix) in rows
+        debug_assert!(dst.is_empty() && matrices.is_empty() && parts.is_empty());
+        type Chunk<'a> = (
+            &'a [u32],
+            &'a mut [u8],
+            &'a mut [u8],
+            &'a mut [u8],
+            Bounds,
+            &'a mut [Bounds],
+        );
+        let fill = |(rows, positions, bases, depth, local, output): Chunk<'_>| {
+            for (i, (((&row, position), record), matrix)) in rows
                 .iter()
                 .zip(positions.chunks_exact_mut(POSITION_BYTES))
                 .zip(bases.chunks_exact_mut(BASIS_BYTES))
                 .zip(depth.chunks_exact_mut(64))
+                .enumerate()
             {
                 let item = &list.items[row as usize];
                 let placed = instance_bounds(&local, item.transform)?;
+                let bounds = &mut output[i / step];
                 bounds.union_point(placed.min);
                 bounds.union_point(placed.max);
                 pack_instance(position, record, item);
                 crate::shadow::write_caster(matrix, item);
             }
-            *output = bounds;
+            let mut bounds = Bounds::EMPTY;
+            for part in output {
+                bounds.union_point(part.min);
+                bounds.union_point(part.max);
+            }
             Some(bounds)
         };
         let merge = |a: Option<Bounds>, b: Option<Bounds>| {
@@ -275,7 +296,6 @@ impl crate::frame_color::FrameModels {
             pool.install(|| {
                 chunks
                     .into_par_iter()
-                    .zip(caster_chunks.par_iter_mut())
                     .map(|chunk| {
                         workers.mark();
                         fill(chunk)
@@ -283,11 +303,7 @@ impl crate::frame_color::FrameModels {
                     .reduce_with(merge)
             })
         } else {
-            chunks
-                .into_iter()
-                .zip(caster_chunks.iter_mut())
-                .map(fill)
-                .reduce(merge)
+            chunks.into_iter().map(fill).reduce(merge)
         }
         .flatten();
         if total.is_none() {

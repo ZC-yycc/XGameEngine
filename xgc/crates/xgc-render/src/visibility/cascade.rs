@@ -1,11 +1,12 @@
-//! 方向光正交投影的整层判空。只接受完整的多模型刚体范围。
-//! 光源视锥的六个面之外，再测世界盒自身的轴。接触或无法确定时保留绘制。
+//! 方向光正交投影的分组判空。沿模型原顺序合并连续区间，只有内部存在空洞才写入索引。
 
 use super::{Bounds, Mat4};
-use crate::workers::CHUNK;
 use std::ops::Range;
 
-/// 分段顺序与投射体矩阵流一致，每个模型的尾段单独存放。
+/// 并行任务内的小组不能跨越任务或模型边界。
+pub(crate) const CASTER_GROUP: usize = 8;
+const _: () = assert!(crate::workers::CHUNK % CASTER_GROUP == 0);
+
 pub(crate) struct RigidCasters<'a> {
     pub(crate) scene: Bounds,
     pub(crate) groups: &'a [Vec<u32>],
@@ -15,7 +16,10 @@ pub(crate) struct RigidCasters<'a> {
 #[derive(Default)]
 pub(super) struct Layer {
     pub(super) clear_only: bool,
+    // 每模型一次绘制，区间引用实际绑定的实例索引。
     pub(super) slots: Vec<Range<u32>>,
+    // 非空时按此处的原始矩阵槽号生成连续索引缓冲。
+    pub(super) runs: Vec<Range<u32>>,
     pub(super) culled: usize,
 }
 
@@ -23,6 +27,7 @@ impl Layer {
     pub(super) fn reset(&mut self) {
         self.clear_only = false;
         self.slots.clear();
+        self.runs.clear();
         self.culled = 0;
     }
 
@@ -32,7 +37,10 @@ impl Layer {
         rigid: &RigidCasters<'_>,
         mut capture: Option<&mut [usize]>,
     ) {
-        if separated(matrix, rigid.scene) {
+        let Some(disjoint) = volume(matrix, rigid.scene) else {
+            return;
+        };
+        if disjoint(&rigid.scene) {
             self.clear_only = true;
             self.culled = rigid.groups.iter().map(Vec::len).sum();
             if let Some(counts) = capture {
@@ -41,62 +49,74 @@ impl Layer {
             return;
         }
         let mut first = 0;
+        let mut kept = 0;
         let mut chunks = rigid.chunks;
         for rows in rigid.groups {
-            let (group, rest) = chunks.split_at(rows.len().div_ceil(CHUNK));
+            let (group, rest) = chunks.split_at(rows.len().div_ceil(CASTER_GROUP));
             chunks = rest;
-            // 每模型只提交一个连续区间。两端之间的空隙仍按原序绘制，不额外上传索引。
-            let visible = |bounds: &Bounds| !separated(matrix, *bounds);
-            let range = if let Some(start) = group.iter().position(visible) {
-                let tail = group[start + 1..]
-                    .iter()
-                    .rposition(visible)
-                    .map_or(start + 1, |last| start + 2 + last);
-                start * CHUNK..(tail * CHUNK).min(rows.len())
-            } else {
-                0..0
-            };
-            self.culled += rows.len() - range.len();
-            if let Some(counts) = capture.as_deref_mut() {
-                for &row in rows[..range.start].iter().chain(&rows[range.end..]) {
-                    counts[row as usize] += 1;
+            let begin = kept;
+            let mut start = None;
+            for (i, bounds) in group.iter().enumerate() {
+                let offset = i * CASTER_GROUP;
+                if disjoint(bounds) {
+                    if let Some(a) = start.take() {
+                        self.runs.push(a..first + offset as u32);
+                    }
+                    if let Some(counts) = capture.as_deref_mut() {
+                        for &row in &rows[offset..(offset + CASTER_GROUP).min(rows.len())] {
+                            counts[row as usize] += 1;
+                        }
+                    }
+                } else {
+                    start.get_or_insert(first + offset as u32);
+                    kept += CASTER_GROUP.min(rows.len() - offset) as u32;
                 }
             }
-            self.slots
-                .push((first + range.start) as u32..(first + range.end) as u32);
-            first += rows.len();
+            if let Some(a) = start {
+                self.runs.push(a..first + rows.len() as u32);
+            } else if kept == begin {
+                // 全空模型仍占据对应的批次序号。
+                self.runs.push(first..first);
+            }
+            self.slots.push(begin..kept);
+            first += rows.len() as u32;
         }
         debug_assert!(chunks.is_empty());
-        self.clear_only = self.culled == first;
+        self.clear_only = kept == 0;
+        self.culled = (first - kept) as usize;
+        if self.runs.len() == self.slots.len() {
+            // 各模型至多一段。直接借用顺序索引，不分配或写入设备缓冲。
+            std::mem::swap(&mut self.slots, &mut self.runs);
+            self.runs.clear();
+        }
     }
 }
 
-/// 在裁剪空间沿给定轴比较两个投影区间。矩阵和端点先升到 f64，
-/// 再按 GPU 的 f32 精度把裁剪体向外扩，误差界使用相消前的绝对值。
-pub(super) fn separated(matrix: Mat4, bounds: Bounds) -> bool {
+/// 先用完整场景估计矩阵相消前的误差上界。每级只计算一次裁剪面和世界轴，
+/// 分组与整层沿用同一保守余量。只接受完成有限仿射拟合的子盒。
+fn volume(matrix: Mat4, scene: Bounds) -> Option<impl Fn(&Bounds) -> bool> {
     if matrix[3] != 0.
         || matrix[7] != 0.
         || matrix[11] != 0.
         || matrix[15] != 1.
         || !matrix.iter().all(|x| x.is_finite())
-        || bounds.is_empty()
-        || !bounds.min.iter().chain(&bounds.max).all(|x| x.is_finite())
+        || scene.is_empty()
+        || !scene.min.iter().chain(&scene.max).all(|x| x.is_finite())
     {
-        return false;
+        return None;
     }
     let m = matrix.map(f64::from);
-    let lo = bounds.min.map(f64::from);
-    let hi = bounds.max.map(f64::from);
     let mut magnitude = 1.0_f64;
     for row in 0..3 {
         let mut sum = m[12 + row].abs();
         for j in 0..3 {
-            sum += m[4 * j + row].abs() * lo[j].abs().max(hi[j].abs());
+            let extent = scene.min[j].abs().max(scene.max[j].abs());
+            sum += m[4 * j + row].abs() * f64::from(extent);
         }
         magnitude = magnitude.max(sum);
     }
     if magnitude >= f64::from(f32::MAX) / 2. {
-        return false;
+        return None;
     }
     let margin = 64. * f64::from(f32::EPSILON) * magnitude;
     let column = |i: usize| [m[4 * i], m[4 * i + 1], m[4 * i + 2]];
@@ -110,39 +130,57 @@ pub(super) fn separated(matrix: Mat4, bounds: Bounds) -> bool {
         ]
     };
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    // 对应世界轴在裁剪空间的法向是另两列的叉积。无需除以行列式。
     if dot(axis(0), column(0)) == 0. {
-        return false;
+        return None;
     }
-    let disjoint = |normal: [f64; 3]| {
-        let mut min = dot(normal, column(3));
-        let mut max = min;
-        for j in 0..3 {
-            let coefficient = dot(normal, column(j));
-            let a = lo[j] * coefficient;
-            let b = hi[j] * coefficient;
-            min += a.min(b);
-            max += a.max(b);
-        }
-        // WebGPU 的 XY 范围为 [-1,1]，Z 为 [0,1]，正交投影的 W 恒为 1。
-        let xy = normal[0].abs() + normal[1].abs();
-        let guard = margin * (xy + normal[2].abs());
-        max < -xy + normal[2].min(0.) - guard || min > xy + normal[2].max(0.) + guard
-    };
-    !super::Frustum::new(matrix).intersects(&bounds) || (0..3).any(|i| disjoint(axis(i)))
+    // 同世界轴正交的两个变换列叉乘，得到裁剪空间法向。保留非主轴上的浮点残差。
+    let axes = [0, 1, 2].map(|i| {
+        let n = axis(i);
+        let xy = n[0].abs() + n[1].abs();
+        let guard = margin * (xy + n[2].abs());
+        let lo = -xy + n[2].min(0.) - guard;
+        let hi = xy + n[2].max(0.) + guard;
+        (
+            [0, 1, 2].map(|j| dot(n, column(j))),
+            dot(n, column(3)),
+            lo,
+            hi,
+        )
+    });
+    let frustum = super::Frustum::new(matrix);
+    Some(move |bounds: &Bounds| {
+        !frustum.intersects(bounds)
+            || axes.iter().any(|&(coeff, base, lo, hi)| {
+                let mut min = base;
+                let mut max = base;
+                for (j, c) in coeff.into_iter().enumerate() {
+                    let a = f64::from(bounds.min[j]) * c;
+                    let b = f64::from(bounds.max[j]) * c;
+                    min += a.min(b);
+                    max += a.max(b);
+                }
+                max < lo || min > hi
+            })
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn separated(matrix: Mat4, bounds: Bounds) -> bool {
+        volume(matrix, bounds).is_some_and(|test| test(&bounds))
+    }
+
     #[test]
-    fn each_model_keeps_one_span_and_capture_uses_original_indices() {
+    fn gaps_keep_original_indices_and_empty_models_do_not_shift_following_slots() {
         let inside = slab(0.);
         let far = slab(20.);
+        let n = (CASTER_GROUP * 4 + 1) as u32;
         let groups = [
-            (0..(CHUNK * 4 + 1) as u32).rev().collect::<Vec<_>>(),
-            vec![(CHUNK * 4 + 1) as u32],
+            (0..n).rev().collect::<Vec<_>>(),
+            vec![n],
+            vec![n + 1, n + 2],
         ];
         let rigid = RigidCasters {
             scene: Bounds {
@@ -150,28 +188,39 @@ mod tests {
                 max: far.max,
             },
             groups: &groups,
-            chunks: &[far, inside, far, inside, far, far],
+            chunks: &[far, inside, far, inside, far, far, inside],
         };
         let mut layer = Layer::default();
-        let mut marked = vec![0; CHUNK * 4 + 2];
+        let mut marked = vec![0; n as usize + 3];
         layer.prepare(tilted(), &rigid, Some(&mut marked));
-        let length = CHUNK as u32;
-        let second = length * 4 + 1;
-        assert_eq!(layer.slots, [length..4 * length, second..second]);
-        assert!(!layer.clear_only);
-        assert_eq!(layer.culled, CHUNK + 2);
-        // 首模型为逆序。中间不可见的段也会随连续区间提交，不计作剔除。
+        let k = CASTER_GROUP as u32;
+        assert_eq!(layer.slots, [0..2 * k, 2 * k..2 * k, 2 * k..2 * k + 2]);
+        assert_eq!(layer.runs, [k..2 * k, 3 * k..4 * k, n..n, n + 1..n + 3]);
+        assert_eq!(layer.culled, CASTER_GROUP * 2 + 2);
         assert_eq!(marked.iter().sum::<usize>(), layer.culled);
-        assert_eq!(marked[0], 1);
-        assert!(marked[1..=3 * CHUNK].iter().all(|&v| v == 0));
-        assert!(marked[3 * CHUNK + 1..].iter().all(|&v| v == 1));
+        for (i, row) in groups[0].iter().enumerate() {
+            assert_eq!(
+                marked[*row as usize],
+                usize::from((i / CASTER_GROUP) % 2 == 0)
+            );
+        }
+        assert_eq!(&marked[n as usize..], [1, 0, 0]);
         layer.reset();
         let rigid = RigidCasters {
-            chunks: &[inside; 6],
+            chunks: &[far, inside, inside, inside, far, far, inside],
             ..rigid
         };
         layer.prepare(tilted(), &rigid, None);
-        assert_eq!(layer.slots, [0..second, second..second + 1]);
+        assert!(layer.runs.is_empty());
+        assert_eq!(layer.slots, [k..4 * k, n..n, n + 1..n + 3]);
+        assert_eq!(layer.culled, CASTER_GROUP + 2);
+        layer.reset();
+        let rigid = RigidCasters {
+            chunks: &[inside; 7],
+            ..rigid
+        };
+        layer.prepare(tilted(), &rigid, None);
+        assert_eq!(layer.slots, [0..n, n..n + 1, n + 1..n + 3]);
         assert_eq!(layer.culled, 0);
     }
 

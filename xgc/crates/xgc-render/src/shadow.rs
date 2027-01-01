@@ -526,7 +526,8 @@ impl ShadowTarget {
             .filter(|(_, batch)| !batch.skins_here())
         {
             let span = visible.get(index).unwrap_or(&caster.slots);
-            debug_assert!(span.start >= caster.slots.start && span.end <= caster.slots.end);
+            // 空洞压实后绘制偏移已改变，矩阵槽仍由原始组内索引给出。
+            debug_assert!(span.len() <= caster.slots.len());
             let slots = span.start..span.end.min(indices.count);
             if slots.is_empty() {
                 continue;

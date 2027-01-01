@@ -295,6 +295,12 @@ fn empty_cascades_are_cleared_and_repopulated_with_each_view() {
                 Material::default(),
             )));
         }
+        let rows: std::collections::HashMap<_, _> = keys
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, k)| (world.entity(k).unwrap(), i))
+            .collect();
         let mut renderer = Renderer::new(MeshCache::new("."));
         renderer.set_sample_count(1);
         renderer.set_shadow_settings(xgc_render::ShadowSettings {
@@ -317,8 +323,26 @@ fn empty_cascades_are_cleared_and_repopulated_with_each_view() {
                     // 近处视锥外的投射体也可能落入方向光裁剪体。
                     world.get_mut::<GlobalTransform>(keys[3]).unwrap().position[0] = -14.;
                 }
+                8 | 10 => {
+                    // 两种模型的第二个可见区间移到另一端，保持提交数量，替换实际槽号。
+                    let (show, hide) = if step == 8 {
+                        (1024, 1920)
+                    } else {
+                        (1920, 1024)
+                    };
+                    for j in 0..2 {
+                        world
+                            .get_mut::<GlobalTransform>(keys[show + j])
+                            .unwrap()
+                            .position = [1. + j as f32, -1., 103.];
+                        world
+                            .get_mut::<GlobalTransform>(keys[hide + j])
+                            .unwrap()
+                            .position[2] = 0.;
+                    }
+                }
                 3 => {
-                    for &key in &keys[..4] {
+                    for &key in keys[..4].iter().chain(&keys[1920..1922]) {
                         world.get_mut::<GlobalTransform>(key).unwrap().position[2] = 0.;
                     }
                 }
@@ -340,14 +364,39 @@ fn empty_cascades_are_cleared_and_repopulated_with_each_view() {
             let captured = renderer.end_visibility_capture().unwrap().game.unwrap();
             assert_eq!(stats.draws, count);
             assert_eq!(stats.directional_shadow_passes, 4);
-            let skipped = stats.culled_shadow_instances / count;
-            assert_eq!(stats.directional_shadow_draw_calls, (4 - skipped) * 2);
-            assert_eq!(captured.shadow_culled, skipped * count);
-            assert!(captured
-                .instances
-                .iter()
-                .all(|t| t.shadow_culled == skipped));
-            if matches!(step, 5..=7) {
+            let skipped = stats.culled_shadow_instances;
+            assert_eq!(captured.shadow_culled, skipped);
+            assert_eq!(
+                captured
+                    .instances
+                    .iter()
+                    .map(|t| t.shadow_culled)
+                    .sum::<usize>(),
+                skipped
+            );
+            let near = matches!(step, 1 | 2 | 8..=11);
+            if count == 2047 || (!near && step != 5) {
+                let layers = if count == 2047 { 0 } else { 3 };
+                assert_eq!(stats.directional_shadow_draw_calls, (4 - layers) * 2);
+                assert!(captured.instances.iter().all(|t| t.shadow_culled == layers));
+            } else if near {
+                assert_eq!(stats.directional_shadow_draw_calls, 8);
+                let submitted = if step >= 8 { 32 } else { 16 };
+                assert_eq!(skipped, 3 * (count - submitted));
+                for t in &captured.instances {
+                    let i = rows[&t.entity];
+                    let second = if step >= 10 { 1920 } else { 1024 };
+                    let visible = i < 16 || (step >= 8 && (second..second + 16).contains(&i));
+                    assert_eq!(t.shadow_culled, if visible { 0 } else { 3 });
+                }
+            } else {
+                // 相机进入物体阵列后，近处物体可进入多个级联，远离视锥的组则四级都不可见。
+                // 此时不能再将跨层累计的实例数解释成整层数量。
+                assert!(captured.instances.iter().any(|t| t.shadow_culled < 3));
+                assert!(captured.instances.iter().any(|t| t.shadow_culled == 4));
+                assert!(captured.instances.iter().all(|t| t.shadow_culled <= 4));
+            }
+            if matches!(step, 5..=7 | 9 | 11) {
                 assert_eq!(renderer.last_batch_rebuilds().3, 0);
             }
             (skipped, frame)
@@ -356,7 +405,7 @@ fn empty_cascades_are_cleared_and_repopulated_with_each_view() {
     let mut control = fixture(2047);
     let mut grouped = fixture(2048);
     let mut previous = Vec::new();
-    for step in 0..8 {
+    for step in [0, 1, 2, 8, 9, 10, 11, 3, 4, 5, 6, 7] {
         let (full, a) = control(step);
         let (skipped, b) = grouped(step);
         assert_eq!(full, 0);
@@ -371,15 +420,16 @@ fn empty_cascades_are_cleared_and_repopulated_with_each_view() {
             .collect();
         if matches!(step, 0 | 3 | 4 | 6 | 7) {
             assert_eq!(clear, [true, true, true, false]);
-            assert_eq!(skipped, 3);
-        } else if matches!(step, 1 | 2) {
+            assert_eq!(skipped, 3 * 2048);
+        } else if matches!(step, 1 | 2 | 8..=11) {
             assert_eq!(clear, [false; 4]);
-            assert_eq!(skipped, 0);
-            if step == 2 {
+            if matches!(step, 2 | 8 | 10) {
                 assert!(previous != b.depth);
             }
         } else {
-            assert!(skipped < 3 && clear[..3].contains(&false));
+            assert_eq!(step, 5);
+            assert!(clear[..3].contains(&false));
+            assert!(previous != b.depth);
         }
         previous = b.depth;
     }

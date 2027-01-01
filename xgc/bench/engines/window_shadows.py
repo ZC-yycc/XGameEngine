@@ -78,14 +78,13 @@ def check_cascades(layout, steps, count, frames):
         if not lit:
             if draws or culled:
                 raise ValueError("关闭方向光投影后仍有投射工作")
-        elif layout == "interleaved":
-            if draws != 12 or not 0 <= culled <= 3 * (count + 1 - 3):
-                raise ValueError("交错平台缺失模型或远层投射体")
-        elif layout == "terraces":
-            # 三种模型的近景都在各自首个 1,024 项分段中。远层完整提交。
-            trimmed = 3 * (count + 1 - 3 * 1024)
-            if draws != 12 or culled not in (0, trimmed):
-                raise ValueError("近中远投射体分段或模型数量不符")
+        elif layout in ("interleaved", "terraces"):
+            # 远层保留全量。前三层每模型至少一项，连续平台还可核对已知的两种分组粒度。
+            limit = 3 * (count + 1)
+            if draws != 12 or not 0 <= culled <= limit - 9:
+                raise ValueError("近中远平台缺失模型或远层投射体")
+            if layout == "terraces" and culled not in (0, limit - 9 * 1024, limit - 84 * 8):
+                raise ValueError("近中远投射体分组数量不符")
         elif draws not in (3, 6, 9, 12) or culled != (4 - draws//3) * (count+1):
             raise ValueError("级联绘制与实际剔除量不符")
 
