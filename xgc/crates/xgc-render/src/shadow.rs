@@ -300,6 +300,12 @@ impl ShadowTarget {
         &self.instance_bytes
     }
 
+    /// 拟合时复用上一帧的矩阵空间。若此帧拟合失败或没有投影，下一次绘制必须重建。
+    pub(crate) fn take_casters(&mut self) -> Vec<u8> {
+        self.static_key = None;
+        std::mem::take(&mut self.instance_bytes)
+    }
+
     /// 主 pass 采样用：`(深度图视图, 比较采样器)`；没有阴影时用 1×1 假图。
     pub(crate) fn sample_source(&self, enabled: bool) -> (&wgpu::TextureView, &wgpu::Sampler) {
         let view = if enabled {
@@ -356,7 +362,11 @@ impl ShadowTarget {
         let gpu_meshes = &*sources.gpu_meshes;
         let device = context.device();
         {
-            if !cache_hit {
+            if let Some(bytes) = sources.packed_casters.take() {
+                debug_assert!(!cache_hit && sources.rigid_groups.is_some());
+                debug_assert_eq!(bytes.len(), items.len() * 64);
+                self.instance_bytes = bytes;
+            } else if !cache_hit {
                 pack_casters(
                     &mut self.batches,
                     items,
@@ -522,6 +532,12 @@ impl ShadowTarget {
     }
 }
 
+pub(crate) fn write_caster(record: &mut [u8], item: &DrawItem) {
+    for (word, value) in record.chunks_exact_mut(4).zip(&item.transform) {
+        word.copy_from_slice(&value.to_le_bytes());
+    }
+}
+
 /// 仅重排无形变投射体的深度数据。单网格的级联剔除索引、蒙皮调色板和形变槽位
 /// 都使用原绘制序号。多网格直通索引是 0..N，可按网格连续写入并合并区间。
 fn pack_casters(
@@ -531,21 +547,16 @@ fn pack_casters(
     rigid_groups: Option<&[Vec<u32>]>,
 ) {
     bytes.resize(items.len() * 64, 0);
-    let write = |record: &mut [u8], item: &DrawItem| {
-        for (word, value) in record.chunks_exact_mut(4).zip(&item.transform) {
-            word.copy_from_slice(&value.to_le_bytes());
-        }
-    };
     if let Some(groups) = rigid_groups {
         // 与主绘制相同的首次出现顺序。每组内部仍按持久 ID 的次序。
         for (record, &row) in bytes.chunks_exact_mut(64).zip(groups.iter().flatten()) {
-            write(record, &items[row as usize]);
+            write_caster(record, &items[row as usize]);
         }
         return;
     }
     let pack = |dst: &mut [u8], src: &[DrawItem]| {
         for (record, item) in dst.chunks_exact_mut(64).zip(src) {
-            write(record, item);
+            write_caster(record, item);
         }
     };
     if batches.len() < 2

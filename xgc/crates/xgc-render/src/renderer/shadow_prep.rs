@@ -68,6 +68,7 @@ impl super::Renderer {
         let mut prepared =
             PreparedShadows::none(point.map(|light| point_shadow::plan(light, sizes[1])));
         let static_cache_key = self.static_instance_key();
+        let mut packed_casters = None;
         // 拟合需使用实际纹理尺寸，否则纹素吸附与采样会对不上。
         if let Some(light) = sun {
             let bounds = match self
@@ -80,12 +81,21 @@ impl super::Renderer {
                     // 未分组时也只拟合本帧投射体，避免取景路径把超距分区同步读进缓存。
                     let bounds = match self.visibility.scene_bounds().or_else(|| {
                         let cache = self.static_draw_cache.as_mut()?;
-                        cache.models.pack_and_bound(
+                        cache.models.rigid.as_ref()?;
+                        let mut casters = self
+                            .shadow
+                            .as_mut()
+                            .map(crate::shadow::ShadowTarget::take_casters)
+                            .unwrap_or_default();
+                        let bounds = cache.models.pack_and_bound(
                             &self.meshes,
                             list,
                             &mut cache.instances,
+                            &mut casters,
                             &self.workers,
-                        )
+                        )?;
+                        packed_casters = Some(casters);
+                        Some(bounds)
                     }) {
                         Some(bounds) => Some(bounds),
                         None => crate::shot::model_bounds(world, &mut self.meshes, Some(list))
@@ -158,6 +168,7 @@ impl super::Renderer {
         }
         // 蒙皮投射体的 palette / model 并进阴影自己的竞技场，所以这里要可变的 target。
         let mut sources = crate::shadow_skin::CasterSources {
+            packed_casters,
             rigid_groups: self
                 .static_draw_cache
                 .as_ref()

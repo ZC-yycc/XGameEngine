@@ -198,13 +198,14 @@ impl StaticDrawCache {
 }
 
 impl crate::frame_color::FrameModels {
-    /// 拟合方向光时已经要读取每个刚体的矩阵，一并生成主通道的分组实例流。
+    /// 拟合方向光时只读一次刚体，同时生成主通道分组实例流和投射体矩阵。
     /// 每组内部按平移段、基向量与材质段连续存放。任务之间不共享写区间。
     pub(crate) fn pack_and_bound(
         &self,
         meshes: &crate::MeshCache,
         list: &crate::draw::DrawList,
         stream: &mut Vec<u8>,
+        casters: &mut Vec<u8>,
         workers: &RenderWorkers,
     ) -> Option<Bounds> {
         let groups = self.rigid.as_ref()?;
@@ -215,36 +216,45 @@ impl crate::frame_color::FrameModels {
             .collect::<Option<Vec<_>>>()
         else {
             stream.clear();
+            casters.clear();
             return None;
         };
         stream.resize(list.len() * INSTANCE_BYTES, 0);
+        casters.resize(list.len() * 64, 0);
+        let mut matrices = casters.as_mut_slice();
         let mut dst = stream.as_mut_slice();
         let mut chunks = Vec::with_capacity(groups.len() + list.len() / CHUNK);
         for (rows, bounds) in groups.iter().zip(local) {
             let (group, rest) = dst.split_at_mut(rows.len() * INSTANCE_BYTES);
             dst = rest;
+            let (shadow, rest) = matrices.split_at_mut(rows.len() * 64);
+            matrices = rest;
             let (positions, bases) = group.split_at_mut(rows.len() * POSITION_BYTES);
-            for ((rows, positions), bases) in rows
+            for (((rows, positions), bases), depth) in rows
                 .chunks(CHUNK)
                 .zip(positions.chunks_mut(CHUNK * POSITION_BYTES))
                 .zip(bases.chunks_mut(CHUNK * BASIS_BYTES))
+                .zip(shadow.chunks_mut(CHUNK * 64))
             {
-                chunks.push((rows, positions, bases, bounds));
+                chunks.push((rows, positions, bases, depth, bounds));
             }
         }
-        debug_assert!(dst.is_empty());
-        let fill = |(rows, positions, bases, local): (&[u32], &mut [u8], &mut [u8], Bounds)| {
+        debug_assert!(dst.is_empty() && matrices.is_empty());
+        type Chunk<'a> = (&'a [u32], &'a mut [u8], &'a mut [u8], &'a mut [u8], Bounds);
+        let fill = |(rows, positions, bases, depth, local): Chunk<'_>| {
             let mut bounds = Bounds::EMPTY;
-            for ((&row, position), record) in rows
+            for (((&row, position), record), matrix) in rows
                 .iter()
                 .zip(positions.chunks_exact_mut(POSITION_BYTES))
                 .zip(bases.chunks_exact_mut(BASIS_BYTES))
+                .zip(depth.chunks_exact_mut(64))
             {
                 let item = &list.items[row as usize];
                 let placed = instance_bounds(&local, item.transform)?;
                 bounds.union_point(placed.min);
                 bounds.union_point(placed.max);
                 pack_instance(position, record, item);
+                crate::shadow::write_caster(matrix, item);
             }
             Some(bounds)
         };
@@ -270,8 +280,9 @@ impl crate::frame_color::FrameModels {
         }
         .flatten();
         if total.is_none() {
-            // 任一矩阵不适用仿射拟合时，不能把部分写好的缓冲交给主绘制。
+            // 任一矩阵不适用仿射拟合时，两个通道都不能使用写了一部分的缓冲。
             stream.clear();
+            casters.clear();
         }
         total
     }

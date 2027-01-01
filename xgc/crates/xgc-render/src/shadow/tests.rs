@@ -125,8 +125,15 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
         .unwrap()
         .unwrap();
     let mut packed = Vec::new();
+    let mut casters = vec![0xff; 6 * 64];
     assert_eq!(
-        models.pack_and_bound(&meshes, &list, &mut packed, &Default::default()),
+        models.pack_and_bound(
+            &meshes,
+            &list,
+            &mut packed,
+            &mut casters,
+            &Default::default()
+        ),
         Some(full)
     );
     let mut reference = Vec::new();
@@ -142,14 +149,21 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
         reference.extend(bases);
     }
     assert_eq!(packed, reference);
+    let mut bytes = Vec::new();
+    super::pack_casters(&mut Vec::new(), &list.items, &mut bytes, Some(groups));
+    assert_eq!(casters, bytes);
     let mut invalid = list.clone();
     invalid.items[1].transform[15] = 0.;
     assert!(models
-        .pack_and_bound(&meshes, &invalid, &mut packed, &Default::default())
+        .pack_and_bound(
+            &meshes,
+            &invalid,
+            &mut packed,
+            &mut casters,
+            &Default::default()
+        )
         .is_none());
-    assert!(packed.is_empty());
-    let mut bytes = Vec::new();
-    super::pack_casters(&mut Vec::new(), &list.items, &mut bytes, Some(groups));
+    assert!(packed.is_empty() && casters.is_empty());
     let expected: Vec<_> = [0, 2, 1, 3, 4]
         .into_iter()
         .flat_map(|i| list.items[i].transform)
