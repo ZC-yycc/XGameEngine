@@ -90,10 +90,10 @@ impl super::Renderer {
                         let bounds = cache.models.pack_and_bound(
                             &self.meshes,
                             list,
-                            &mut cache.instances,
-                            &mut casters,
+                            (&mut cache.instances, &mut casters),
                             &mut cache.caster_chunks,
                             &self.workers,
+                            self.markers.packing(),
                         )?;
                         packed_casters = Some(casters);
                         Some(bounds)

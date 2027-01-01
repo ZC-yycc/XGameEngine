@@ -131,10 +131,10 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
         models.pack_and_bound(
             &meshes,
             &list,
-            &mut packed,
-            &mut casters,
+            (&mut packed, &mut casters),
             &mut chunks,
-            &Default::default()
+            &Default::default(),
+            None
         ),
         Some(full)
     );
@@ -172,10 +172,10 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
         .pack_and_bound(
             &meshes,
             &invalid,
-            &mut packed,
-            &mut casters,
+            (&mut packed, &mut casters),
             &mut chunks,
-            &Default::default()
+            &Default::default(),
+            None
         )
         .is_none());
     assert!(packed.is_empty() && casters.is_empty() && chunks.is_empty());

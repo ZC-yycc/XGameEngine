@@ -2,6 +2,18 @@
 use super::Renderer;
 use std::time::{Duration, Instant};
 
+/// 最近一次刚体分组打包的调用线程和任务边界，纳秒相对同一次打包的起点。
+#[derive(Default, serde::Serialize)]
+pub struct RigidPackTimings {
+    pub previous_bytes: usize,
+    pub requested_bytes: usize,
+    pub resized_ns: u64,
+    pub dispatch_ns: u64,
+    pub joined_ns: u64,
+    /// 按模型槽序记录线程号、实例数、开始、写完实例及包围盒、合并完成。
+    pub tasks: Vec<[u64; 5]>,
+}
+
 #[derive(Default)]
 pub(crate) struct CpuMarkers {
     pub(super) probe_frame: Option<Vec<u8>>,
@@ -15,9 +27,14 @@ pub(crate) struct CpuMarkers {
     enabled: bool,
     points: Vec<(&'static str, Instant)>,
     shadow: Vec<(&'static str, Instant)>,
+    packing: Option<RigidPackTimings>,
 }
 
 impl CpuMarkers {
+    pub(super) fn packing(&mut self) -> Option<&mut RigidPackTimings> {
+        self.packing.as_mut().filter(|_| self.enabled)
+    }
+
     pub(super) fn build_sky(
         &mut self,
         context: &super::GpuContext,
@@ -79,7 +96,19 @@ impl Renderer {
         self.markers.points.clear();
         self.markers.shadow.clear();
         self.markers.sky.clear();
+        self.markers.packing = None;
         self.markers.enabled = true;
+    }
+
+    /// 开启一次 CPU 采样并跟踪分组刚体任务。普通采样不读取各工作线程时钟。
+    pub fn begin_rigid_pack_markers(&mut self) {
+        self.begin_cpu_markers();
+        self.markers.packing = Some(RigidPackTimings::default());
+    }
+
+    /// 取走最近一次分组记录。当前采样未执行分组打包时返回空。
+    pub fn take_rigid_pack_timings(&mut self) -> Option<RigidPackTimings> {
+        self.markers.packing.take().filter(|r| !r.tasks.is_empty())
     }
 
     /// 结束采样。一个视图中未执行的阶段没有标记，多视图可重复出现同名标记。

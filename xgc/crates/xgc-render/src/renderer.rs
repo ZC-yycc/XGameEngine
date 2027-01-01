@@ -32,6 +32,7 @@ mod markers;
 mod material_stage;
 mod material_worker;
 pub(crate) use markers::CpuMarkers;
+pub use markers::RigidPackTimings;
 mod picking;
 pub use picking::{view_segment, PickHit};
 mod replay;

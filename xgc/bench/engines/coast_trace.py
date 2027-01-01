@@ -81,7 +81,7 @@ def verify_replay(short, long_run):
     return [sum(t*60 > 1_000_000 for t in frames[i:i+1000]) for i in range(0, len(frames), 1000)]
 
 
-def capture(root, programs, surface, count, shadows=False, device=False, long_run=False):
+def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False):
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
     if long_run and (device or len(programs) != 1):
@@ -90,6 +90,10 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
         os.environ.pop("XGC_GRID_PROBE", None)
         os.environ.pop("XGC_GRID_LAYERS", None)
         os.environ.pop("XGC_GRID_DEVICE", None)
+        os.environ.pop("XGC_GRID_PACK", None)
+        if packing:
+            os.environ["XGC_GRID_PACK"] = "1"
+            shadows = True
         if device:
             os.environ["XGC_GRID_DEVICE"] = "1"
         window_shadows.measure(root, programs, count, True, 1 if long_run else 5, surface,
@@ -112,6 +116,8 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
                     if labels != town_shadow.LABELS:
                         raise ValueError("阴影阶段不符")
                     row["shadow_steps"] = steps
+                if packing:
+                    row["packing"] = json.loads((path / f"{key}.packing").read_text())
                 if device:
                     row["gpu"] = json.loads((path / f"{key}.device").read_text())
             print(json.dumps(row, separators=(",", ":")), file=out)
@@ -229,6 +235,7 @@ if __name__ == "__main__":
     parser.add_argument("--surface", type=Path)
     parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
     parser.add_argument("--device", action="store_true", help="同时记录 GPU 时间戳和队列提交")
+    parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
     parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
     args = parser.parse_args()
     if args.long and not args.programs:
@@ -240,6 +247,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if args.programs:
         capture(path, args.programs, args.surface, args.count, args.shadows or args.device,
-                args.device, args.long)
+                args.device, args.long, args.packing)
         path = path / "profile.jsonl"
-    report(analyze(path, shadows=args.shadows, device=args.device))
+    report(analyze(path, shadows=args.shadows or args.packing, device=args.device))
+    if args.packing:
+        import rigid_packing
+        rigid_packing.report(path)

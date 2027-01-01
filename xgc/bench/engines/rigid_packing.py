@@ -1,0 +1,57 @@
+"""混合刚体的主线程边界与并发任务区间。全部时长单位为纳秒。"""
+import json
+from statistics import median
+
+from frame_phases import WARM
+
+
+def phases(record, outer_ns, count, threads):
+    size = (count + 1) * 96
+    if record["requested_bytes"] != size or record["previous_bytes"] not in (0, size):
+        raise ValueError("混合刚体实例字节数不符")
+    resized, dispatch, joined = (record[k] for k in ("resized_ns", "dispatch_ns", "joined_ns"))
+    if not 0 <= resized <= dispatch <= joined <= outer_ns:
+        raise ValueError("分组打包超出包围盒计时")
+    groups = [count // 3 + 1, count // 3, count // 3]
+    expected = [min(1024, n-i) for n in groups for i in range(0, n, 1024)]
+    tasks = record["tasks"]
+    if [n for _, n, *_ in tasks] != expected:
+        raise ValueError("分组刚体任务数量或模型尾段不符")
+    previous = [dispatch] * threads
+    busy = fill = 0
+    for worker, _, start, written, end in sorted(tasks, key=lambda task: task[2]):
+        if not (0 <= worker < threads and previous[worker] <= start <= written <= end <= joined):
+            raise ValueError("工作线程越界、同线程任务重叠或区间逆序")
+        previous[worker] = end
+        busy += end - start
+        fill += written - start
+    first, last = min(t[2] for t in tasks), max(previous)
+    # 前五项依次为调用线程上的相邻区间。并行工作总量可超过墙钟，单独列出。
+    return (resized, dispatch-resized, first-dispatch, last-first, joined-last,
+            fill, busy-fill, sum(t > dispatch for t in previous))
+
+
+def samples(source):
+    head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
+    for row in rows:
+        if "round" not in row:
+            continue
+        if "packing" not in row or head["threads"] != 8 or head["models"] != 3:
+            raise ValueError("缺少八线程、三模型刚体打包记录")
+        records = row["packing"]
+        data = [phases(r, steps[0], head["bodies"], head["threads"])
+                for r, (steps, _) in zip(records, row["shadow_steps"], strict=True)]
+        if records[0]["previous_bytes"]:
+            raise ValueError("首帧没有从空缓冲开始")
+        yield row["side"], row["round"], row["frame_us"], records[WARM:], data[WARM:]
+
+
+def report(source):
+    print("主缓冲初始化、任务准备、派发到首任务、任务跨度、末任务到返回、"
+          "并行写入与求盒总和、合并总和的中位 ms，参与线程中位数")
+    for side, trial, frames, records, rows in samples(source):
+        if len(frames) != len(rows):
+            raise ValueError("帧数与任务记录不匹配")
+        values = [median(xs) for xs in zip(*rows, strict=True)]
+        print(side, trial, [round(t / 1e6, 4) for t in values[:-1]], values[-1],
+              "需初始化帧数", sum(r["previous_bytes"] == 0 for r in records))

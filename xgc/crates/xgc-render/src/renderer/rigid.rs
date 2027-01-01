@@ -205,10 +205,10 @@ impl crate::frame_color::FrameModels {
         &self,
         meshes: &crate::MeshCache,
         list: &crate::draw::DrawList,
-        stream: &mut Vec<u8>,
-        casters: &mut Vec<u8>,
+        (stream, casters): (&mut Vec<u8>, &mut Vec<u8>),
         caster_chunks: &mut Vec<Bounds>,
         workers: &RenderWorkers,
+        mut timing: Option<&mut super::RigidPackTimings>,
     ) -> Option<Bounds> {
         caster_chunks.clear();
         let groups = self.rigid.as_ref()?;
@@ -222,7 +222,18 @@ impl crate::frame_color::FrameModels {
             casters.clear();
             return None;
         };
+        let start = timing.is_some().then(std::time::Instant::now);
+        let elapsed = || start.map_or(0, |t| t.elapsed().as_nanos() as u64);
+        let previous = stream.len();
         stream.resize(list.len() * INSTANCE_BYTES, 0);
+        if let Some(record) = timing.as_deref_mut() {
+            record.resized_ns = elapsed();
+            record.previous_bytes = previous;
+            record.requested_bytes = stream.len();
+            let tasks = groups.iter().map(|rows| rows.len().div_ceil(CHUNK)).sum();
+            record.tasks.resize(tasks, [0; 5]);
+        }
+        let mut slots = timing.as_deref_mut().map(|r| r.tasks.iter_mut());
         casters.resize(list.len() * 64, 0);
         let mut matrices = casters.as_mut_slice();
         let mut dst = stream.as_mut_slice();
@@ -250,7 +261,8 @@ impl crate::frame_color::FrameModels {
             {
                 let (output, rest) = parts.split_at_mut(rows.len().div_ceil(step));
                 parts = rest;
-                chunks.push((rows, positions, bases, depth, bounds, output));
+                let task = slots.as_mut().map(|jobs| jobs.next().unwrap());
+                chunks.push((rows, positions, bases, depth, bounds, output, task));
             }
         }
         debug_assert!(dst.is_empty() && matrices.is_empty() && parts.is_empty());
@@ -261,8 +273,10 @@ impl crate::frame_color::FrameModels {
             &'a mut [u8],
             Bounds,
             &'a mut [Bounds],
+            Option<&'a mut [u64; 5]>,
         );
-        let fill = |(rows, positions, bases, depth, local, output): Chunk<'_>| {
+        let fill = |(rows, positions, bases, depth, local, output, task): Chunk<'_>| {
+            let begin = elapsed();
             for (i, (((&row, position), record), matrix)) in rows
                 .iter()
                 .zip(positions.chunks_exact_mut(POSITION_BYTES))
@@ -278,10 +292,21 @@ impl crate::frame_color::FrameModels {
                 pack_instance(position, record, item);
                 crate::shadow::write_caster(matrix, item);
             }
+            let written = elapsed();
             let mut bounds = Bounds::EMPTY;
             for part in output {
                 bounds.union_point(part.min);
                 bounds.union_point(part.max);
+            }
+            if let Some(task) = task {
+                let finish = elapsed();
+                *task = [
+                    rayon::current_thread_index().unwrap_or(0) as u64,
+                    rows.len() as u64,
+                    begin,
+                    written,
+                    finish,
+                ];
             }
             Some(bounds)
         };
@@ -292,6 +317,7 @@ impl crate::frame_color::FrameModels {
             scene.union_point(bounds.max);
             Some(scene)
         };
+        let dispatch = elapsed();
         let total = if let Some(pool) = workers.pool_for(list.len()) {
             pool.install(|| {
                 chunks
@@ -306,6 +332,13 @@ impl crate::frame_color::FrameModels {
             chunks.into_iter().map(fill).reduce(merge)
         }
         .flatten();
+        if let Some(record) = timing {
+            record.dispatch_ns = dispatch;
+            record.joined_ns = elapsed();
+            if total.is_none() {
+                record.tasks.clear();
+            }
+        }
         if total.is_none() {
             // 任一矩阵不适用仿射拟合时，两个通道都不能使用写了一部分的缓冲。
             stream.clear();

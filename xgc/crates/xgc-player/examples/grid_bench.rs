@@ -355,6 +355,8 @@ fn main() {
         let end = warm + samples;
         // 诊断单独运行。含首帧和预热，采样期内不格式化也不写盘。
         let trace = std::env::var_os("XGC_GRID_TRACE").is_some();
+        let pack = trace && mixed && std::env::var_os("XGC_GRID_PACK").is_some();
+        let mut packing = Vec::with_capacity(if pack { end } else { 0 });
         let mut points = Vec::with_capacity(if trace { end * 16 } else { 0 });
         let mut uploaded = Vec::with_capacity(if trace { end } else { 0 });
         let mut shadow_steps = Vec::with_capacity(if trace && mixed { end } else { 0 });
@@ -474,7 +476,11 @@ fn main() {
             let target = surface.get_current_texture().unwrap();
             if measure {
                 points.push((frame, "acquire", now.elapsed().as_nanos()));
-                renderer.begin_cpu_markers();
+                if pack {
+                    renderer.begin_rigid_pack_markers();
+                } else {
+                    renderer.begin_cpu_markers();
+                }
             }
             let stats = if capture
                 && probe
@@ -506,6 +512,9 @@ fn main() {
                 }
                 points.push((frame, "finish", now.elapsed().as_nanos()));
                 uploaded.push(renderer.last_instance_upload_bytes());
+                if pack {
+                    packing.push(renderer.take_rigid_pack_timings().expect("分组刚体打包"));
+                }
                 if mixed {
                     let marks = renderer.shadow_cpu_markers();
                     assert!(marks.iter().map(|m| m.0).eq(SHADOW_STAGES));
@@ -605,6 +614,13 @@ fn main() {
             .unwrap();
         }
         if trace {
+            if pack {
+                fs::write(
+                    path.with_extension("packing"),
+                    serde_json::to_vec(&packing).unwrap(),
+                )
+                .unwrap();
+            }
             if mixed {
                 fs::write(
                     path.with_extension("shadows"),

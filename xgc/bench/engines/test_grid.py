@@ -29,6 +29,7 @@ import town_maps
 import town_sky
 import town_shadow
 import coast_trace
+import rigid_packing
 import coast_probe
 import cascade_views
 import caster_counts
@@ -2034,6 +2035,22 @@ class GridTests(unittest.TestCase):
             self.assertEqual(len(a), len(batch)*5)
             pairs = [(x["p99_us"], y["p99_us"]) for x, y in zip(a, b, strict=True)]
             self.assertEqual(round(surface_report.compare(pairs)[0], 3), expected)
+
+    def test_rigid_packing_checks_work_and_interval_nesting(self):
+        tasks = [[0, 1024, 30, 43, 45], [0, 1, 46, 47, 48],
+                 [1, 1024, 29, 42, 43], [0, 1024, 50, 68, 70]]
+        record = dict(previous_bytes=0, requested_bytes=3073 * 96, resized_ns=10,
+                      dispatch_ns=20, joined_ns=76, tasks=tasks)
+        self.assertEqual(rigid_packing.phases(record, 88, 3072, 8),
+                         (10, 10, 9, 41, 6, 45, 6, 2))
+        for broken in (dict(joined_ns=90), dict(previous_bytes=24), dict(tasks=tasks[:-1]),
+                       dict(resized_ns=21), dict(requested_bytes=3072 * 96)):
+            with self.assertRaises(ValueError):
+                rigid_packing.phases({**record, **broken}, 88, 3072, 8)
+        for bad in ([0, 1, 44, 45, 46], [8, 1, 46, 47, 48], [0, 1, 46, 49, 48],
+                    [0, 2, 46, 47, 48], [1, 1, 19, 20, 21]):
+            with self.assertRaises(ValueError):
+                rigid_packing.phases(dict(record, tasks=[tasks[0], bad, *tasks[2:]]), 88, 3072, 8)
 
     def test_shadow_replay_checks_the_same_binary_and_every_phase(self):
         folder = EVIDENCE / "cell-town-rigid"
