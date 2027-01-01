@@ -1,7 +1,7 @@
 //! M3 三端对表的编辑器部分。只调用正式预览、提交与保存入口，不需要窗口。
 use std::path::PathBuf;
 use xgc_base::EntityId;
-use xgc_editor::{prefab_ops::placement::Prepared, EditorState};
+use xgc_editor::{prefab_ops::placement::Mode, EditorState};
 use xgc_store::{load_prefab, load_world};
 use xgc_world::{
     Component, GlobalTransform, Parent, PrefabInstance, Script, Transform, Value, Velocity, World,
@@ -18,9 +18,13 @@ fn place_pillar_native_project() {
     let asset_bytes = std::fs::read(&asset_path).unwrap();
     let mut state = EditorState::open(&project).unwrap();
     let before = state.world().world_data();
-    let preview = Prepared::new(&state, PILLAR_PREFAB.to_owned(), None).unwrap();
+    state.edit_placement_path(PILLAR_PREFAB.to_owned());
+    let preview = state.preview_placement(Mode::Exact, None).unwrap();
+    preview
+        .edit_coordinates(&mut state, PLACEMENT.map(|n| n.to_string()))
+        .unwrap();
     assert_eq!(state.world().world_data(), before);
-    let root = preview.place(&mut state, PLACEMENT).unwrap();
+    let root = preview.commit(&mut state).unwrap();
     assert_eq!(state.selected(), Some(root));
     let placed = state.world().world_data();
     assert!(state.is_dirty());

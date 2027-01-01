@@ -122,6 +122,7 @@ pub struct Review {
 
 impl Review {
     pub fn new(destination: Destination, state: &mut EditorState) -> Self {
+        state.placement.interrupt();
         // 关窗先结束预制体复核。取消退出只能返回编辑，不能重新授权先前的写回。
         if matches!(destination, Destination::Close) {
             state.prefab_review = None;

@@ -211,6 +211,7 @@ impl EditorState {
         }
         self.play_log.check_resources(runner.world(), &assets);
         self.invalidate_previews();
+        self.placement.interrupt();
         self.views.interrupt_navigation();
         self.resource_picker = None;
         self.reference_return = None;

@@ -1,23 +1,27 @@
 //! 预览固定场景与来源，只在确认时领取实例编号。精确输入和场景落点走同一提交路径。
 use super::PrefabSource;
-use crate::{authoring::SceneToken, snap, EditorState};
+use crate::{snap, EditorState};
 use std::path::Path;
-use xgc_base::EntityId;
+use std::sync::Arc;
 use xgc_render::{view_segment, Bounds, Mat4, Renderer};
 type Point = [f32; 3];
 
-pub struct Prepared {
-    scene: SceneToken,
-    pub(crate) path: String,
+mod session;
+pub use session::{Action, Mode, Placement, Surface, Target};
+
+pub struct Preview {
+    action: Action,
+    mode: Mode,
+    captured: bool,
     prefab: PrefabSource,
-    pub(crate) geometry: Geometry,
+    pub geometry: Geometry,
 }
 
 #[derive(Default)]
 pub struct Geometry {
-    pub(crate) faces: Vec<[Point; 3]>,
-    pub(crate) bounds: Option<Bounds>,
-    pub(crate) dense: bool,
+    pub faces: Vec<[Point; 3]>,
+    pub bounds: Option<Bounds>,
+    pub dense: bool,
 }
 
 impl Geometry {
@@ -47,7 +51,7 @@ impl Geometry {
         Ok(geometry)
     }
 }
-pub fn ground(matrix: Mat4, ndc: [f32; 2]) -> Option<Point> {
+fn ground(matrix: Mat4, ndc: [f32; 2]) -> Option<Point> {
     let [a, b] = view_segment(matrix, ndc)?;
     let t = -a[1] / (b[1] - a[1]);
     (0.0..=1.)
@@ -62,14 +66,23 @@ pub fn position(xyz: &[String; 3]) -> Option<Point> {
     Some([x?, y?, z?])
 }
 
-impl Prepared {
-    pub fn new(
+impl Preview {
+    pub fn action(&self) -> Action {
+        self.action.clone()
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    fn new(
         state: &EditorState,
-        path: String,
+        path: &str,
+        mode: Mode,
         renderer: Option<&mut Renderer>,
     ) -> Result<Self, &'static str> {
         let prefab = state
-            .read_prefab(Path::new(&path))
+            .read_prefab(Path::new(path))
             .map_err(|_| "Cannot read prefab. Check its source and dependencies.")?;
         let geometry = if let Some(renderer) = renderer {
             Geometry::read(renderer, &prefab, state)
@@ -82,8 +95,9 @@ impl Prepared {
             Geometry::default()
         };
         Ok(Self {
-            scene: state.scene_context.clone(),
-            path,
+            action: Action(Arc::new(())),
+            mode,
+            captured: mode == Mode::Drag,
             prefab,
             geometry,
         })
@@ -100,14 +114,6 @@ impl Prepared {
             root[1] -= bounds.min[1];
         }
         (point, root)
-    }
-
-    pub fn place(&self, state: &mut EditorState, root: Point) -> Result<EntityId, String> {
-        self.scene.check(state)?;
-        if !root.iter().all(|v| v.is_finite()) {
-            return Err("Enter a finite number for each coordinate.".into());
-        }
-        state.place_prefab(Path::new(&self.path), Some(root), Some(&self.prefab))
     }
 
     pub fn dimensions(&self) -> String {

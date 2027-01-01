@@ -789,11 +789,21 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 从资源放置预制体
 
-在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。GPU 用例复制工程后再修改。实窗命令的输出目录必须尚未创建。
+在仓库根目录运行[放置回归](../../crates/xgc-editor/src/prefab_ops/tests/placement.rs)。Windows 将 `XGC_SAVE_PROJECT` 指向本树准备好的 XGame 副本。去掉 `--include-ignored` 可只跑临时工程。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_tests::placement assets_expand_cache_refresh asset_browser_place_button
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture placement_session_
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- picking_respects
+```
+
+`1ddd6d5` 的同一预览能提交两次，换预览或退出 Play 后还能用旧操作创建实例。当前只接受一次确认。改路径、取消、换场景和进入 Play 都结束旧操作。坐标无效时保留原文，来源变化时要重新预览。取消后仍能取回同场景的坐标。
+
+点击和拖动各用一份 XGame 副本。三档射线命中 #16，隐藏或禁止拾取后穿透至 #12。以 0.25 m 网格吸附 XZ，根 #39 比接触点高 0.5 m。核对 3 个成员、一次撤销、重做及保存重开。仅 `project.xgc` 和 `scenes/showcase.json` 改变。原工程全部文件内容和修改时间保持不变。
+
+以下为 UI20 实窗待验项。设置 `XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，各命令的子目录须尚未创建。按新入口更新实窗脚本，核对行为和反馈，页面可重新设计。
+
+```powershell
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --project "$env:XGC_SAVE_PROJECT" --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/win32"
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --project "$env:XGC_SAVE_PROJECT" --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/precise" --precise
 ```

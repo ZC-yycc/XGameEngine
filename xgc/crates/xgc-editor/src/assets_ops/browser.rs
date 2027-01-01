@@ -4,6 +4,7 @@ use super::{
     previews, AssetEntry, AssetKind, Scan,
 };
 use crate::{
+    prefab_ops::placement::{Action, Mode},
     resource_ops::{
         selection::{FieldTarget, Picker, Target},
         Binding, Library,
@@ -332,6 +333,23 @@ impl Browser {
             }
         }
         false
+    }
+
+    /// 先核对发起事件的工程与资源行。过期卡片不能抢占当前放置。
+    pub fn preview_placement(
+        &self,
+        state: &mut EditorState,
+        hit: &Hit,
+        mode: Mode,
+        renderer: Option<&mut xgc_render::Renderer>,
+    ) -> Result<Action, &'static str> {
+        self.check(state)?;
+        let entry = self.target(hit)?;
+        if entry.kind != AssetKind::Prefab {
+            return Err("Choose a prefab.");
+        }
+        state.edit_placement_path(entry.path.clone());
+        state.preview_placement(mode, renderer)
     }
 
     pub fn show_folder(&mut self, hit: &Hit) -> Result<Scroll, &'static str> {

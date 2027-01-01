@@ -1,9 +1,10 @@
 //! 直接驱动项目与快照。检查未提交的世界、共享文件、领号和历史，而非依赖面板布局。
+mod placement;
 mod review;
 use super::{
     apply::Group,
     instances::Instances,
-    placement::{position, Prepared},
+    placement::{position, Action as PlaceAction, Mode},
     EditorState, EntityId,
 };
 use crate::fixtures::prefabs::{add_leaf, project, ASSET, MANIFEST, META, OTHER, SCENE};
@@ -303,15 +304,20 @@ fn overrides_follow_one_root_and_invalidate_after_reopening() {
     assert!(desc.path.is_none() && desc.error.is_some());
 }
 
+fn precise(state: &mut EditorState) -> PlaceAction {
+    state.edit_placement_path(ASSET.into());
+    state.preview_placement(Mode::Exact, None).unwrap()
+}
+
 #[test]
 fn placement_rejects_reopened_scenes_and_changed_sources_before_allocating() {
-    let (dir, state) = project();
-    let item = Prepared::new(&state, ASSET.into(), None).unwrap();
+    let (dir, mut state) = project();
+    let item = precise(&mut state);
     let mut reopened = EditorState::open(&dir.0).unwrap();
     let files = snapshot(&dir.0);
-    assert!(item.place(&mut reopened, [1., 2., 3.]).is_err());
+    assert!(item.commit(&mut reopened).is_err());
     assert!(snapshot(&dir.0) == files && !reopened.can_undo());
-    let item = Prepared::new(&reopened, ASSET.into(), None).unwrap();
+    let item = precise(&mut reopened);
     let before = reopened.world().world_data();
     let path = dir.0.join(ASSET);
     let changed = fs::read_to_string(&path)
@@ -319,8 +325,12 @@ fn placement_rejects_reopened_scenes_and_changed_sources_before_allocating() {
         .replace("Middle", "Revised");
     fs::write(&path, changed).unwrap();
     let files = snapshot(&dir.0);
-    assert!(item.place(&mut reopened, [f32::NAN, 0., 0.]).is_err());
-    assert!(item.place(&mut reopened, [1., 2., 3.]).is_err());
+    item.edit_coordinates(&mut reopened, ["NaN", "0", "0"].map(str::to_owned))
+        .unwrap();
+    assert!(item.commit(&mut reopened).is_err());
+    item.edit_coordinates(&mut reopened, ["1", "2", "3"].map(str::to_owned))
+        .unwrap();
+    assert!(item.commit(&mut reopened).is_err());
     assert!(snapshot(&dir.0) == files);
     assert_eq!(reopened.world().world_data(), before);
     assert!(!reopened.can_undo());
@@ -331,16 +341,18 @@ fn precise_coordinates_and_surface_snap_preserve_one_placement_transaction() {
     let (dir, mut state) = project();
     let before = snapshot(&dir.0);
     let count = state.world().len();
-    let item = Prepared::new(&state, ASSET.into(), None).unwrap();
+    let item = precise(&mut state);
     for invalid in ["", "NaN", "inf", "-Infinity", "1e90"] {
         assert!(position(&[invalid, "0", "1"].map(str::to_owned)).is_none());
     }
-    let xyz = position(&[" -1.7 ", "2.3", "3.75"].map(str::to_owned)).unwrap();
-    let (point, root) = item.surface(xyz, Some(1.));
+    let input = [" -1.7 ", "2.3", "3.75"].map(str::to_owned);
+    let xyz = position(&input).unwrap();
+    item.edit_coordinates(&mut state, input).unwrap();
+    let (point, root) = item.view(&state).unwrap().surface(xyz, Some(1.));
     assert_eq!(point, [-2., 2.3, 4.]);
     assert_eq!(point, root);
     assert!(snapshot(&dir.0) == before);
-    let placed = item.place(&mut state, xyz).unwrap();
+    let placed = item.commit(&mut state).unwrap();
     assert_eq!(state.entity_position(placed), Some(xyz));
     assert_eq!(state.world().len(), count + 3);
     assert!(state.undo().unwrap());
@@ -376,7 +388,7 @@ fn links_prefab_locate_preserves_the_browser_and_prepared_placement() {
     let other = "Prefabs/other/Pillar.prefab.json";
     fs::create_dir(dir.0.join("Prefabs/other")).unwrap();
     fs::copy(dir.0.join(ASSET), dir.0.join(other)).unwrap();
-    let ready = Prepared::new(&state, ASSET.into(), None).unwrap();
+    let ready = precise(&mut state);
     let mut instances = Instances::default();
     let mut browser = Browser::open(&state).unwrap();
     let world = state.world().world_data();
@@ -425,7 +437,10 @@ fn links_prefab_locate_preserves_the_browser_and_prepared_placement() {
     assert!(!state.is_dirty() && !state.can_undo());
     assert!(snapshot(&dir.0) == disk);
     let point = [8., 3., 7.];
-    let id = ready.place(&mut state, point).unwrap();
+    ready
+        .edit_coordinates(&mut state, point.map(|v| v.to_string()))
+        .unwrap();
+    let id = ready.commit(&mut state).unwrap();
     assert_eq!(state.entity_position(id), Some(point));
     assert!(state.undo().unwrap() && !state.can_undo());
 }
