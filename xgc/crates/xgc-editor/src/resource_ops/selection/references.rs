@@ -1,6 +1,6 @@
 //! 引用导航只带回浏览条件。跳转后重新建索引，不能恢复上一次的写入目标。
 use super::{Binding, Library, Picker, Selection, Target};
-use crate::{resource_ops::Usage, scene_ops::draft::Review, AssetEntry, EditorState};
+use crate::{resource_ops::Usage, scene_ops::draft::Review, EditorState};
 use std::sync::Arc;
 use xgc_base::EntityId;
 
@@ -66,20 +66,6 @@ pub(crate) struct Trail {
     query: String,
     group: Group,
     asset: Option<(String, String)>,
-}
-
-fn index(state: &EditorState) -> Result<(Library, Vec<AssetEntry>), String> {
-    let project = state.project.as_ref().ok_or("Open a project first.")?;
-    let scan = state.browser_assets();
-    if scan.failed.is_some() {
-        return Err("Incomplete asset index. Check folder access and retry.".into());
-    }
-    let library = Library::collect(
-        project.root(),
-        &scan.files,
-        &project.manifest().search_paths,
-    );
-    Ok((library, scan.files))
 }
 
 impl Trail {
@@ -173,7 +159,7 @@ impl Usage {
                 .as_ref()
                 .filter(|t| t.row.same_row(self))
                 .ok_or(STALE)?;
-            let (library, _) = index(state)?;
+            let (library, _) = state.resource_index()?;
             trail.check_asset(&library)?;
             if library.resolve(self.slot, &self.reference) != trail.path() {
                 return Err(STALE.into());
@@ -193,7 +179,7 @@ impl EditorState {
             .reference_return
             .as_ref()
             .ok_or("No reference list to reopen.")?;
-        let (library, files) = index(self)?;
+        let (library, files) = self.resource_index()?;
         trail.check_asset(&library)?;
         let slot = trail.slot();
         let query = trail.query.clone();

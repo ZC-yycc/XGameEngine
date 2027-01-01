@@ -541,6 +541,32 @@ impl References {
 }
 
 impl EditorState {
+    /// 预览、定位和提交之间清单可能被另一进程改写。只核对影响资源解析的设置。
+    pub(crate) fn asset_project(&self) -> Result<&xgc_store::ProjectSession, &'static str> {
+        let project = self.project.as_ref().ok_or("Open a project first.")?;
+        let disk = crate::scene_ops::project::current_manifest(project)?;
+        let loaded = project.manifest();
+        if disk.content != loaded.content || disk.search_paths != loaded.search_paths {
+            return Err("Asset folders changed. Reopen the project.");
+        }
+        Ok(project)
+    }
+
+    /// 只在显式刷新、定位或打开修复操作时读目录。部分扫描结果不能作为失效引用的判据。
+    pub fn resource_index(&self) -> Result<(Library, Vec<AssetEntry>), String> {
+        let project = self.asset_project()?;
+        let scan = self.browser_assets();
+        if scan.failed.is_some() {
+            return Err("Incomplete asset index. Check folder access and retry.".into());
+        }
+        let library = Library::collect(
+            project.root(),
+            &scan.files,
+            &project.manifest().search_paths,
+        );
+        Ok((library, scan.files))
+    }
+
     pub fn material(&self, id: EntityId) -> Option<&Material> {
         self.world().get(self.world().key(id)?)
     }
@@ -730,8 +756,8 @@ impl EditorState {
         expected: &str,
         preview: Option<&Preview>,
     ) -> Result<String, String> {
-        let root = self.project_root().ok_or("No project open")?;
-        let actual = self.preview_resource(slot, path)?;
+        let root = self.asset_project()?.root();
+        let actual = Self::read_preview(root, slot, path)?;
         if let Some(error) = actual.error() {
             return Err(error.to_string());
         }

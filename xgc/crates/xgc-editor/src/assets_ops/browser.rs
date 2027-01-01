@@ -352,12 +352,7 @@ impl Browser {
     pub fn reveal_source(&mut self, state: &EditorState, source: Source<'_>) -> Result<(), String> {
         self.check(state)?;
         self.leave_source();
-        let project = state.project.as_ref().ok_or("Open a project first.")?;
-        let disk = crate::scene_ops::project::current_manifest(project)?;
-        let loaded = project.manifest();
-        if disk.content != loaded.content || disk.search_paths != loaded.search_paths {
-            return Err("Asset folders changed. Reopen the project.".into());
-        }
+        state.asset_project()?;
         self.refresh(state)?;
         let path = match source {
             Source::File(path) => path,

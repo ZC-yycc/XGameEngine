@@ -116,7 +116,19 @@ impl Picker {
     /// 保留草稿与阅读位置。隐藏时暂停播放，断开旧窗口已排队的事件。
     pub fn hide(&self, state: &mut EditorState) -> Result<(), &'static str> {
         self.selection(state)?;
+        let world = WorldSource::capture(state);
         let selection = state.resource_picker.as_deref_mut().ok_or(CLOSED)?;
+        Arc::make_mut(&mut selection.owner.0);
+        // 横跨分组的旧行也不能在恢复时接管检查器。换行标识，不重读目录或资源。
+        if !selection.report.by_path.is_empty() {
+            let scan = Arc::new(super::super::Scan {
+                world,
+                picker: true,
+            });
+            for row in selection.report.by_path.values_mut().flatten() {
+                row.scan = scan.clone();
+            }
+        }
         if let Some(model) = selection.candidate.as_mut().and_then(|c| c.model.as_mut()) {
             model.hide();
         }

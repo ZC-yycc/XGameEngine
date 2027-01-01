@@ -369,6 +369,7 @@ fn script_reader_xgame_camera_follow_preserves_the_second_match() {
     assert!(view.step(false));
     let anchor = view.reveal_byte().unwrap();
     picker.hide(&mut state).unwrap();
+    let picker = state.resource_selection().unwrap().picker();
     let restored = picker.selection(&state).unwrap().reader().unwrap();
     let view = restored.view(&mut state).unwrap();
     assert_eq!(view.query(), "TARGET_NAME");
@@ -478,6 +479,7 @@ fn script_reader_rejects_inactive_refresh_after_the_file_changes() {
     let old = picker.expand_source(&mut state).unwrap();
     old.view(&mut state).unwrap().find("preview");
     picker.hide(&mut state).unwrap();
+    let picker = state.resource_selection().unwrap().picker();
     let current = picker.selection(&state).unwrap().reader().unwrap();
     fs::write(tmp.0.join(START), "return 4").unwrap();
     // 先前排队的预览刷新不代表作者已在阅读器确认新的磁盘内容。

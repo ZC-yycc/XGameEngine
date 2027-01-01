@@ -704,6 +704,15 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 
 另核对延迟单击、隐藏后找回和跨试玩拒绝。首次点击后先换选再返回也不得打开旧字段。双击截止时刻归双击，过期单击只打开仍有效的原字段。隐藏后按原候选和查询返回，改绑前核对 Inspector 实际目标。模型输入的替换、取消、重试和清单保护见[创建回归](#层级空白处创建)。
 
+[改绑与修复回归](../../crates/xgc-editor/src/resource_ops/tests/bindings.rs)含 7 项临时工程和 2 项原生工程操作。设 `XGC_SAVE_PROJECT` 为已准备的 XGame 副本绝对路径。各用例自行另存再写入，核对原件的路径、内容与修改时间。仅跑临时工程时去掉 `--include-ignored`。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resource_ops::tests::bindings::
+```
+
+在 `cea0be7` 复现隐藏前的操作仍可提交材质、换序后的搜索目录仍接受旧音频预览。隐藏后还要用旧引用行尝试跳转，不能关闭恢复出的选择器。复查清单失败时保留候选，工程和历史不变。
+
 以下为 UI19 恢复后的实窗验收。设置 `XGC_SAVE_PROJECT` 为本次准备好的 XGame 副本绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。资源窗口、引用定位、材质和模型实窗脚本都读取这份副本，脚本和音频实窗另用各自三档测试产出的工程。实窗需要 Pillow 与 100% 缩放，目标目录须不存在。
 
 ```powershell
@@ -810,14 +819,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 材质绑定与引用定位
 
-在仓库根目录执行。交互回归使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。
+在仓库根目录执行。当前回归检查 Ground 的材质预览、取消、改绑、撤销重做、重开与反查。原生 XGame 见[资源选择工作窗口](#资源选择工作窗口)，重开后应检出 #12 Ground 与 #16 Spinner。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::materials::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- resource_ops::tests::material_ binding_hidden_picker_ binding_changed_material_ finding_a_missing_material_
 ```
 
-下列复验需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。三档各另存一份工程，保留应用前、预览、应用后与重开的截图。检查 Inspector 第一行能直接选择材质、搜索时视口宽度稳定、预览显示实体覆盖，应用后仍选中 Ground 且地面呈蓝色。撤销应恢复 Concrete，重做、保存并重开后，BlueGloss 应列出 Ground 和 Spinner 两处引用。
+下列三档交互待新窗口接入后复验，需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。各另存一份工程，保留应用前、预览、应用后与重开的截图。检查 Inspector 第一行能直接选择材质、搜索时视口宽度稳定、预览显示实体覆盖，应用后仍选中 Ground 且地面呈蓝色。撤销应恢复 Concrete，重做、保存并重开后，BlueGloss 应列出 Ground 和 Spinner 两处引用。
 
 ```powershell
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
@@ -1002,11 +1011,11 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 音频绑定与独立试听
 
-在仓库根目录执行。编辑器用例检查声源参数、短路径与 GUID、丢失剪辑修复、错误类型与损坏 WAV、选中后文件改变、撤销重做和重开。反查用例分别检查当前草稿、另一场景、预制体和挂载脚本。下列回归不需要输出设备。
+在仓库根目录执行。停止试玩后从日志修复 `gone.wav` 并撤销，检查原音源与历史。文件恢复、清空日志、切换目标、锁定其他对象或保留模型名称时不抢走选择。按[资源选择工作窗口](#资源选择工作窗口)另验原生 XGame，重开后 Click.wav 仅绑定 #16 Spinner，Beep.wav 仅见 Jumper.lua 的脚本引用。下列回归不需要输出设备。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::audio::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- resource_ops::tests::audio_ browse_is_read_only_and_broken_audio binding_audio_ binding_hidden_audio_ binding_play_log_ resource_ops::tests::references::audio_
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-sim --test audio
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-audio --lib
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test cooked_publish packed_scene_and_lua_audio
@@ -1018,7 +1027,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test cooked_publ
 
 **参数与运行增益。** [输出回调](../../crates/xgc-audio/src/lib.rs)逐样本核对半速插值、零音量、双速循环和源帧回绕。属性栏用键盘检查音量与速率下界，点值列右端切换循环并撤销。Play 暂停时先检查“等待首帧”，单步后将分贝读数和世界中的增益对照。脚本切场也要等新场景完成自己的第一步。停止后显示“未运行”，历史不变。
 
-**设备与 GPU 分开复验。** 第一条命令需要本机默认输出设备。用低电平脉冲检查原音自然结束、循环超过一秒、两种试听互切，以及换选、筛掉音源、刷新、查找异常和取消后停止。第二组需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每次使用新的输出目录。
+**设备与 GPU 待接入后分开复验。** 第一条命令需要本机默认输出设备。用低电平脉冲检查原音自然结束、循环超过一秒、两种试听互切，以及换选、筛掉音源、刷新、查找异常和取消后停止。第二组需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每次使用新的输出目录。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib audition_ -- --ignored

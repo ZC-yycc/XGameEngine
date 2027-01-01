@@ -1,4 +1,5 @@
 //! 用临时工程直接驱动资源选择、刷新、绑定与历史，仅分发顺序用例启动试玩。
+mod bindings;
 mod create;
 mod model;
 mod mounts;
@@ -12,10 +13,7 @@ use super::{
 use crate::fixtures::{model_project, SPINNER};
 
 fn index(state: &EditorState) -> (Library, Vec<AssetEntry>) {
-    let files = state.browser_assets().files;
-    let project = state.project.as_ref().unwrap();
-    let library = Library::collect(project.root(), &files, &project.manifest().search_paths);
-    (library, files)
+    state.resource_index().unwrap()
 }
 
 #[test]

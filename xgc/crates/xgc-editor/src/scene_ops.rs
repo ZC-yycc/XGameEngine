@@ -90,7 +90,7 @@ impl EditorState {
             }
             self.save()?;
             if let Some(row) = focus {
-                self.focus_usage(row);
+                self.focus_resource(row.entity, row.slot);
             }
             return Ok(());
         }

@@ -1,6 +1,8 @@
 //! 诊断只跟随当前工程，独立于 Play 世界、作者历史和磁盘文件。
 pub mod filter;
 pub mod plugins;
+mod repair;
+pub use repair::Repair;
 pub mod source;
 #[cfg(test)]
 mod tests;

@@ -85,6 +85,7 @@ impl FieldTarget {
         if self.slot == Binding::Script(None) {
             return Err("Select a script to remove".into());
         }
+        state.asset_project()?;
         state.bind_resource(self.slot, self.entity, None)
     }
 

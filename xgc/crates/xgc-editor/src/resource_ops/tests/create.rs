@@ -130,6 +130,7 @@ fn lua_create_stale_confirmation_cannot_drop_updated_or_reopened_text() {
     assert!(state.ensure_can_leave().is_err());
     let outdated = handle.back(&mut state).unwrap().unwrap();
     picker.hide(&mut state).unwrap();
+    let picker = state.resource_selection().unwrap().picker();
     assert!(outdated.discard(&mut state).is_err());
     assert!(handle.edit_source(&mut state, "overwritten").is_err());
     assert!(handle.back(&mut state).is_err());
@@ -352,12 +353,14 @@ fn lua_create_check_and_hide_keep_the_exact_program_and_target() {
     let tmp = script_project(&[]);
     let mut state = open(&tmp, SPINNER);
     let code = "function update(ctx)\n    if ui_clicked(ctx, self_id(ctx)) then\n        log(ctx, 'Continue')\n    end\nend";
-    let (picker, handle) = begin(&mut state, "Actions", code);
+    let (mut picker, handle) = begin(&mut state, "Actions", code);
     assert!(handle.check(&mut state).unwrap().error.is_none());
     let disk = snapshot(&tmp.0);
     for _ in 0..3 {
         picker.hide(&mut state).unwrap();
+        assert!(picker.selection(&state).is_err());
         let selection = state.resource_selection().unwrap();
+        picker = selection.picker();
         assert_eq!(selection.target().entity(), Some(SPINNER));
         assert_eq!(selection.slot(), ADD);
         let text = draft(&state);
@@ -396,6 +399,7 @@ fn lua_create_xgame_camera_draft_preserves_the_existing_script_and_history() {
     assert_eq!(path, "Scripts/新相机.lua");
     assert!(picker.apply(&mut state, &library).is_err());
     picker.hide(&mut state).unwrap();
+    let picker = state.resource_selection().unwrap().picker();
     let restored = draft(&state).handle();
     restored
         .back(&mut state)

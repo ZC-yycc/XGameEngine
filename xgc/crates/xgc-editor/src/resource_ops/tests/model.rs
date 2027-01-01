@@ -66,6 +66,7 @@ fn model_clips_list_clock_and_reset_without_editing() {
         assert!(view.playing());
     }
     picker.hide(&mut state).unwrap();
+    let picker = state.resource_selection().unwrap().picker();
     assert!(handle.view(&mut state).is_err());
     let reopened = preview(&state);
     {
@@ -378,6 +379,7 @@ fn model_clips_hidden_creation_keeps_the_name_but_never_installs_an_animator() {
     view.play(Duration::ZERO).unwrap();
     assert!(view.tick(Duration::from_millis(125)));
     picker.hide(&mut state).unwrap();
+    let picker = state.resource_selection().unwrap().picker();
     assert!(old.view(&mut state).is_err());
     assert!(picker.close(&mut state).is_err());
     assert_eq!(state.world().world_data(), before);

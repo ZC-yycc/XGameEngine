@@ -275,7 +275,7 @@ impl EditorState {
             }
         }
         if let Some(row) = focus {
-            self.focus_usage(row);
+            self.focus_resource(row.entity, row.slot);
         }
     }
 
@@ -291,7 +291,7 @@ impl EditorState {
         } else {
             row.check_visit(self)?;
             row.validate(&self.world)?;
-            self.focus_usage(row);
+            self.focus_resource(row.entity, row.slot);
         }
         if let Some(pin) = self.inspector_pin().filter(|&id| id != row.entity) {
             return Ok(Visit::InspectorLocked(pin));
@@ -299,15 +299,15 @@ impl EditorState {
         Ok(Visit::Located)
     }
 
-    pub(super) fn focus_usage(&mut self, row: &Usage) {
-        self.select(Some(row.entity));
+    pub(crate) fn focus_resource(&mut self, entity: EntityId, slot: Binding) {
+        self.select(Some(entity));
         let mut view = self.take_view();
-        view.reveal(self.world(), Some(row.entity));
+        view.reveal(self.world(), Some(entity));
         self.views.focus = None;
-        if self.inspector_pin.is_none_or(|id| id == row.entity) {
-            view.field_query = row.slot.component_name().into();
+        if self.inspector_pin.is_none_or(|id| id == entity) {
+            view.field_query = slot.component_name().into();
             self.views.focus = Some((
-                FieldTarget::capture(self, row.slot, row.entity),
+                FieldTarget::capture(self, slot, entity),
                 self.edit_context.clone(),
             ));
         }
