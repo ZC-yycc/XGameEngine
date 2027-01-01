@@ -108,6 +108,40 @@ impl Model {
         }
     }
 
+    /// 面板和被检查的控件一起移动时只替换公共容器以上的路径。
+    /// 单独换父节点、换代或其它字段变化仍须经过原来的写前校验。
+    pub fn follow(&mut self, t: &Tree, host: Id) -> bool {
+        let Subject::Control { id, ancestors } = &mut self.subject else {
+            return false;
+        };
+        let mut current = *id;
+        if ancestors.iter().rev().all(|&p| {
+            let equal = t.parent(current) == Ok(Some(p));
+            current = p;
+            equal
+        }) && current == t.root()
+        {
+            return false;
+        }
+        let Ok(path) = ancestry(t, *id) else {
+            return false;
+        };
+        let shared = ancestors
+            .iter()
+            .rev()
+            .zip(path.iter().rev())
+            .take_while(|(a, b)| a == b)
+            .last();
+        let Some((&common, _)) = shared else {
+            return false;
+        };
+        if common != host && !ancestry(t, host).is_ok_and(|chain| chain.contains(&common)) {
+            return false;
+        }
+        *ancestors = path;
+        true
+    }
+
     pub fn current(&self, t: &Tree, state: Option<&EditorState>) -> bool {
         match &self.subject {
             Subject::Control { id, ancestors } => {

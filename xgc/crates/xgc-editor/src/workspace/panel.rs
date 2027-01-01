@@ -3,7 +3,7 @@ use std::borrow::Cow;
 
 macro_rules! panels {
     ($($name:ident => $title:literal),* $(,)?) => {
-        #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+        #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash,serde::Serialize, serde::Deserialize)]
         pub enum Kind { $($name),* }
         impl Kind {
             pub const ALL: &'static [Self] = &[$(Self::$name),*];
@@ -50,7 +50,10 @@ panels! {
     Build => "Build Profiles",
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[derive(
+    Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
 pub struct PanelId {
     pub(super) kind: Kind,
     pub(super) number: usize,

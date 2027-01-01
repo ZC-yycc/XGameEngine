@@ -22,6 +22,7 @@ pub(super) struct Form {
     pub events: input::Queue,
     pub looks: HashMap<Id, Look<'static>>,
     pub status: Id,
+    chain: Option<Id>,
     bounds: Option<Id>,
     // 每个向量保留同一批标签和编辑器。按实际可用宽度切换排列方向。
     vectors: Vec<(Id, usize)>,
@@ -33,6 +34,14 @@ fn path_label(t: &Tree, id: Id) -> Result<String, String> {
         return Ok(name.to_owned());
     }
     Ok(super::type_title(&t.schema(id)?.name))
+}
+
+fn path_text(t: &Tree, ancestors: &[Id]) -> Result<String, String> {
+    Ok(ancestors
+        .iter()
+        .map(|&id| path_label(t, id))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(" / "))
 }
 
 fn run(t: &mut Tree, parent: Id) -> Result<Id, String> {
@@ -119,6 +128,7 @@ impl Form {
             groups: Vec::new(),
             events,
             looks: HashMap::new(),
+            chain: None,
             bounds: None,
             vectors: Vec::new(),
             draft_error: false,
@@ -127,11 +137,8 @@ impl Form {
         let mut group_name = String::new();
         let mut parent = root;
         if let Subject::Control { ancestors, .. } = &m.subject {
-            let names = ancestors
-                .iter()
-                .map(|&id| path_label(t, id))
-                .collect::<Result<Vec<_>, _>>()?;
-            let chain = t.mount(root, Label::new(names.join(" / ")))?;
+            let chain = t.mount(root, Label::new(path_text(t, ancestors)?))?;
+            form.chain = Some(chain);
             form.decorate(chain, Face::Muted, Some(Icon::Layers));
         }
         let mut builder = Builder {
@@ -259,6 +266,12 @@ impl Form {
         }
         for group in &self.groups {
             group.sync(t)?;
+        }
+        Ok(())
+    }
+    pub fn update_chain(&self, t: &mut Tree, ancestors: &[Id]) -> Result<(), String> {
+        if let Some(chain) = self.chain {
+            label(t, chain, path_text(t, ancestors)?)?;
         }
         Ok(())
     }

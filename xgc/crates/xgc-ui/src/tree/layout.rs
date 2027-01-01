@@ -89,6 +89,12 @@ pub(super) struct Cache {
 }
 
 impl Cache {
+    pub(super) fn relocate(&mut self) {
+        self.input = None;
+        self.measure_dirty = true;
+        self.arrange_dirty = true;
+    }
+
     pub(super) fn has_room(&self, count: usize) -> bool {
         !matches!(self.spec.flow, Flow::Split { .. }) || count < 2
     }

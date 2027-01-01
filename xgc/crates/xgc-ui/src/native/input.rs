@@ -90,7 +90,7 @@ impl<M> State<M> {
         targets.next().is_none().then_some(only)
     }
 
-    fn pair(&mut self, key: WindowKey, other: WindowKey) -> (&mut Screen, &mut Screen) {
+    pub(super) fn pair(&mut self, key: WindowKey, other: WindowKey) -> (&mut Screen, &mut Screen) {
         debug_assert_ne!(key, other);
         let mut range = self.screens.range_mut(key.min(other)..=key.max(other));
         let first = range.next().unwrap().1;

@@ -140,6 +140,9 @@ impl Inspector {
         let events = std::mem::take(&mut *self.form.events.borrow_mut());
         input::scrolling(t, self.form.root, &events)?;
         self.form.layout(t, &self.model)?;
+        if events.is_empty() && self.model.follow(t, self.host) {
+            self.form.update_chain(t, self.ancestors())?;
+        }
         let mut changed = false;
         for (id, event) in events {
             if id == self.form.root {

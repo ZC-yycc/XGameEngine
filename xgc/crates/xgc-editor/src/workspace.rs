@@ -1,4 +1,15 @@
 //! 每个工作窗口只有一份本地状态。树只拥有位置，不拥有草稿、任务或视口。
+mod preferences;
+pub use preferences::{LayoutAction, LayoutControls};
+mod saved;
+pub use saved::LayoutFile;
+mod floating;
+pub use floating::Desktop;
+mod desktop;
+pub use desktop::{Bounds, Display, Placement};
+mod windows;
+use windows::WindowLayout;
+pub use windows::{Preset, WindowId, MAIN};
 mod dock;
 pub use dock::{Dock, Hint};
 mod node;
@@ -6,7 +17,7 @@ mod panel;
 pub use node::Node;
 pub use panel::{Kind, PanelId};
 use std::collections::BTreeMap;
-use xgc_ui::layout::{Axis, Theme};
+use xgc_ui::layout::Theme;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Side {
@@ -22,43 +33,33 @@ pub enum Place {
     After(PanelId),
     Split(PanelId, Side),
     /// 允许放到当前工作区的空边缘，无需已有页签。
-    Edge(Side),
+    Edge(WindowId, Side),
 }
 
 struct Panel<T> {
     state: T,
     hidden: bool,
+    running: bool,
 }
 
 pub struct Workspace<T> {
     panels: BTreeMap<PanelId, Panel<T>>,
-    root: Option<Node>,
-    focus: Option<PanelId>,
-    zoom: Option<PanelId>,
+    windows: BTreeMap<WindowId, WindowLayout>,
+    last_window: u64,
 }
 
 impl<T> Workspace<T> {
     pub fn new(mut init: impl FnMut(PanelId, Kind) -> T) -> Self {
         let mut w = Self {
             panels: BTreeMap::new(),
-            root: None,
-            focus: None,
-            zoom: None,
+            windows: BTreeMap::new(),
+            last_window: 0,
         };
         for &kind in Kind::ALL {
             let id = w.primary(kind);
             w.register(kind, init(id, kind));
         }
-        let group = |k| Node::group(&[w.primary(k)]);
-        let views = Node::group(&[w.primary(Kind::Scene), w.primary(Kind::Game)]);
-        let tools = Node::group(&[w.primary(Kind::Assets), w.primary(Kind::Log)]);
-        let center = views.split(Axis::Horizontal, 0.7, group(Kind::Inspector));
-        w.root = Some(
-            group(Kind::Hierarchy)
-                .split(Axis::Horizontal, 0.2, center)
-                .split(Axis::Vertical, 0.7, tools),
-        );
-        w.focus = Some(w.primary(Kind::Scene));
+        w.preset(Preset::Authoring);
         w
     }
 
@@ -74,6 +75,7 @@ impl<T> Workspace<T> {
             Panel {
                 state,
                 hidden: false,
+                running: false,
             },
         );
         id
@@ -86,14 +88,14 @@ impl<T> Workspace<T> {
         &mut self.panels.get_mut(&id).expect("Registered panel").state
     }
 
-    pub fn root(&self) -> Option<&Node> {
-        self.root.as_ref()
+    pub fn root(&self, window: WindowId) -> Option<&Node> {
+        self.windows.get(&window)?.root.as_ref()
     }
-    pub fn zoomed(&self) -> Option<PanelId> {
-        self.zoom
+    pub fn zoomed(&self, window: WindowId) -> Option<PanelId> {
+        self.windows.get(&window)?.zoom
     }
     pub fn open(&self, id: PanelId) -> bool {
-        self.root().is_some_and(|node| node.contains(id))
+        self.owner(id).is_some()
     }
     pub fn hidden(&self, id: PanelId) -> bool {
         self.panels.get(&id).is_some_and(|p| p.hidden)
@@ -104,29 +106,31 @@ impl<T> Workspace<T> {
 
     /// 由应用时钟每轮调用一次。隐藏和非活动窗口继续轮询，绘制阶段不推进任务。
     pub fn tick(&mut self, mut visit: impl FnMut(PanelId, &mut T)) {
-        if let Some(tree) = self.root.as_ref() {
-            for id in tree.tabs() {
-                visit(id, self.state_mut(id));
+        // 更换预设只改变布置。只有显式关闭面板才结束该实例的后台轮询。
+        for (&id, panel) in &mut self.panels {
+            if panel.running {
+                visit(id, &mut panel.state);
             }
         }
     }
 
-    pub fn view(&self, size: [f64; 2]) -> Option<Node> {
-        self.layout(size, Theme::default().divider)
+    pub fn view(&self, window: WindowId, size: [f64; 2]) -> Option<Node> {
+        self.layout(window, size, Theme::default().divider)
     }
 
-    pub fn layout(&self, size: [f64; 2], divider: f64) -> Option<Node> {
+    pub fn layout(&self, window: WindowId, size: [f64; 2], divider: f64) -> Option<Node> {
         if !size.into_iter().all(|n| n.is_finite() && n > 0.)
             || !divider.is_finite()
             || divider < 0.
         {
             return None;
         }
-        if let Some(id) = self.zoom {
+        let host = self.windows.get(&window)?;
+        if let Some(id) = host.zoom {
             return Some(Node::group(&[id]));
         }
-        let visible = self.root.clone()?.filter(&|id| !self.hidden(id))?;
-        Some(visible.fit(size, divider, self.focus))
+        let visible = host.root.clone()?.filter(&|id| !self.hidden(id))?;
+        Some(visible.fit(size, divider, host.focus))
     }
 
     /// 菜单和页签检索都使用完整标题，重复窗口的序号参与匹配。
@@ -145,16 +149,26 @@ impl<T> Workspace<T> {
         }
     }
 
-    fn reveal(&mut self, id: PanelId) {
-        self.panels.get_mut(&id).unwrap().hidden = false;
-        self.focus = Some(id);
-        self.restore();
+    fn reveal(&mut self, window: WindowId, id: PanelId) {
+        let panel = self.panels.get_mut(&id).unwrap();
+        panel.hidden = false;
+        panel.running = true;
+        let host = self.windows.get_mut(&window).unwrap();
+        host.focus = Some(id);
+        host.zoom = None;
     }
 
     pub fn show(&mut self, id: PanelId) -> Result<(), String> {
         self.check(id)?;
-        if self.root.as_mut().is_some_and(|root| root.activate(id)) {
-            self.reveal(id);
+        if let Some(window) = self.owner(id) {
+            self.windows
+                .get_mut(&window)
+                .unwrap()
+                .root
+                .as_mut()
+                .unwrap()
+                .activate(id);
+            self.reveal(window, id);
             return Ok(());
         }
         self.home(id)
@@ -171,10 +185,10 @@ impl<T> Workspace<T> {
             _ => (Assets, Side::Below),
         };
         let anchor = self.primary(preferred);
-        let place = if anchor != id && self.open(anchor) && !self.hidden(anchor) {
+        let place = if anchor != id && self.owner(anchor) == Some(MAIN) && !self.hidden(anchor) {
             Place::After(anchor)
         } else {
-            Place::Edge(edge)
+            Place::Edge(MAIN, edge)
         };
         self.place(id, place)
     }
@@ -184,16 +198,23 @@ impl<T> Workspace<T> {
             return Err("Open this window first.".into());
         }
         self.panels.get_mut(&id).unwrap().hidden = true;
-        self.leave(id);
+        let owner = self.owner(id).unwrap();
+        self.windows.get_mut(&owner).unwrap().forget(id);
         Ok(())
     }
 
-    fn leave(&mut self, id: PanelId) {
-        if self.zoom == Some(id) {
-            self.restore();
-        }
-        if self.focus == Some(id) {
-            self.focus = None;
+    fn take(&mut self, id: PanelId, destination: Option<WindowId>) {
+        let Some(old) = self.owner(id) else {
+            return;
+        };
+        let host = self.windows.get_mut(&old).unwrap();
+        host.root = host
+            .root
+            .take()
+            .and_then(|root| root.filter(&|other| other != id));
+        host.forget(id);
+        if host.root.is_none() && old != MAIN && Some(old) != destination {
+            self.windows.remove(&old);
         }
     }
 
@@ -208,12 +229,10 @@ impl<T> Workspace<T> {
                 id.title()
             ));
         }
-        self.root = self
-            .root
-            .take()
-            .and_then(|root| root.filter(&|other| other != id));
-        self.panels.get_mut(&id).unwrap().hidden = false;
-        self.leave(id);
+        self.take(id, None);
+        let panel = self.panels.get_mut(&id).unwrap();
+        panel.hidden = false;
+        panel.running = false;
         Ok(())
     }
 
@@ -221,38 +240,41 @@ impl<T> Workspace<T> {
         if !self.open(id) || self.hidden(id) {
             return Err("Show this panel first.".into());
         }
-        self.zoom = if self.zoom == Some(id) {
-            None
-        } else {
-            Some(id)
-        };
+        let host = self.windows.get_mut(&self.owner(id).unwrap()).unwrap();
+        host.zoom = (host.zoom != Some(id)).then_some(id);
         Ok(())
     }
 
-    pub fn restore(&mut self) {
-        self.zoom = None;
+    pub fn restore(&mut self, window: WindowId) {
+        if let Some(host) = self.windows.get_mut(&window) {
+            host.zoom = None;
+        }
     }
 
     /// 仅在一次有效释放后调用。落点失效、拖回自身或取消均不摘下源页签。
     pub fn place(&mut self, id: PanelId, place: Place) -> Result<(), String> {
         self.check(id)?;
-        if let Place::Before(target) | Place::After(target) | Place::Split(target, _) = place {
-            if !self.open(target) || self.hidden(target) {
-                return Err("Choose an open destination.".into());
+        let window = match place {
+            Place::Edge(key, _) if self.windows.contains_key(&key) => key,
+            Place::Edge(..) => return Err("The destination window has closed.".into()),
+            Place::Before(target) | Place::After(target) | Place::Split(target, _) => {
+                let destination = self
+                    .owner(target)
+                    .filter(|_| !self.hidden(target))
+                    .ok_or("Choose an open destination.")?;
+                if target == id {
+                    return Ok(());
+                }
+                destination
             }
-            if id == target {
-                return Ok(());
-            }
-        }
-        let rest = self
-            .root
-            .take()
-            .and_then(|root| root.filter(&|other| other != id));
-        self.root = Some(match rest {
-            Some(root) => root.insert(id, place),
+        };
+        self.take(id, Some(window));
+        let host = self.windows.get_mut(&window).unwrap();
+        host.root = Some(match host.root.take() {
+            Some(tree) => tree.insert(id, place),
             None => Node::group(&[id]),
         });
-        self.reveal(id);
+        self.reveal(window, id);
         Ok(())
     }
 
@@ -260,10 +282,11 @@ impl<T> Workspace<T> {
         if !ratio.is_finite()
             || ratio <= 0.
             || ratio >= 1.
-            || !self
-                .root
-                .as_mut()
-                .is_some_and(|tree| tree.resize(first, second, ratio))
+            || !self.windows.values_mut().any(|w| {
+                w.root
+                    .as_mut()
+                    .is_some_and(|tree| tree.resize(first, second, ratio))
+            })
         {
             return Err("Choose a valid divider and size.".into());
         }

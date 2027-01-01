@@ -29,6 +29,14 @@ pub(crate) fn load<T: serde::de::DeserializeOwned>(
     path: &Path,
     valid: fn(&T) -> bool,
 ) -> Result<Option<T>, ReadError> {
+    read_limited(path, MAX_BYTES, valid)
+}
+
+pub(crate) fn read_limited<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    max: usize,
+    valid: fn(&T) -> bool,
+) -> Result<Option<T>, ReadError> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
@@ -36,10 +44,10 @@ pub(crate) fn load<T: serde::de::DeserializeOwned>(
     };
     let mut bytes = Vec::new();
     if file
-        .take(MAX_BYTES as u64 + 1)
+        .take(max as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| ReadError::Access)?
-        > MAX_BYTES
+        > max
     {
         return Err(ReadError::Invalid);
     }

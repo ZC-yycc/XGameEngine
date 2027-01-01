@@ -10,10 +10,11 @@ mod tests;
 pub mod input;
 pub mod layout;
 pub mod outline;
+mod transfer;
 pub mod visual;
 use layout::{Damage, Measure, Update};
 
-/// 树的编号隔离不同窗口或文档，槽位换代阻止已销毁控件的旧引用命中新实例。
+/// 出生树和槽位代次共同分配唯一编号，跨窗口移动仍由当前所在树独占。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct WidgetId {
     tree: u64,
@@ -111,6 +112,7 @@ impl Node {
 
 #[derive(Default)]
 struct Slot {
+    imported: Option<WidgetId>,
     generation: u32,
     node: Option<Node>,
     damage: Option<Damage>,
@@ -119,6 +121,7 @@ struct Slot {
 pub struct WidgetTree {
     root: WidgetId,
     slots: Vec<Slot>,
+    imports: std::collections::HashMap<WidgetId, u32>,
     free: Vec<u32>,
     pending: Vec<u32>,
     layout: layout::State,
@@ -145,7 +148,9 @@ impl WidgetTree {
         };
         Self {
             root,
+            imports: Default::default(),
             slots: vec![Slot {
+                imported: None,
                 node: Some(Node::new(None, Container::default())),
                 damage: Some(Damage::TEXT),
                 generation: 0,
@@ -163,15 +168,17 @@ impl WidgetTree {
 
     fn index(&self, id: WidgetId) -> Result<usize, String> {
         let index = id.slot as usize;
-        if id.tree != self.root.tree
-            || !self
-                .slots
-                .get(index)
-                .is_some_and(|s| s.generation == id.generation && s.node.is_some())
+        if id.tree == self.root.tree
+            && self.slots.get(index).is_some_and(|s| {
+                s.generation == id.generation && s.node.is_some() && s.imported.is_none()
+            })
         {
-            return Err("Control no longer available in this tree".into());
+            return Ok(index);
         }
-        Ok(index)
+        self.imports
+            .get(&id)
+            .map(|&at| at as usize)
+            .ok_or_else(|| "Control no longer available in this tree".into())
     }
 
     fn node(&self, id: WidgetId) -> Result<&Node, String> {
@@ -292,13 +299,7 @@ impl WidgetTree {
         let mut stack = vec![id];
         while let Some(current) = stack.pop() {
             self.forget_inactive(current);
-            let slot = &mut self.slots[current.slot as usize];
-            let node = slot.node.take().expect("子树内的边都指向存活节点");
-            stack.extend(node.children);
-            if let Some(next) = slot.generation.checked_add(1) {
-                slot.generation = next;
-                self.free.push(current.slot);
-            }
+            stack.extend(self.vacate(current).children);
         }
         self.notify(parent, Change::Children);
         Ok(())
@@ -355,11 +356,12 @@ impl WidgetTree {
     }
 
     fn queue(&mut self, id: WidgetId, damage: Damage) {
-        let slot = &mut self.slots[id.slot as usize];
+        let index = self.index(id).expect("只标记存活的控件");
+        let slot = &mut self.slots[index];
         if let Some(pending) = &mut slot.damage {
             pending.merge(damage);
         } else {
-            self.pending.push(id.slot);
+            self.pending.push(index as u32);
             slot.damage = Some(damage);
         }
     }
@@ -371,11 +373,11 @@ impl WidgetTree {
             let slot = &mut self.slots[index as usize];
             let damage = slot.damage.take().expect("每个排队槽都有变化");
             if slot.node.is_some() {
-                let widget = WidgetId {
+                let widget = slot.imported.unwrap_or(WidgetId {
                     tree: self.root.tree,
                     slot: index,
                     generation: slot.generation,
-                };
+                });
                 updates.push(Update { widget, damage });
             }
         }

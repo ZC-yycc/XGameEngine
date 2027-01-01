@@ -1,5 +1,5 @@
 //! 直接调用编辑器工作区。布局只引用身份，任务和草稿由同一个实例持有。
-use xgc_editor::workspace::{Kind, Place, Side, Workspace};
+use xgc_editor::workspace::{Kind, Place, Side, Workspace, MAIN};
 
 #[derive(Default)]
 struct Local {
@@ -22,18 +22,18 @@ fn nested_splits_keep_each_instance_only_once_after_compaction_and_zoom() {
     w.place(inspector, Place::Split(game, Side::Left)).unwrap();
     w.place(second, Place::Split(inspector, Side::Above))
         .unwrap();
-    let wide = w.view([2200., 1300.]).unwrap();
+    let wide = w.view(MAIN, [2200., 1300.]).unwrap();
     assert_eq!(wide.visible().len(), 6);
     assert_eq!(wide.visible().iter().filter(|&&id| id == second).count(), 1);
-    let tree = w.root().unwrap().clone();
-    let compact = w.view([320., 220.]).unwrap();
+    let tree = w.root(MAIN).unwrap().clone();
+    let compact = w.view(MAIN, [320., 220.]).unwrap();
     assert_eq!(compact.visible(), [second]);
     assert_eq!(compact.tabs().len(), tree.tabs().len());
     w.toggle_zoom(game).unwrap();
-    assert_eq!(w.view([1920., 1080.]).unwrap().visible(), [game]);
-    w.restore();
-    assert_eq!(w.root(), Some(&tree));
-    assert_eq!(w.view([2200., 1300.]).unwrap(), wide);
+    assert_eq!(w.view(MAIN, [1920., 1080.]).unwrap().visible(), [game]);
+    w.restore(MAIN);
+    assert_eq!(w.root(MAIN), Some(&tree));
+    assert_eq!(w.view(MAIN, [2200., 1300.]).unwrap(), wide);
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn registration_covers_the_two_views_and_the_entire_window_directory() {
     for id in w.registered().collect::<Vec<_>>() {
         w.show(id).unwrap();
         assert_eq!(
-            w.root()
+            w.root(MAIN)
                 .unwrap()
                 .tabs()
                 .iter()
@@ -79,9 +79,9 @@ fn registration_covers_the_two_views_and_the_entire_window_directory() {
                 .count(),
             1
         );
-        assert!(w.root().unwrap().visible().contains(&id));
+        assert!(w.root(MAIN).unwrap().visible().contains(&id));
     }
-    assert_eq!(w.root().unwrap().tabs().len(), 34);
+    assert_eq!(w.root(MAIN).unwrap().tabs().len(), 34);
 }
 
 #[test]
@@ -95,26 +95,26 @@ fn inserts_on_both_sides_and_handles_an_invalid_destination_without_losing_the_s
     w.place(inspector, Place::Before(assets)).unwrap();
     w.place(inspector, Place::After(log)).unwrap();
     assert!(w
-        .root()
+        .root(MAIN)
         .unwrap()
         .tabs()
         .ends_with(&[assets, log, inspector]));
     w.place(inspector, Place::Before(log)).unwrap();
     assert!(w
-        .root()
+        .root(MAIN)
         .unwrap()
         .tabs()
         .ends_with(&[assets, inspector, log]));
     w.close(scene, |_| true).unwrap();
-    let tree = w.root().cloned();
+    let tree = w.root(MAIN).cloned();
     assert!(w.place(game, Place::After(scene)).is_err());
-    assert_eq!(tree.as_ref(), w.root());
-    assert!(w.root().unwrap().visible().contains(&game));
+    assert_eq!(tree.as_ref(), w.root(MAIN));
+    assert!(w.root(MAIN).unwrap().visible().contains(&game));
     w.show(scene).unwrap();
-    assert!(w.root().unwrap().visible().contains(&scene));
+    assert!(w.root(MAIN).unwrap().visible().contains(&scene));
     w.place(game, Place::Split(scene, Side::Right)).unwrap();
     w.close(game, |_| true).unwrap();
-    assert!(w.root().unwrap().visible().contains(&scene));
+    assert!(w.root(MAIN).unwrap().visible().contains(&scene));
 }
 
 #[test]
@@ -124,10 +124,10 @@ fn moving_to_each_empty_edge_and_closing_the_last_view_still_allows_recovery() {
     let mut w = workspace();
     let scene = w.primary(Kind::Scene);
     let inspector = w.primary(Kind::Inspector);
-    for id in w.root().unwrap().tabs() {
+    for id in w.root(MAIN).unwrap().tabs() {
         w.close(id, |_| true).unwrap();
     }
-    assert!(w.root().is_none() && w.view([1000., 600.]).is_none());
+    assert!(w.root(MAIN).is_none() && w.view(MAIN, [1000., 600.]).is_none());
     w.show(scene).unwrap();
     for (side, dir, before) in [
         (Side::Below, Axis::Vertical, false),
@@ -135,13 +135,13 @@ fn moving_to_each_empty_edge_and_closing_the_last_view_still_allows_recovery() {
         (Side::Left, Axis::Horizontal, true),
         (Side::Right, Axis::Horizontal, false),
     ] {
-        w.place(inspector, Place::Edge(side)).unwrap();
+        w.place(inspector, Place::Edge(MAIN, side)).unwrap();
         let Node::Split {
             axis,
             first,
             second,
             ..
-        } = w.root().unwrap()
+        } = w.root(MAIN).unwrap()
         else {
             panic!()
         };
@@ -154,14 +154,14 @@ fn moving_to_each_empty_edge_and_closing_the_last_view_still_allows_recovery() {
             (scene, inspector)
         };
         w.resize(a, b, 0.63).unwrap();
-        let state = w.root().cloned();
+        let state = w.root(MAIN).cloned();
         for ratio in [0., 1., f64::NAN, f64::INFINITY] {
             assert!(w.resize(a, b, ratio).is_err())
         }
         assert!(w.resize(b, a, 0.5).is_err());
-        assert_eq!(w.root(), state.as_ref());
+        assert_eq!(w.root(MAIN), state.as_ref());
         w.close(inspector, |_| true).unwrap();
-        assert_eq!(w.root().unwrap().tabs(), [scene]);
+        assert_eq!(w.root(MAIN).unwrap().tabs(), [scene]);
     }
 }
 
@@ -171,7 +171,7 @@ fn every_operation_preserves_the_partition_across_repeated_random_arrangements()
     let mut w = workspace();
     let ids = w.registered().collect::<Vec<_>>();
     let mut open = w
-        .root()
+        .root(MAIN)
         .unwrap()
         .tabs()
         .into_iter()
@@ -196,7 +196,7 @@ fn every_operation_preserves_the_partition_across_repeated_random_arrangements()
                 let _ = w.toggle_zoom(id);
             }
             3 => {
-                w.restore();
+                w.restore(MAIN);
             }
             4 => {
                 w.show(id).unwrap();
@@ -208,20 +208,20 @@ fn every_operation_preserves_the_partition_across_repeated_random_arrangements()
                     5 => Place::After(destination),
                     6 => Place::Before(destination),
                     7 => Place::Split(destination, side),
-                    _ => Place::Edge(side),
+                    _ => Place::Edge(MAIN, side),
                 };
-                let original = w.root().cloned();
+                let original = w.root(MAIN).cloned();
                 if w.place(id, place).is_ok() {
                     open.insert(id);
                 } else {
-                    assert_eq!(original.as_ref(), w.root());
+                    assert_eq!(original.as_ref(), w.root(MAIN));
                 }
             }
         }
-        let ids = w.root().map(|n| n.tabs()).unwrap_or_default();
+        let ids = w.root(MAIN).map(|n| n.tabs()).unwrap_or_default();
         assert_eq!(ids.len(), open.len());
         assert_eq!(ids.into_iter().collect::<BTreeSet<_>>(), open);
-        let projection = w.view([(pick(2000) + 1) as f64, (pick(1100) + 1) as f64]);
+        let projection = w.view(MAIN, [(pick(2000) + 1) as f64, (pick(1100) + 1) as f64]);
         if let Some(tree) = projection {
             let visible = tree.visible();
             assert_eq!(

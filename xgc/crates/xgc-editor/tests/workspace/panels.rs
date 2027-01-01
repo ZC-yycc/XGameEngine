@@ -40,11 +40,11 @@ fn double_clicking_an_inactive_tab_activates_it_and_zooms_on_the_second_release(
     let mut f = Fixture::new(1280, 1.);
     let game = f.w.primary(Kind::Game);
     f.click(game, 1.);
-    assert!(f.w.root().unwrap().visible().contains(&game));
+    assert!(f.w.root(MAIN).unwrap().visible().contains(&game));
     f.click(game, 1.1);
-    assert_eq!(f.w.zoomed(), Some(game));
+    assert_eq!(f.w.zoomed(MAIN), Some(game));
     f.action(game, "Restore");
-    assert!(f.w.root().unwrap().visible().contains(&game));
+    assert!(f.w.root(MAIN).unwrap().visible().contains(&game));
 }
 
 #[test]
@@ -58,13 +58,13 @@ fn left_right_and_bottom_keep_text_and_title_order_across_zoom_and_home() {
                 f.t.mount(f.body(id), TextBox::new("Filter", kind.title()))
                     .unwrap();
             f.sync();
-            let old = f.w.root().cloned();
+            let old = f.w.root(MAIN).cloned();
             f.w.state_mut(id).query = kind.title().into();
             f.t.pointer_moved(f.tab(id));
             assert!(f.send(Key::Named(NamedKey::Space), None, Mods::SHIFT));
-            assert_eq!(f.w.zoomed(), Some(id));
+            assert_eq!(f.w.zoomed(MAIN), Some(id));
             assert!(f.send(Key::Named(NamedKey::Escape), None, Mods::empty()));
-            assert_eq!(f.w.root(), old.as_ref());
+            assert_eq!(f.w.root(MAIN), old.as_ref());
             let p = f.tab(id);
             f.press(p);
             f.end([0., 350.], 2.);
@@ -73,7 +73,7 @@ fn left_right_and_bottom_keep_text_and_title_order_across_zoom_and_home() {
             assert_eq!(f.t.get::<TextBox>(field).unwrap().value, kind.title());
             assert_eq!(f.w.state(id).query, kind.title());
             assert_eq!(
-                f.w.root()
+                f.w.root(MAIN)
                     .unwrap()
                     .tabs()
                     .iter()
@@ -95,7 +95,7 @@ fn every_resident_zone_ignores_interrupted_drops_and_reopens_only_its_own_body()
         let mut f = Fixture::new(1440, 1.25);
         let id = f.w.primary(source);
         let target = f.w.primary(destination);
-        let previous = f.w.root().cloned();
+        let previous = f.w.root(MAIN).cloned();
         let body = f.body(id);
         let other = f.body(target);
         let field =
@@ -111,7 +111,7 @@ fn every_resident_zone_ignores_interrupted_drops_and_reopens_only_its_own_body()
         f.t.window_focus(true);
         f.t.finish_input_batch(None);
         f.sync();
-        assert_eq!(f.w.root(), previous.as_ref());
+        assert_eq!(f.w.root(MAIN), previous.as_ref());
         assert!(f.dock.hint(&f.t).is_none());
         f.press(f.tab(id));
         f.end(p, 1.);
@@ -147,10 +147,10 @@ fn four_columns_and_bottom_tabs_return_after_compaction_at_all_three_widths() {
             assert!(col.size()[0] as f64 >= 220. * scale);
         }
         assert!(wide.windows(2).all(|pair| pair[0].max[0] < pair[1].min[0]));
-        let tree = f.w.root().cloned();
+        let tree = f.w.root(MAIN).cloned();
         f.resize(400);
         f.resize(width);
-        assert_eq!(f.w.root(), tree.as_ref());
+        assert_eq!(f.w.root(MAIN), tree.as_ref());
         assert_eq!(columns(&f), wide);
         let original = f.t.geometry(f.body(assets)).unwrap().visible;
         assert!(original.size()[1] as f64 >= 130. * scale);

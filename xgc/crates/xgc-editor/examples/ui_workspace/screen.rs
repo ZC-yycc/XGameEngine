@@ -6,7 +6,7 @@ use xgc_editor::{
     hud_ops,
     native::{self, Viewport},
     properties::inspector::Inspector,
-    workspace::{Dock, Kind, PanelId, Workspace},
+    workspace::{Dock, Kind, PanelId, Workspace, MAIN},
     EditorState,
 };
 use xgc_reflect::Component;
@@ -96,7 +96,7 @@ impl Screen {
         assert_eq!(names[&selected], "Platform");
         state.select(Some(selected));
         let root = t.root();
-        let mut dock = Dock::mount(t, root)?;
+        let mut dock = Dock::mount(t, root, MAIN)?;
         let mut w = Workspace::new(|_, _| 0);
         let mut measure = |s: &str, p: f64| fonts.measure(s, p);
         t.layout(size, scale, Theme::default(), &mut measure)?;
@@ -288,7 +288,7 @@ impl Screen {
             "split" | "restore" => {
                 assert!(self.region(t, Scene).is_some() && self.region(t, Game).is_some())
             }
-            "zoom" => assert_eq!(self.w.zoomed(), Some(self.id(Game))),
+            "zoom" => assert_eq!(self.w.zoomed(MAIN), Some(self.id(Game))),
             "menu" => assert!(self.dock.results().unwrap().len() > 1),
             "close" => assert!(!self.w.open(self.id(Game)) && self.region(t, Scene).is_some()),
             "reopen" => assert!(self.region(t, Game).is_some() && self.dock.results().is_none()),

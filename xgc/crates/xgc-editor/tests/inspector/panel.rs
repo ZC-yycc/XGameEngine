@@ -342,3 +342,25 @@ fn multiline_author_text_can_be_inspected_cancelled_and_changed_losslessly() {
     assert!(ui.sync(&mut t, None).unwrap());
     assert_eq!(t.get::<Button>(button).unwrap().label, "丙\n丁");
 }
+
+#[test]
+fn inspector_travels_with_its_control_and_keeps_editing_the_same_instance() {
+    let mut t = WidgetTree::new();
+    let top = t.root();
+    let body = t.mount(top, Container::default()).unwrap();
+    let button = t.mount(body, Button::new("Open")).unwrap();
+    let host = t.mount(body, Container::default()).unwrap();
+    let mut ui = Inspector::control(&mut t, host, button).unwrap();
+    let field = ui.editor("button.label", 0).unwrap();
+    arrange(&mut t);
+    let mut to = WidgetTree::new();
+    let destination = to.root();
+    t.transfer_to(body, &mut to, destination).unwrap();
+    arrange(&mut to);
+    ui.sync(&mut to, None).unwrap();
+    assert_eq!(ui.ancestors(), &[destination, body]);
+    enter(&mut to, field, "Close", NamedKey::Enter);
+    assert!(ui.sync(&mut to, None).unwrap());
+    assert_eq!(to.get::<Button>(button).unwrap().label, "Close");
+    assert!(t.get::<Button>(button).is_none());
+}

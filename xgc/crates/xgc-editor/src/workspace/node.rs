@@ -1,14 +1,22 @@
 //! 布局只存身份和比例。窄窗投影、隐藏和最大化不改原分隔线。
 use super::{PanelId as Id, Place, Side};
 use xgc_ui::layout::Axis;
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(remote = "Axis")]
+enum Direction {
+    Horizontal,
+    Vertical,
+}
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Node {
     Tabs {
         ids: Vec<Id>,
         active: Id,
     },
     Split {
+        #[serde(with = "Direction")]
         axis: Axis,
         ratio: f64,
         first: Box<Node>,
@@ -117,7 +125,7 @@ impl Node {
     // 调用者已在删除源项之前核对目标。按身份重新找位置，避免同组右移时下标偏一。
     pub(super) fn insert(self, id: Id, place: Place) -> Self {
         let target = match place {
-            Place::Edge(side) => return self.alongside(side, id, 0.25),
+            Place::Edge(_, side) => return self.alongside(side, id, 0.25),
             Place::Split(target, _) | Place::Before(target) | Place::After(target) => target,
         };
         match self {

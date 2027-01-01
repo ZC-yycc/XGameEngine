@@ -1,6 +1,6 @@
 //! 所有手势从当前物理命中区域进入，不直接调用移动命令。
 use super::{workspace, Local};
-use xgc_editor::workspace::{Dock, Kind, PanelId, Place, Side, Workspace};
+use xgc_editor::workspace::{Dock, Kind, PanelId, Place, Side, Workspace, MAIN};
 use xgc_ui::{
     input::{DesktopClipboard, Key, MouseButton::Left, NamedKey, Stroke},
     layout::Theme,
@@ -21,7 +21,7 @@ impl Fixture {
     fn new(width: u32, scale: f64) -> Self {
         let mut t = WidgetTree::new();
         let root = t.root();
-        let dock = Dock::mount(&mut t, root).unwrap();
+        let dock = Dock::mount(&mut t, root, MAIN).unwrap();
         let mut x = Self {
             w: workspace(),
             t,
@@ -100,14 +100,14 @@ fn tabs_move_only_on_the_actual_release_and_cancel_even_if_focus_returns_in_the_
         let start = f.tab(tree);
         let mut point = f.tab(inspector);
         point[0] += 4.;
-        let old = f.w.root().cloned();
+        let old = f.w.root(MAIN).cloned();
         let original = f.body(tree);
         f.press(start);
         f.t.pointer_moved(point);
         f.sync();
         assert_eq!(f.dock.hint(&f.t).unwrap().place, Place::After(inspector));
         f.escape();
-        assert_eq!(f.w.root(), old.as_ref());
+        assert_eq!(f.w.root(MAIN), old.as_ref());
         assert!(f.dock.hint(&f.t).is_none());
         f.press(start);
         f.t.release(Left, point, 1., None);
@@ -115,7 +115,7 @@ fn tabs_move_only_on_the_actual_release_and_cancel_even_if_focus_returns_in_the_
         f.t.window_focus(true);
         f.t.finish_input_batch(None);
         f.sync();
-        assert_eq!(f.w.root(), old.as_ref());
+        assert_eq!(f.w.root(MAIN), old.as_ref());
         f.press(start);
         let wrong = f.tab(log);
         assert!(f.t.release(Left, point, 2., None));
@@ -124,7 +124,7 @@ fn tabs_move_only_on_the_actual_release_and_cancel_even_if_focus_returns_in_the_
         f.sync();
         assert!(f
             .w
-            .root()
+            .root(MAIN)
             .unwrap()
             .tabs()
             .windows(2)
@@ -171,7 +171,7 @@ fn empty_edges_and_group_splits_use_the_same_hint_and_commit_rectangles() {
         f.press(origin);
         f.t.pointer_moved(pos);
         let hint = f.dock.hint(&f.t).unwrap();
-        assert_eq!(hint.place, Place::Edge(side));
+        assert_eq!(hint.place, Place::Edge(MAIN, side));
         assert!(hint.area.contains(pos.map(|n| n as u32)));
         f.end(pos, 1.);
         assert_eq!(f.body(contents), body);
@@ -198,7 +198,7 @@ fn empty_edges_and_group_splits_use_the_same_hint_and_commit_rectangles() {
         f.t.pointer_moved(p);
         assert_eq!(f.dock.hint(&f.t).unwrap().place, Place::Split(scene, side));
         f.end(p, 1.);
-        assert!(f.w.root().unwrap().visible().contains(&log));
+        assert!(f.w.root(MAIN).unwrap().visible().contains(&log));
     }
 }
 
@@ -209,17 +209,17 @@ fn only_repeated_releases_on_the_same_title_zoom_and_narrow_layout_round_trips()
     let scene = f.w.primary(Kind::Scene);
     f.click(game, 1.);
     f.click(scene, 1.1);
-    assert_eq!(f.w.zoomed(), None);
+    assert_eq!(f.w.zoomed(MAIN), None);
     f.click(scene, 2.);
     f.click(scene, 2.1);
-    assert_eq!(f.w.zoomed(), Some(scene));
-    let original = f.w.root().cloned();
-    f.w.restore();
+    assert_eq!(f.w.zoomed(MAIN), Some(scene));
+    let original = f.w.root(MAIN).cloned();
+    f.w.restore(MAIN);
     f.sync();
     let wide = f.t.geometry(f.body(scene)).unwrap().visible;
     f.resize(400);
     f.resize(1280);
-    assert_eq!(f.w.root(), original.as_ref());
+    assert_eq!(f.w.root(MAIN), original.as_ref());
     assert_eq!(f.t.geometry(f.body(scene)).unwrap().visible, wide);
 }
 
@@ -313,24 +313,24 @@ fn search_each_group_cancel_retry_and_enter_only_when_unique() {
         f.w.place(projects, Place::Before(anchor)).unwrap();
         f.w.show(anchor).unwrap();
         f.sync();
-        let tree = f.w.root().cloned();
+        let tree = f.w.root(MAIN).cloned();
         f.action(anchor, "Find tabs");
         f.type_text("missing");
         assert_eq!(f.dock.results(), Some(&[][..]));
         f.escape();
         assert!(f.dock.results().is_none());
-        assert_eq!(f.w.root(), tree.as_ref());
+        assert_eq!(f.w.root(MAIN), tree.as_ref());
         f.action(anchor, "Find tabs");
         f.type_text("project");
         assert!(f.send(Key::Named(NamedKey::Enter), None, Default::default()));
         assert_eq!(f.dock.results().unwrap().len(), 2);
-        assert_eq!(f.w.root(), tree.as_ref());
+        assert_eq!(f.w.root(MAIN), tree.as_ref());
         assert!(f.send(Key::Named(NamedKey::Delete), None, Default::default()));
         f.type_text(" set");
         assert_eq!(f.dock.results().unwrap(), [project]);
         assert!(f.send(Key::Named(NamedKey::Enter), None, Default::default()));
         assert!(f.dock.results().is_none());
-        assert!(f.w.root().unwrap().visible().contains(&project));
+        assert!(f.w.root(MAIN).unwrap().visible().contains(&project));
     }
 }
 
@@ -354,8 +354,8 @@ fn window_directory_reopens_the_game_and_keyboard_only_changes_the_hovered_group
     let body = f.body(game);
     f.t.pointer_moved(f.center(body));
     assert!(f.send(Key::Named(NamedKey::PageDown), None, Mods::CONTROL));
-    assert!(f.w.root().unwrap().visible().contains(&scene));
-    assert!(f.w.root().unwrap().visible().contains(&assets));
+    assert!(f.w.root(MAIN).unwrap().visible().contains(&scene));
+    assert!(f.w.root(MAIN).unwrap().visible().contains(&assets));
     let target = f.body(assets);
     f.t.pointer_moved(f.center(target));
     assert!(!f.send(
@@ -364,9 +364,9 @@ fn window_directory_reopens_the_game_and_keyboard_only_changes_the_hovered_group
         Mods::CONTROL | Mods::SHIFT
     ));
     assert!(f.send(Key::Named(NamedKey::Space), None, Mods::SHIFT));
-    assert_eq!(f.w.zoomed(), Some(assets));
+    assert_eq!(f.w.zoomed(MAIN), Some(assets));
     assert!(f.send(Key::Named(NamedKey::Escape), None, Mods::empty()));
-    assert_eq!(f.w.zoomed(), None);
+    assert_eq!(f.w.zoomed(MAIN), None);
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn dragging_over_the_arrow_keeps_the_source_until_cancel_or_drop() {
     }
     f.w.show(source).unwrap();
     f.sync();
-    let old = f.w.root().cloned();
+    let old = f.w.root(MAIN).cloned();
     for cancel in [true, false] {
         let arrow = f.center(f.button(source, "Next tab"));
         f.press(f.tab(source));
@@ -389,7 +389,7 @@ fn dragging_over_the_arrow_keeps_the_source_until_cancel_or_drop() {
         for time in [0., 0.1, 0.4, 0.8, 1.2, 1.6] {
             assert!(f.dock.scroll_drag(&mut f.t, time).unwrap());
             f.sync();
-            assert_eq!(f.w.root(), old.as_ref());
+            assert_eq!(f.w.root(MAIN), old.as_ref());
         }
         let mut p = f.tab(last);
         p[0] += 3.;
@@ -397,12 +397,12 @@ fn dragging_over_the_arrow_keeps_the_source_until_cancel_or_drop() {
         assert_eq!(f.dock.hint(&f.t).unwrap().place, Place::After(last));
         if cancel {
             f.escape();
-            assert_eq!(f.w.root(), old.as_ref());
+            assert_eq!(f.w.root(MAIN), old.as_ref());
         } else {
             f.end(p, 2.);
             assert!(f
                 .w
-                .root()
+                .root(MAIN)
                 .unwrap()
                 .tabs()
                 .windows(2)
@@ -435,7 +435,7 @@ fn divider_cancel_then_resize_preserves_the_original_body_and_one_activation() {
     .unwrap();
     f.w.place(game, Place::Split(scene, Side::Below)).unwrap();
     f.sync();
-    let original = f.w.root().cloned();
+    let original = f.w.root(MAIN).cloned();
     let group = f.t.parent(body).unwrap().unwrap();
     let split = f.t.parent(group).unwrap().unwrap();
     let area = f.t.geometry(split).unwrap().divider.unwrap();
@@ -444,10 +444,10 @@ fn divider_cancel_then_resize_preserves_the_original_body_and_one_activation() {
     f.press(point);
     f.t.pointer_moved(to);
     f.escape();
-    assert_eq!(original.as_ref(), f.w.root());
+    assert_eq!(original.as_ref(), f.w.root(MAIN));
     f.press(point);
     f.end(to, 1.);
-    assert_ne!(original.as_ref(), f.w.root());
+    assert_ne!(original.as_ref(), f.w.root(MAIN));
     assert_eq!(f.body(scene), body);
     assert!(f.t.geometry(body).unwrap().visible.max[1] > area.min[1]);
     let p = f.center(btn);
@@ -488,7 +488,7 @@ fn window_directory_can_toggle_and_scroll_to_the_last_result_at_short_heights() 
         assert_eq!(f.t.popup(), None);
         assert!(f
             .w
-            .root()
+            .root(MAIN)
             .unwrap()
             .visible()
             .contains(&f.w.primary(Kind::Build)));
@@ -507,9 +507,9 @@ fn text_input_keeps_shortcuts_and_an_unfinished_draft_when_the_menu_opens() {
     f.t.pointer_moved(f.center(field));
     f.t.begin_edit(field, "Pending".into()).unwrap();
     f.t.select_text(1, 5).unwrap();
-    let old = f.w.root().cloned();
+    let old = f.w.root(MAIN).cloned();
     f.send(Key::Named(NamedKey::PageDown), None, Mods::CONTROL);
-    assert_eq!(old.as_ref(), f.w.root());
+    assert_eq!(old.as_ref(), f.w.root(MAIN));
     f.dock.toggle_windows(&mut f.t, &f.w).unwrap();
     f.sync();
     f.type_text("scene");

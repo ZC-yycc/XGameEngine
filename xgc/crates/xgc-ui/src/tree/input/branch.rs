@@ -49,3 +49,50 @@ impl WidgetTree {
         self.input.inactive.drafts.remove(&id);
     }
 }
+
+impl WidgetTree {
+    /// 落点确定后、改变窗口归属前检查目标树。实际移交时重复校验。
+    pub fn check_shortcuts(&self, root: WidgetId, dest: &Self) -> Result<(), String> {
+        self.parent(root)?;
+        let inside = |target| self.within(root, target);
+        for (key, mods, target) in &self.input.shortcuts {
+            if inside(*target)
+                && dest
+                    .input
+                    .shortcuts
+                    .iter()
+                    .any(|(k, m, _)| k == key && m == mods)
+            {
+                return Err("A shortcut in this panel is already used in that window.".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::tree) fn transfer_input(
+        &mut self,
+        root: WidgetId,
+        dest: &mut Self,
+    ) -> Result<bool, String> {
+        self.check_shortcuts(root, dest)?;
+        let active = !self.input.inactive.branches.contains(&root);
+        self.set_branch_active(root, false)?;
+        let commands = std::mem::take(&mut self.input.shortcuts);
+        for command in commands {
+            if self.within(root, command.2) {
+                dest.input.shortcuts.push(command);
+            } else {
+                self.input.shortcuts.push(command);
+            }
+        }
+        Ok(active)
+    }
+    pub(in crate::tree) fn transfer_draft(&mut self, id: WidgetId, dest: &mut Self) {
+        if self.input.inactive.branches.remove(&id) {
+            dest.input.inactive.branches.insert(id);
+        }
+        if let Some(draft) = self.input.inactive.drafts.remove(&id) {
+            dest.input.inactive.drafts.insert(id, draft);
+        }
+    }
+}

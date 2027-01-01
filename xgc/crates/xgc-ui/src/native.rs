@@ -143,6 +143,22 @@ impl<M: Send + 'static> Windows<'_, M> {
         self.state.screens.get_mut(&key).map(|s| &mut s.tree)
     }
 
+    /// 只有同时存活的两个窗口可以转移正文。窗口失效时不借出任一棵树。
+    pub fn trees(
+        &mut self,
+        from: WindowKey,
+        to: WindowKey,
+    ) -> Option<(&mut WidgetTree, &mut WidgetTree)> {
+        if from == to
+            || !self.state.screens.contains_key(&from)
+            || !self.state.screens.contains_key(&to)
+        {
+            return None;
+        }
+        let (a, b) = self.state.pair(from, to);
+        Some((&mut a.tree, &mut b.tree))
+    }
+
     pub fn graphics(&self) -> Option<&Graphics> {
         self.state.gpu.as_ref()
     }

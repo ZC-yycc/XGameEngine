@@ -41,6 +41,7 @@ struct Group {
 }
 
 pub struct Dock {
+    window: super::WindowId,
     root: Widget,
     parking: Widget,
     content: Option<Widget>,
@@ -49,6 +50,7 @@ pub struct Dock {
     colors: HashMap<Widget, Look<'static>>,
     events: Queue,
     pointer: DragPoint,
+    departure: Option<(Id, [f32; 2])>,
     picker: Option<picker::Picker>,
     scrolling: Option<(Widget, f64)>,
     scrolled: bool,
@@ -58,7 +60,7 @@ pub struct Dock {
 }
 
 impl Dock {
-    pub fn mount(t: &mut Tree, parent: Widget) -> Result<Self, String> {
+    pub fn mount(t: &mut Tree, parent: Widget, window: super::WindowId) -> Result<Self, String> {
         let root = t.mount(parent, Container::default())?;
         t.set_layout(
             root,
@@ -78,6 +80,7 @@ impl Dock {
             },
         )?;
         Ok(Self {
+            window,
             root,
             parking,
             content: None,
@@ -86,6 +89,7 @@ impl Dock {
             colors: HashMap::new(),
             events: Queue::default(),
             pointer: Default::default(),
+            departure: None,
             picker: None,
             scrolling: None,
             scrolled: false,
@@ -119,11 +123,22 @@ impl Dock {
         measure: &mut Measure<'_>,
         can_close: impl Fn(Id, &T) -> bool,
     ) -> Result<(), String> {
+        self.dispatch(t, w, measure, can_close)?;
+        self.project(t, w, measure)
+    }
+
+    pub(super) fn dispatch<T>(
+        &mut self,
+        t: &mut Tree,
+        w: &mut Workspace<T>,
+        measure: &mut Measure<'_>,
+        can_close: impl Fn(Id, &T) -> bool,
+    ) -> Result<bool, String> {
         let (size, scale, theme) = t.view_metrics().ok_or("Lay out the workspace first.")?;
         t.layout(size, scale, theme, measure)?;
         let mut error = None;
         let commands = std::mem::take(&mut *self.events.borrow_mut());
-        let mut resized = false;
+        let changed = !commands.is_empty() || self.picker.is_some();
         for action in commands {
             match action {
                 Command::Find(active) => {
@@ -138,7 +153,7 @@ impl Dock {
                 }
                 Command::Select(id, true) => w.toggle_zoom(id)?,
                 Command::Select(id, false) => {
-                    if w.zoomed() != Some(id) {
+                    if w.zoomed(self.window) != Some(id) {
                         w.show(id)?
                     }
                 }
@@ -151,11 +166,16 @@ impl Dock {
                 Command::Drop(id, p) => {
                     if let Some(hint) = self.target(t, id, p) {
                         w.place(id, hint.place)?;
+                    } else if !self.zoomed
+                        && p.iter().all(|n| n.is_finite())
+                        && (0..2).any(|i| p[i] < 0. || p[i] >= size[i] as f32)
+                    {
+                        self.departure = Some((id, p));
                     }
                 }
                 Command::Resize(a, b, split, delta) => {
                     if t.drag_divider(split, delta)? {
-                        resized = true;
+                        self.presented = None;
                         if let Flow::Split { ratio, .. } = t.layout_spec(split)?.flow {
                             w.resize(a, b, ratio.clamp(0.01, 0.99))?;
                         }
@@ -174,25 +194,72 @@ impl Dock {
         if self.picker.is_some() {
             self.update_picker(t, w, bounds, measure)?;
             t.layout(size, scale, theme, measure)?;
-            if self.picker.is_some() {
-                return Ok(());
-            }
         }
-        let next = w.layout(bounds, theme.divider);
-        let zoomed = w.zoomed().is_some();
-        if resized || self.presented != next || self.width != bounds[0] || self.zoomed != zoomed {
+        if let Some(message) = error {
+            return Err(message);
+        }
+        Ok(changed)
+    }
+
+    pub(super) fn project<T>(
+        &mut self,
+        t: &mut Tree,
+        w: &Workspace<T>,
+        measure: &mut Measure<'_>,
+    ) -> Result<(), String> {
+        if self.picker.is_some() {
+            return Ok(());
+        }
+        let (size, scale, theme) = t.view_metrics().ok_or("Lay out the workspace first.")?;
+        let bounds = t
+            .geometry(self.root)
+            .ok_or("Missing workspace.")?
+            .bounds
+            .size();
+        let next = w.layout(self.window, bounds, theme.divider);
+        let zoomed = w.zoomed(self.window).is_some();
+        if self.presented != next || self.width != bounds[0] || self.zoomed != zoomed {
             self.zoomed = zoomed;
             self.width = bounds[0];
             self.rebuild(t, next.as_ref(), measure)?;
             self.presented = next;
             t.layout(size, scale, theme, measure)?;
         }
-        if let Some(message) = error {
-            return Err(message);
-        }
         Ok(())
     }
 
+    pub(super) fn take_departure(&mut self) -> Option<(Id, [f32; 2])> {
+        self.departure.take()
+    }
+    pub(super) fn pointer(&self) -> Option<(Id, [f32; 2])> {
+        *self.pointer.borrow()
+    }
+    pub(super) fn mounted(&self) -> impl Iterator<Item = Id> + '_ {
+        self.bodies.keys().copied()
+    }
+    pub(super) fn move_body(
+        &mut self,
+        id: Id,
+        t: &mut Tree,
+        other: &mut Self,
+        dest: &mut Tree,
+    ) -> Result<(), String> {
+        let body = self.bodies[&id];
+        if other.bodies.contains_key(&id) {
+            return Err("This panel already has a window.".into());
+        }
+        let visible = self.groups.iter().any(|g| g.active == id);
+        t.set_branch_active(body, false)?;
+        if let Err(message) = t.transfer_to(body, dest, other.parking) {
+            if visible {
+                t.set_branch_active(body, true)?;
+            }
+            return Err(message);
+        }
+        self.bodies.remove(&id);
+        other.bodies.insert(id, body);
+        Ok(())
+    }
     fn rebuild(
         &mut self,
         t: &mut Tree,
@@ -210,7 +277,9 @@ impl Dock {
                 t.move_to(title, self.parking, t.children(self.parking)?.len())?;
                 titles.insert(id, title);
             }
-            let body = self.bodies[&g.active];
+            let Some(&body) = self.bodies.get(&g.active) else {
+                continue;
+            };
             if !visible.contains(&g.active) {
                 t.set_branch_active(body, false)?;
             }

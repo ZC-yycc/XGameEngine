@@ -40,7 +40,7 @@ impl Dock {
             .find(|g| t.geometry(g.frame).is_some_and(|v| v.visible.contains(p)))
     }
 
-    pub(super) fn target(&self, t: &Tree, id: Id, point: [f32; 2]) -> Option<Hint> {
+    pub(in crate::workspace) fn target(&self, t: &Tree, id: Id, point: [f32; 2]) -> Option<Hint> {
         if self.zoomed || !point.into_iter().all(|x| x.is_finite() && x >= 0.) {
             return None;
         }
@@ -51,6 +51,12 @@ impl Dock {
         }
         let scale = t.view_metrics()?.1;
         let group = self.target_group(t, p);
+        if self.groups.is_empty() {
+            return Some(Hint {
+                place: Place::Edge(self.window, Side::Left),
+                area: all,
+            });
+        }
         if let Some(g) = group {
             for &(dest, tab) in &g.tabs {
                 let r = t.geometry(tab)?.visible;
@@ -75,7 +81,7 @@ impl Dock {
         }
         if let Some(side) = edge(all, p, (12. * scale).ceil() as u32) {
             return Some(Hint {
-                place: Place::Edge(side),
+                place: Place::Edge(self.window, side),
                 area: portion(all, side, 4),
             });
         }
@@ -108,11 +114,18 @@ impl Dock {
     /// 在视口合成之后绘制落点，不参与命中和焦点。
     pub fn paint_hint(&self, t: &Tree, out: &mut xgc_ui::draw::DrawList<'_>) {
         if let Some(hint) = self.hint(t) {
-            let mut color = t.view_metrics().unwrap().2.colors.accent;
-            if hint.area.size()[0] > 6 {
-                color.0[3] = 94;
-            }
-            out.rect(hint.area, color);
+            hint.paint(t, out);
         }
+    }
+}
+
+impl Hint {
+    pub fn paint(self, t: &Tree, out: &mut xgc_ui::draw::DrawList<'_>) {
+        let hint = self;
+        let mut color = t.view_metrics().unwrap().2.colors.accent;
+        if hint.area.size()[0] > 6 {
+            color.0[3] = 94;
+        }
+        out.rect(hint.area, color);
     }
 }
