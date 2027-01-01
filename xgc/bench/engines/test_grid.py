@@ -3124,6 +3124,25 @@ class GridTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     patrol_window.verify(path)
 
+    def test_actor_reverse_order_keeps_slow_frames_and_identical_geometry(self):
+        root = EVIDENCE / "patrol"
+        source = root / "lq-total.jsonl"
+        reverse = root / "lr-total.jsonl"
+        original, *controls = map(json.loads, source.read_text().splitlines())
+        head, *rows = map(json.loads, reverse.read_text().splitlines())
+        self.assertEqual(head["binaries"], original["binaries"])
+        self.assertEqual(list(head["binaries"]), list(reversed(original["binaries"])))
+        for row in rows:
+            ref = next(r for r in controls if r["kind"] == row["kind"])
+            for key in ("work", "device", "hdr", "rgba"):
+                self.assertEqual(row[key], ref[key])
+        for path, slow in ((source, [4]), (reverse, [3])):
+            result = actor_motion.verify(path)
+            self.assertTrue(all(r[4]*60 <= 10**9 for r in result["morph", "shape-lq"]))
+            misses = [i for i, row in enumerate(result["skin", "shape-lq"], 1)
+                      if row[4]*60 > 10**9]
+            self.assertEqual(misses, slow)
+
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"
         probe = root / "ko-175-trace.jsonl"
