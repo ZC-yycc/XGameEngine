@@ -8,6 +8,7 @@ use crate::scene_ops::{
 };
 use xgc_store::project::RecentProjects;
 
+mod collect;
 mod creation;
 mod location;
 

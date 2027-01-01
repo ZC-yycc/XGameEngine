@@ -685,19 +685,33 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_order.py $env:XGC_ORDER
 
 ## 从空目录制作收集关
 
-先在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外空目录。运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib template_first_frames_at_three_sizes -- --ignored --nocapture`。模板回归逐字节对照三种模板卡与新建工程的游戏相机，检查三档 `template-card`、`template-side`、`template-max` 和 `template-created`。用 `Ctrl+P` 长按、暂停后停止，还要检查在名称输入框中不会开始试玩。
+**UI02 可执行。** [收集关模板](../../crates/xgc-editor/src/scene_ops/project/Collect.lua)在有进度时先记录作者当前的变换。`e8084b0` 续玩会把星星缩回存档时的大小，改线后还会丢失飞船的起始朝向。现在只在路线一致时恢复飞船进度。移动起点或目标后从新布局开始，点亮下一颗才更新存档。越界时检查脚本行号与原存档字节。
 
-先构建同一版本的 Windows 工具包。以下命令在仓库根目录执行，需要 wgpu 和两个尚不存在的输出目录。第一条测试使用编辑器面板创建三个独立工程，点选第一颗星并试玩。第二条使用[回放脚本](scripts/verify_collect.py)检查三份工程，导出第一份，校验独立程序和包内的脚本、六语文本、键位。
+在仓库根按[同机互斥](../../../tools/README.md#同机验证互斥)运行。Windows 使用隔离的个人配置、临时目录、可用的硬件 GPU 及装有 Pillow 的 Python。先跑[操作回归](../../crates/xgc-editor/src/scene_ops/tests/projects/collect.rs)。含越界和字形共 7 项默认通过。再用本树构建的工具、播放器与启动程序检查[三档离屏画面](../../crates/xgc-editor/src/scene_view/isolation/pixels.rs)。输出目录须全新。
 
 ```powershell
-$env:XGC_COLLECT_OUTPUT = (New-Item -ItemType Directory -Path 'tmp/collect-projects').FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib collect_level_at_three_widths -- --ignored --test-threads=1
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COLLECT_OUTPUT tmp/collect-play --bin dist/XGC
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- collect_level_
+if ($LASTEXITCODE) { throw '收集关回归失败' }
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli -p xgc-player --bins
+if ($LASTEXITCODE) { throw '构建失败' }
+$work = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ('collect-' + [guid]::NewGuid()))).FullName
+$env:XGC_COLLECT_OUTPUT = (New-Item -ItemType Directory -Path (Join-Path $work 'projects')).FullName
+$play = Join-Path $work 'play'
+$kit = if ($env:CARGO_TARGET_DIR) { Join-Path $env:CARGO_TARGET_DIR 'debug' } else { 'xgc/target/debug' }
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored --nocapture --test-threads=1 collect_level_pick_play_and_restore_at_three_widths
+if ($LASTEXITCODE) { throw '三档离屏检查失败' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COLLECT_OUTPUT $play --bin $kit
+if ($LASTEXITCODE) { throw '回放失败' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/test_collect.py $play
+if ($LASTEXITCODE) { throw '反例漏报' }
 ```
 
-默认路线为上、右、下。原生工程和导出包都先完整跑一局，再换一份数据目录，收一颗后关进程，重开接着通关，再重开按 E 清零。对照四段逐帧轨迹、十张截图以及存档中点亮的数量。工程和游戏目录中的文件摘要和时间戳应保持不变。
+忽略用例须恰好通过 1 项。三档各从空目录创建一个游戏，使用当前表单和场景射线命中 `Star.1`。按 W 后第 58 帧尾焰遮挡星心，第 68 帧重新命中目标。核对点亮前后的颜色、存档实体与停止后的画面和选区。改成横线后只按 D 即可通关，另存副本须使用新游戏 ID 和独立进度。
 
-用 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib collect_level` 另测改线、越界和另存。人工制作步骤见[制作第一关](../../docs/user-guide.md#用收集关制作第一关)。独立开发者制作与[干净目标机交接](../dawnline/README.md#目标机交接)须另行记录。
+[回放脚本](scripts/verify_collect.py)检查三份工程，导出第一份并核对启动程序、脚本、六语文本与键位。原生工程和独立包各跑完整路线，再换目录，收一颗后退出，重开通关，再重开按 E 清零。逐字节比对四段轨迹、十张截图与四次存档，核对工程与安装目录的文件摘要和时间戳。[八项反例](scripts/test_collect.py)只在内存中替换记录，覆盖空白轨迹、重复步号、错误场景、截断或错用截图、空存档和错误实体。
+
+**UI21、UI24 待验。** 实窗操作仍需覆盖模板选择、点击星心、改线、保存、试玩和另存。原版 `collect_level_at_three_widths` 和 `template_first_frames_at_three_sizes` 的窗口断言留待新入口复验。逐像素比较三种模板的预览和新建后的游戏相机，复核 `Ctrl+P` 长按、输入聚焦、暂停后停止。人工任务见[制作第一关](../../docs/user-guide.md#用收集关制作第一关)，[干净目标机交接](../dawnline/README.md#目标机交接)另验。
 
 ## 资源选择工作窗口
 

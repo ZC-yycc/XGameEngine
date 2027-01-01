@@ -1,5 +1,5 @@
 -- 在场景中移动 Player 和 Star.* 就能改路线。星星按实体编号记进度，不依赖摆放顺序。
-local stars, origin, count, heading, help, again, loading, layout
+local stars, origin, facing, count, heading, help, again, loading, layout
 local speed, radius = 3.5, 0.46
 local limit_x, limit_y = 5.6, 2.7
 
@@ -29,13 +29,17 @@ local function refresh(ctx)
     ui_set_visible(ctx, help, not won)
 end
 
+local function return_to_start(ctx)
+    set_pos(ctx, origin.x, origin.y, origin.z)
+    set_rot(ctx, facing.x, facing.y, facing.z)
+end
+
 local function restart(ctx)
     for _, star in ipairs(stars) do
         star.lit = false
         entity_save_set(ctx, star.id, "lit", false)
     end
-    set_pos(ctx, origin.x, origin.y, origin.z)
-    set_rot(ctx, 0, 0, 0)
+    return_to_start(ctx)
     refresh(ctx)
 end
 
@@ -44,8 +48,47 @@ local function checkpoint(ctx)
     save_game(ctx, "collect")
 end
 
+-- 宿主会套用整场变换。只在有存档时、生成临时界面之前记下这次打开的关卡。
+local function remember_scene(ctx)
+    local poses = {}
+    for i = 0, entity_count(ctx) - 1 do
+        local id = entity_at(ctx, i)
+        poses[#poses+1] = {
+            id=id, p=entity_pos(ctx, id), r=entity_rot(ctx, id), s=entity_scale(ctx, id)
+        }
+    end
+    return poses
+end
+
+local function differs(a, b)
+    return a.x ~= b.x or a.y ~= b.y or a.z ~= b.z
+end
+
+-- 模板先建父节点，再建光芒、驾驶舱等子节点。先还原起点再核对子节点的世界位置，
+-- 最后才让整艘飞船回到存档点，避免把驾驶舱留在起点。
+local function restore_scene(ctx, poses, resume)
+    local p, r = pos(ctx), rot(ctx)
+    return_to_start(ctx)
+    for _, pose in ipairs(poses) do
+        local id, scale, angle, point = pose.id, pose.s, pose.r, pose.p
+        if differs(entity_scale(ctx, id), scale) then
+            set_entity_scale(ctx, id, scale.x, scale.y, scale.z)
+        end
+        if differs(entity_rot(ctx, id), angle) then
+            set_entity_rot(ctx, id, angle.x, angle.y, angle.z)
+        end
+        if differs(entity_pos(ctx, id), point) then
+            set_entity_pos(ctx, id, point.x, point.y, point.z)
+        end
+    end
+    if resume then
+        set_pos(ctx, p.x, p.y, p.z)
+        set_rot(ctx, r.x, r.y, r.z)
+    end
+end
+
 function start(ctx)
-    origin, stars = pos(ctx), {}
+    origin, facing, stars = pos(ctx), rot(ctx), {}
     check_point("Player", origin)
     local route = {string.format("%.9g,%.9g", origin.x, origin.y)}
     for i = 0, entity_count(ctx) - 1 do
@@ -60,6 +103,10 @@ function start(ctx)
     end
     assert(#stars > 0, "请保留至少一个名称以 Star. 开头的收集目标")
     layout = table.concat(route, "/")
+    if has_save(ctx, "collect") then
+        loading = {poses=remember_scene(ctx), pending=true}
+        load_game(ctx, "collect")
+    end
     local panel = ui_spawn_panel(ctx, 0, 0, 340, 50)
     ui_set_rect(ctx, panel, 0.5, 0, 0.5, 0, -170, 10, 170, 62)
     ui_set_bg_color(ctx, panel, 0.025, 0.067, 0.14, 0.92)
@@ -71,23 +118,21 @@ function start(ctx)
     ui_set_rect(ctx, again, 0.5, 1, 0.5, 1, -112, -66, 112, -22)
     ui_set_radius(ctx, again, 13)
     refresh(ctx)
-    if has_save(ctx, "collect") then
-        loading = 1
-        load_game(ctx, "collect")
-    end
 end
 
 function update(ctx)
     -- 读档在步末完成。沿用关卡当前的星星位置，即使作者在两次预览间移动过它。
     if loading then
-        if loading == 1 then loading = 2 return end
+        if loading.pending then loading.pending = false return end
+        local resume = save_get(ctx, "layout") == layout
+        restore_scene(ctx, loading.poses, resume)
         loading = nil
         for _, star in ipairs(stars) do
-            star.lit = entity_save_get(ctx, star.id, "lit") == true
-            set_entity_pos(ctx, star.id, star.p.x, star.p.y, star.p.z)
+            star.lit = resume and entity_save_get(ctx, star.id, "lit") == true
+            if not resume then entity_save_set(ctx, star.id, "lit", false) end
         end
-        -- 改过起点或路线后从新布局开始。真正点亮下一颗之前不覆盖旧槽位。
-        if save_get(ctx, "layout") == layout then refresh(ctx) else restart(ctx) end
+        -- 改过路线后，真正点亮下一颗之前不覆盖旧槽位。
+        refresh(ctx)
         return
     end
     if count == #stars then
@@ -101,7 +146,7 @@ function update(ctx)
     local x, y = axis(ctx, "MoveX"), axis(ctx, "MoveY")
     local length = math.sqrt(x*x + y*y)
     if action_pressed(ctx, "Rescue") then
-        set_pos(ctx, origin.x, origin.y, origin.z)
+        return_to_start(ctx)
         return
     end
     if length > 0 then
