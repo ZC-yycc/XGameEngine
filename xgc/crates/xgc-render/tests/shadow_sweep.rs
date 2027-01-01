@@ -10,6 +10,11 @@ const H: u32 = 180;
 #[test]
 fn rotating_view_crosses_shadow_splits_without_losing_ground_shadows() {
     let output = std::env::var_os("XGC_SHADOW_SWEEP").map(std::path::PathBuf::from);
+    // 细分同一路线，每 13 帧经过原测试的一个姿态。保留原始相机矩阵供离线重投影。
+    let track = std::env::var_os("XGC_SHADOW_TRACK").is_some();
+    let half = if track { 156 } else { 12 };
+    let mut poses = Vec::new();
+    let mut blocks = Vec::new();
     let Ok(gpu) = GpuContext::headless() else {
         assert!(output.is_none(), "显式采集必须有 GPU");
         return;
@@ -25,6 +30,7 @@ fn rotating_view_crosses_shadow_splits_without_losing_ground_shadows() {
         .unwrap();
     let mut world = World::new();
     let mut block = |position, scale| {
+        blocks.push((position, scale));
         world.spawn((
             GlobalTransform {
                 position,
@@ -73,12 +79,20 @@ fn rotating_view_crosses_shadow_splits_without_losing_ground_shadows() {
             ambient: [0.03; 3],
             lights: vec![sun],
         });
-        for frame in 0..25 {
-            let t = (frame as f32 - 12.) / 12.;
+        for frame in 0..=2 * half {
+            let t = (frame as f32 - half as f32) / half as f32;
             let (s, c) = (0.08 * t).sin_cos();
             let tr = world.get_mut::<GlobalTransform>(camera).unwrap();
             tr.position[2] = -0.75 * t;
             tr.rotation = [0., s, 0., c];
+            if track {
+                let matrix = xgc_render::camera_view_projection(&world, W, H).unwrap();
+                if size == 0 {
+                    poses.push(matrix);
+                } else {
+                    assert_eq!(poses[frame], matrix);
+                }
+            }
             let texture = target.as_texture().unwrap();
             let stats = renderer.render(&gpu, texture, &world).unwrap();
             assert_eq!(stats.draws, 25);
@@ -107,5 +121,15 @@ fn rotating_view_crosses_shadow_splits_without_losing_ground_shadows() {
                 );
             }
         }
+    }
+    if let Some(dir) = output.filter(|_| track) {
+        std::fs::write(
+            dir.join("track.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "width": W, "height": H, "boxes": blocks, "matrices": poses
+            }))
+            .unwrap(),
+        )
+        .unwrap();
     }
 }
