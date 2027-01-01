@@ -633,6 +633,35 @@ python -B -X utf8 bench/engines/town_maps.py bench/evidence/cell-town-maps --pro
 - [实窗](evidence/cell-town-maps/window.json)为同一单文件包五对，无额外时间戳插桩。新程序在计时结束后读出最后一次装表统计 `last_material`，沿用[窗口定义](engines/town_window.py)定位包含第 25 步的重绘。跨多步时重绘时间包括其余工作。
 - `decoded_layers` 为本次上传使用的解码层数。其中 `prefetched_layers` 是后台完成并通过原文核对的层数，`prefetched_source_bytes` 和 `prefetched_decode_us` 只计这些命中。未命中或被取消的推测工作不在这两个累计数内。`decode_us` 只计本次更新线程的同步解码。`upload_us` 含数组检查、原文比较、复制、写入和生成多级纹理的提交时间。不能把后台时间和主线程时间相加作为帧耗时。见[预取实测](../../Docs/决策记录.md#邻区贴图的提前解码)。
 
+### 天空管线与场景附件
+
+[石廊天空测量](engines/town_sky.py)沿用上一节的项目、归档、构建和独占规则。先在 Cpu 模式分别由 `1eae63e` 和 `4c9f23c` 构建同一 Release 播放器测试入口，复制为 `sky-before.exe` 和 `sky-after.exe`。在 `xgc/` 中用 Measure 模式执行实测。第一步和第三步另开设备探针，不参与第二步的性能配对。
+
+```powershell
+python -B -X utf8 -u bench/engines/town_window.py "$work/sky-dev-before.json" --exe "$work/sky-before.exe" --archive "$work/PorticoGame/Portico.xgpak" --devices
+python -B -X utf8 -u bench/engines/town_sky.py "$work/sky-route" --project "$work/Portico" --package "$work/PorticoGame/Portico.xgpak" --before "$work/sky-before.exe" --after "$work/sky-after.exe"
+python -B -X utf8 -u bench/engines/town_window.py "$work/sky-dev-after.json" --exe "$work/sky-after.exe" --archive "$work/PorticoGame/Portico.xgpak" --devices
+Copy-Item -LiteralPath "$work/sky-dev-before.json" -Destination "$work/sky-route/before.json"
+Copy-Item -LiteralPath "$work/sky-dev-after.json" -Destination "$work/sky-route/after.json"
+python -B -X utf8 bench/engines/town_sky.py "$work/sky-route"
+python -B -X utf8 bench/engines/town_sky.py bench/evidence/cell-town-sky-target
+```
+
+- [离屏](evidence/cell-town-sky-target/offline.json)每种来源各五对，[实窗](evidence/cell-town-sky-target/window.json)五对。记录整程天空创建数，复用材质、分区、画面和 GPU 工作量检查。实窗初次重绘在第一个固定步之前，次数按实际重绘数计算。
+- [修正前](evidence/cell-town-sky-target/before.json)与[修正后](evidence/cell-town-sky-target/after.json)的探针各五轮。`devices.sky_builds` 的四列为从零开始的重绘序号、目标格式、采样数、创建耗时 ns。核对事件在对应 CPU 阶段内。天空仍须每帧绘制。`devices.batches` 记录提取行数、主通道和阴影重建的批次数、投射体上传字节数。按实际到达的单元核对重建，追帧或重复重绘按同一位置规则处理。
+- 最慢 1% 取相邻返回间隔排序。场景各段先按帧配对，再取中位数。天空创建占比先用每帧总创建耗时除以同帧场景时间，去首帧后按轮取中位数。见[实测与限制](../../Docs/决策记录.md#天空管线与场景附件)。
+
+动态回归沿用 `65f1459` 的 `grid-keep.exe`，修正版从 `4c9f23c` 用 `cargo build --locked --release -p xgc-player --example grid_bench` 生成，复制为 `grid-sky.exe`。按[动态实窗步骤](#十万动态物体的帧时)在独占时段执行。每个目录的 `samples.jsonl` 分别保存为 `grid-100000.jsonl`、`grid-175000.jsonl`、`grid-200000.jsonl`、`coast.jsonl`、`coast-long.jsonl`、`coast-control.jsonl`，再用 `python -B -X utf8 bench/engines/test_grid.py` 核对原始微秒、实际工作线程、帧数和图像。海岸短测和长测分别评定。单次长测顺序为修正版、对照版。
+
+```powershell
+python -B -X utf8 bench/engines/stability.py "$work/sky-grid-100000" "$work/grid-keep.exe" "$work/grid-sky.exe"
+python -B -X utf8 bench/engines/stability.py "$work/sky-grid-175000" "$work/grid-keep.exe" "$work/grid-sky.exe" --threads 8 --count 175000
+python -B -X utf8 bench/engines/stability.py "$work/sky-grid-200000" "$work/grid-keep.exe" "$work/grid-sky.exe" --threads 8 --count 200000
+python -B -X utf8 bench/engines/window_shadows.py "$work/sky-coast" "$work/grid-keep.exe" "$work/grid-sky.exe" --count 20736 --identical --rounds 5 --surface crates/xgc-render/examples/coast --surface-all
+python -B -X utf8 bench/engines/window_shadows.py "$work/sky-coast-long" "$work/grid-sky.exe" --count 20736 --identical --long --surface crates/xgc-render/examples/coast
+python -B -X utf8 bench/engines/window_shadows.py "$work/sky-coast-control" "$work/grid-keep.exe" --count 20736 --identical --long --surface crates/xgc-render/examples/coast
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

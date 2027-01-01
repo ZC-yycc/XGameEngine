@@ -25,6 +25,7 @@ import town_window
 import town_cadence
 import town_batches
 import town_maps
+import town_sky
 import town_reuse
 import surface_updates
 import window_shadows
@@ -369,6 +370,40 @@ class GridTests(unittest.TestCase):
         last["prefetched_source_bytes"] += 1
         with self.assertRaisesRegex(ValueError, "命中"):
             town_maps.verify(data, windows)
+
+    def test_town_sky_pipeline_tracks_the_hdr_scene(self):
+        root = EVIDENCE / "cell-town-sky-target"
+        def read(name):
+            return json.loads((root / (name + ".json")).read_text(encoding="utf8"))
+        data, window = read("offline"), read("window")
+        probes = {k: read(k) for k in ("before", "after")}
+        groups, _, devices = town_sky.verify(data, window, probes)
+        old = json.loads((EVIDENCE / "cell-town-maps/offline.json").read_text(encoding="utf8"))
+        self.assertEqual(data["trials"][0]["travel"], old["trials"][0]["travel"])
+        for source in ("native", "archive"):
+            self.assertEqual(data["sha256"][source], old["sha256"][source])
+            for version, expected in (("before", 2498), ("after", 1)):
+                self.assertEqual([t["sky_builds"] for t in groups[source, version]], [expected]*5)
+        for name, probe in probes.items():
+            self.assertEqual(len(probe["runs"]), 5)
+            self.assertEqual(devices[name]["全部"]["paired"], 65)
+            self.assertEqual([r["last_material"]["prefetched_layers"] for r in probe["runs"]], [3]*5)
+        self.assertEqual(devices["after"]["换区"]["paired"], 64)
+        self.assertEqual(devices["after"]["换区"]["对照"]["阴影"], (3.1753, 0.6542, 57))
+        self.assertEqual([r["run"]["last_material"]["prefetched_layers"] for r in window["trials"]], [3]*10)
+        self.assertEqual([t["surfaces"][1][2]["prefetched_layers"] for t in groups["archive", "after"]],
+                         [2, 3, 2, 3, 3])
+        bad = probes["before"]["runs"][0]
+        bad["devices"]["sky_builds"][1][1] = "Bgra8UnormSrgb"
+        with self.assertRaisesRegex(ValueError, "顺序"):
+            town_sky.events(bad, "before")
+        bad = probes["after"]["runs"][0]
+        bad["devices"]["batches"][1][0] += 1
+        with self.assertRaisesRegex(ValueError, "重建"):
+            town_sky.events(bad, "after")
+        window["trials"][1]["run"]["sky_builds"] += 1
+        with self.assertRaisesRegex(ValueError, "窗口天空"):
+            town_sky.verify(data, window, probes)
 
     def test_town_fixed_step_deadlines_follow_acquisition(self):
         template = json.loads((EVIDENCE / "cell-town-real.json").read_text(encoding="utf8"))
@@ -1416,16 +1451,38 @@ class GridTests(unittest.TestCase):
         return ref["rgba_sha256"], final["rgba_sha256"], final["rgb_errors"]
 
     def test_root_propagation_keeps_dynamic_grids_and_workload(self):
-        versions = ["grid-prior", "grid-keep"]
+        self.check_town_grids("cell-town-batches", ["grid-prior", "grid-keep"])
+
+    def test_sky_target_keeps_grids_and_coast_motion(self):
+        folder = "cell-town-sky-target"
+        versions = ["grid-keep", "grid-sky"]
+        binaries = self.check_town_grids(folder, versions)
+        earlier = EVIDENCE / "cell-town-batches/grid-100000.jsonl"
+        self.assertEqual(binaries["grid-keep"], json.loads(earlier.read_text().splitlines()[0])["binaries"]["grid-keep"])
+        shots = self.check_shadow_windows(f"{folder}/coast", versions, binaries, 20736, 5, "coast", surface_all=True)
+        for tag, side in (("long", "grid-sky"), ("control", "grid-keep")):
+            long = self.check_shadow_windows(f"{folder}/coast-{tag}", [side], {side: binaries[side]},
+                                             20736, 1, "coast", frames=6000)
+            self.assertEqual(shots, long)
+        rows = map(json.loads, (EVIDENCE / folder / "coast.jsonl").read_text().splitlines())
+        trials = [r for r in rows if "frame_us" in r and r["side"] == "grid-sky"]
+        self.assertEqual([r["passed"] for r in trials], [False, True, True, True, True])
+        sample = json.loads((EVIDENCE / folder / "coast-long.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((sample["passed"], sample["p99_us"], sample["late"]), (False, 16798, 62))
+        control = json.loads((EVIDENCE / folder / "coast-control.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((control["passed"], control["p99_us"], control["late"]), (True, 16412, 55))
+
+    def check_town_grids(self, folder, versions):
         images = {}
         binaries = None
         for count in (100000, 175000, 200000):
             threads = 1 if count == 100000 else 8
-            header = self.check_dynamic(f"cell-town-batches/grid-{count}", versions, threads,
+            header = self.check_dynamic(f"{folder}/grid-{count}", versions, threads,
                                         count, images)
             self.assertEqual(header["default_threads"], threads == 1)
             binaries = binaries or header["binaries"]
             self.assertEqual(header["binaries"], binaries)
+        return binaries
 
     def test_dynamic_controls_use_the_same_programs(self):
         main = (EVIDENCE / "dynamic-window.jsonl").read_text().splitlines()

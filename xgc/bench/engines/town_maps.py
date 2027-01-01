@@ -25,7 +25,7 @@ def hits(stats):
     return n
 
 
-def verify(data, window):
+def verify(data, window, *, both_prefetch=False):
     groups = cell_town.verify(data, lazy=None)
     windows = town_reuse.verify_window(window)
     if any(data["sha256"][k] != window["sha256"][k] for k in ("archive", "before", "after")):
@@ -35,7 +35,7 @@ def verify(data, window):
         cold, entry = [s[2] for s in trial["surfaces"]]
         if "batches" in trial or cold.get("prefetched_layers", 0):
             raise ValueError("逐行探针不应打开，起点不能提前命中")
-        if trial["version"] == "after":
+        if both_prefetch or trial["version"] == "after":
             hits(entry)
         elif entry.get("prefetched_layers", 0):
             raise ValueError("对照不可命中")
@@ -43,13 +43,13 @@ def verify(data, window):
         run = trial["run"]
         if run["state"] != first["travel"][-1][3] or run["cells"]["bytes_read"] != first["cells"]["bytes_read"]:
             raise ValueError("离屏和实窗的终点状态或读取量不同")
-        if trial["version"] == "after":
+        if both_prefetch or trial["version"] == "after":
             hits(run["last_material"])
     return groups, windows
 
 
-def verify_devices(window, probe):
-    if probe["sha256"][0] != window["sha256"]["after"]:
+def verify_devices(window, probe, version="after"):
+    if probe["sha256"][0] != window["sha256"][version]:
         raise ValueError("探针使用了其他版本的播放器")
     groups = town_cadence.device_groups(window, probe)
     for run in probe["runs"]:
