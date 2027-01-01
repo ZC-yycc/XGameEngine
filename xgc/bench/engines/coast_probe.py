@@ -133,6 +133,12 @@ def capture(root, exe, surface, count, trials, key, layers=False):
             images = {k: digest(folder / f"{count}-{k}.rgba") for k in sorted(KEYS)}
             row = dict(program=exe.stem, sha256=binary, surface_sha256=material,
                        plan=plan, device=report["device"], rgba_sha256=images)
+            if layout := os.environ.get("XGC_GRID_LAYOUT"):
+                actual, steps = json.loads((folder / f"{count}-3.cascades").read_text())
+                if actual != layout:
+                    raise ValueError("场景布局不匹配")
+                shots.check_cascades(layout, steps, count, n)
+                row.update(layout=layout, shadow_work=steps)
             if key:
                 row.update(key=key, planes=planes(folder, count, key))
             if layers:
@@ -162,6 +168,10 @@ def compare(source, reference):
     changes = []
     for row in rows:
         frames = int(row["plan"].split()[-1])
+        if meta.get("layout") != row.get("layout"):
+            raise ValueError("分层诊断的场景布局与对照不符")
+        if "layout" in row:
+            shots.check_cascades(row["layout"], row["shadow_work"], count, frames)
         if (row["sha256"] != first["sha256"] or row["program"] != first["program"]
                 or row["surface_sha256"] != meta["surface_sha256"]
                 or frames < 1 or row["plan"] != shots.plan(count, frames)

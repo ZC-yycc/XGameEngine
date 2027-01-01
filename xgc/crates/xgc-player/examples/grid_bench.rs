@@ -46,6 +46,20 @@ fn mixed_light(resolution: u32) -> SceneEnvironment {
     }
 }
 
+// 将前 284 个物体分置于三个近景平台，其余仍在接影墙前。每层都有三种模型和八种材质。
+fn terrace(i: usize, eye_z: f32) -> [f32; 3] {
+    let (slot, width, x, y, distance) = match i {
+        0..12 => (i, 4, -2.5, -1., 5.),
+        12..84 => (i - 12, 12, -2., 1., 14.),
+        _ => (i - 84, 20, -10., -10., 30.),
+    };
+    [
+        x + (slot % width) as f32,
+        y + (slot / width) as f32,
+        eye_z - distance,
+    ]
+}
+
 // 所有正式回读结束后才重放指定姿态。保留同一模型列表和作者管线，单独存线性颜色。
 fn replay_layers(
     gpu: &GpuContext,
@@ -215,6 +229,10 @@ fn main() {
             .unwrap();
         let mixed = moving == 3;
         assert!(moving <= 3);
+        let layout = std::env::var("XGC_GRID_LAYOUT").unwrap_or_default();
+        let terraces = layout == "terraces";
+        assert!(layout.is_empty() || (mixed && matches!(layout.as_str(), "coast" | "terraces")));
+        assert!(!terraces || n > 284);
         let path = dir.join(format!("{n}-{moving}"));
         if project.is_some() {
             assert!(mixed);
@@ -354,6 +372,7 @@ fn main() {
             boundaries.reserve(end);
         }
         let finish = end + if mixed { shots.len() * 4 } else { 1 };
+        let mut shadow_work = Vec::with_capacity(if mixed { finish } else { 0 });
         for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
             let capture = frame >= end;
@@ -407,7 +426,12 @@ fn main() {
                     let x = (i % cols) as f32 - (cols - 1) as f32 * 0.5;
                     let (s, c) = (f as f32 * 0.041 + (i % 47) as f32 * 0.23).sin_cos();
                     let tr = world.get_mut::<Transform>(key).unwrap();
-                    tr.position = [x + 0.09 * c, y + 0.13 * s, 0.6 * c];
+                    let [x, y, z] = if terraces && i < 284 {
+                        terrace(i, rows as f32)
+                    } else {
+                        [x, y, 0.]
+                    };
+                    tr.position = [x + 0.09 * c, y + 0.13 * s, z + 0.6 * c];
                     tr.rotation = [0., s, 0., c];
                 }
             }
@@ -489,9 +513,19 @@ fn main() {
             );
             let layers = if mixed && size != 0 { 4 } else { 0 };
             assert_eq!(stats.directional_shadow_passes, layers);
-            assert_eq!(stats.directional_shadow_draw_calls, layers * MODELS.len());
-            assert_eq!(stats.ui_draws + stats.culled_shadow_instances, 0);
+            assert_eq!(stats.ui_draws, 0);
+            let skipped = stats.culled_shadow_instances / stats.draws;
+            assert_eq!(stats.culled_shadow_instances, skipped * stats.draws);
+            assert!(skipped == 0 || (!terraces && skipped < layers));
+            assert_eq!(
+                stats.directional_shadow_draw_calls,
+                (layers - skipped) * MODELS.len()
+            );
             if mixed {
+                shadow_work.push([
+                    stats.directional_shadow_draw_calls,
+                    stats.culled_shadow_instances,
+                ]);
                 assert_eq!(stats.draw_calls, MODELS.len());
                 if project.is_some() {
                     assert_eq!(renderer.surface_installations(), 1);
@@ -541,6 +575,14 @@ fn main() {
                     boundaries.push((passes, submissions.len()));
                 }
             }
+        }
+        if mixed {
+            assert_eq!(shadow_work.len(), finish);
+            fs::write(
+                path.with_extension("cascades"),
+                serde_json::to_vec(&(layout, shadow_work)).unwrap(),
+            )
+            .unwrap();
         }
         if trace {
             if mixed {

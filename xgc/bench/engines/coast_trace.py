@@ -44,7 +44,8 @@ def verify_replay(short, long_run):
     count = ref["bodies"]
     config = ("threads", "bodies", "receivers", "models", "materials", "cascades",
               "resolution", "surface_sha256")
-    if (any(ref[k] != meta[k] for k in config) or not ref["identical"] or not ref["surface_all"]
+    if (ref.get("layout") != meta.get("layout")
+            or any(ref[k] != meta[k] for k in config) or not ref["identical"] or not ref["surface_all"]
             or ref["rounds"] < 5 or ref["plan"] != window_shadows.plan(count)
             or meta["plan"] != window_shadows.plan(count, 6000) or meta["rounds"] != 1
             or len(meta["binaries"]) != 1 or not meta["identical"]):
@@ -156,6 +157,8 @@ def analyze(source, *, shadows=False, device=False):
         if (row["round"], row["side"], row["case"], len(row["frame_us"])) != (i, p, f"{count}-3", 100):
             raise ValueError("采样顺序或长度异常")
         frame_phases.validate(row)
+        if "layout" in head:
+            window_shadows.check_cascades(head["layout"], row["shadow_work"], count, 100)
         if row["upload_bytes"] != [(count+1)*96]*len(row["phase_ns"]):
             raise ValueError("混合刚体的主通道实例上传量变化")
         if "shadow_labels" in head:

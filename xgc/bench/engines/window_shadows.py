@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -68,6 +69,20 @@ def surface_digest(path):
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
+def check_cascades(layout, steps, count, frames):
+    """严格计入独立预热、采样和 16 帧回读的投射工作。所有有效层都必须画齐三个模型。"""
+    if layout not in ("coast", "terraces") or len(steps) != 24 + frames + 16:
+        raise ValueError("场景布局或投射帧数异常")
+    for i, (draws, culled) in enumerate(steps):
+        lit = i - (24 + frames) not in range(4, 8)
+        if not lit:
+            if draws or culled:
+                raise ValueError("关闭方向光投影后仍有投射工作")
+        elif (draws not in (3, 6, 9, 12) or (layout == "terraces" and draws != 12)
+              or culled != (4 - draws//3) * (count+1)):
+            raise ValueError("级联绘制与实际剔除量不符")
+
+
 def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False):
     if surface_all and (surface is None or not identical or len(programs) < 2):
         raise ValueError("同材质对照需要指定作者输入、至少两份程序并检查画面一致")
@@ -78,6 +93,7 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
         raise ValueError("至少交替五轮")
     key = f"{count}-3"
     frames = 6000 if long_run else 100
+    layout = os.environ.get("XGC_GRID_LAYOUT")
     cases = plan(count, frames)
     shader = surface_digest(surface) if surface else None
     paths = {p.stem: p.resolve(strict=True) for p in programs}
@@ -94,7 +110,8 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
 
         record(binaries=hashes, plan=cases, identical=identical, rounds=rounds,
                surface_sha256=shader, threads=8, bodies=count, receivers=1, models=3,
-               materials=8, cascades=4, resolution=1024, surface_all=surface_all)
+               materials=8, cascades=4, resolution=1024, surface_all=surface_all,
+               **({"layout": layout} if layout else {}))
         for r in range(1, rounds + 1):
             for name in (paths if r % 2 else reversed(paths)):
                 batch = folder / f"{r}-{name}"
@@ -116,6 +133,12 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
                     raise ValueError(batch)
                 device = report["device"]
                 sample = report.pop("cases")[key]
+                if layout:
+                    actual, steps = json.loads((batch / f"{key}.cascades").read_text())
+                    if actual != layout:
+                        raise ValueError("未运行指定场景")
+                    check_cascades(layout, steps, count, frames)
+                    report["shadow_work"] = steps
                 if sample["draws"] != 3:
                     raise ValueError("主绘制次数不符")
                 shots = {f"{size}-{f}": digest(batch / f"{count}-{size}-{f}.rgba")
