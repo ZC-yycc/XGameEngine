@@ -47,6 +47,14 @@ pub struct Draft {
 }
 
 impl Draft {
+    pub(super) fn suspend(&mut self) {
+        self.line = None;
+        self.preedit = None;
+        self.area = None;
+        self.armed = false;
+        self.restore = None;
+    }
+
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }

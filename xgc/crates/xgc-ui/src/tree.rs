@@ -291,6 +291,7 @@ impl WidgetTree {
         self.node_mut(parent)?.children.remove(position);
         let mut stack = vec![id];
         while let Some(current) = stack.pop() {
+            self.forget_inactive(current);
             let slot = &mut self.slots[current.slot as usize];
             let node = slot.node.take().expect("子树内的边都指向存活节点");
             stack.extend(node.children);

@@ -89,6 +89,12 @@ impl<T> Default for Clicks<T> {
 }
 
 impl<T: Copy + Eq> Clicks<T> {
+    pub(super) fn latest_matches(&self, matches: impl Fn(T) -> bool) -> bool {
+        self.current
+            .or(self.previous)
+            .is_some_and(|hit| matches(hit.target))
+    }
+
     /// 每次实际点击只推进一次。没有双击动作的控件同样会打断连击。
     pub fn advance(&mut self) {
         self.previous = self.current.take();

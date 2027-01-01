@@ -86,7 +86,7 @@ impl Frame<'_> {
         let button = t.get::<Button>(id);
         let enabled = t.node(id)?.properties.interactive() || label.is_some();
         let hovered = enabled && t.hovered() == Some(hit);
-        let pressed = t.captured() == Some(hit) || t.popup() == Some(id);
+        let pressed = t.captured() == Some(hit) || (choice.is_some() && t.popup() == Some(id));
         let focused = t.focused() == Some(id);
         let draft = t.draft().filter(|_| focused);
         let error = draft.is_some_and(|d| d.error().is_some());

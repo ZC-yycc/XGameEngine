@@ -37,10 +37,12 @@ pub enum Icon {
     Edit,
     Warning,
     Close,
+    Previous,
+    Next,
 }
 
 impl Icon {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 36] = [
         Self::Eye,
         Self::Light,
         Self::Pointer,
@@ -75,6 +77,8 @@ impl Icon {
         Self::Edit,
         Self::Warning,
         Self::Close,
+        Self::Previous,
+        Self::Next,
     ];
 }
 
@@ -376,6 +380,8 @@ impl DrawList<'_> {
                 path(self, &[[8., 6.], [8., 9.]]);
                 self.line(at(8., 11.5), at(8., 11.5), unit * 2., color);
             }
+            Previous => path(self, &[[10.5, 3.], [5.5, 8.], [10.5, 13.]]),
+            Next => path(self, &[[5.5, 3.], [10.5, 8.], [5.5, 13.]]),
             Close => {
                 path(self, &[[3., 3.], [13., 13.]]);
                 path(self, &[[3., 13.], [13., 3.]]);

@@ -36,6 +36,7 @@ pub mod script_editor;
 pub mod transform_ops;
 #[cfg(test)]
 mod ui_isolation;
+pub mod workspace;
 pub mod workspace_input;
 pub use assets_ops::{AssetEntry, AssetKind};
 pub use scene_ops::changes as scene_changes;

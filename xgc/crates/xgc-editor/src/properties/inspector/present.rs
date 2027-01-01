@@ -23,6 +23,8 @@ pub(super) struct Form {
     pub looks: HashMap<Id, Look<'static>>,
     pub status: Id,
     bounds: Option<Id>,
+    // 每个向量保留同一批标签和编辑器。按实际可用宽度切换排列方向。
+    vectors: Vec<(Id, usize)>,
     pub draft_error: bool,
 }
 
@@ -118,6 +120,7 @@ impl Form {
             events,
             looks: HashMap::new(),
             bounds: None,
+            vectors: Vec::new(),
             draft_error: false,
         };
         form.decorate(title, Face::Title, Some(Icon::Details));
@@ -223,6 +226,23 @@ impl Form {
         Ok(())
     }
     pub fn layout(&self, t: &mut Tree, m: &Model) -> Result<(), String> {
+        // 修改任一布局会使几何失效，先收集确实需要换向的行。
+        let mut changes = Vec::new();
+        for &(row, axes) in &self.vectors {
+            if let Some(g) = t.geometry(row) {
+                let mut spec = t.layout_spec(row)?;
+                // 36 的轴名、两处 8 的间隙，数值至少留 44。
+                let flow = if g.bounds.size()[0] + 8. < axes as f64 * 96. {
+                    Flow::Column
+                } else {
+                    Flow::Row
+                };
+                if flow != spec.flow {
+                    spec.flow = flow;
+                    changes.push((row, spec));
+                }
+            }
+        }
         if let (Some(id), Subject::Control { id: target, .. }) = (self.bounds, &m.subject) {
             if let Some(g) = t.geometry(*target) {
                 let [x, y] = g.bounds.min;
@@ -233,6 +253,9 @@ impl Form {
                     format!("X {x:.1}    Y {y:.1}    W {w:.1}    H {h:.1}"),
                 )?;
             }
+        }
+        for (row, spec) in changes {
+            t.set_layout(row, spec)?;
         }
         for group in &self.groups {
             group.sync(t)?;
@@ -346,7 +369,9 @@ impl Builder<'_> {
             let count = values::count(v);
             let dest = if count > 1 {
                 let body = self.form.group(self.t, parent, &caption)?;
-                run(self.t, body)?
+                let row = run(self.t, body)?;
+                self.form.vectors.push((row, count));
+                row
             } else {
                 parent
             };
@@ -381,7 +406,12 @@ impl Builder<'_> {
             self.t.mount(parent, control)?
         } else {
             let vector = values::count(v) > 1;
-            let row = if vector { parent } else { run(self.t, parent)? };
+            let row = run(self.t, parent)?;
+            if vector {
+                let mut spec = self.t.layout_spec(row)?;
+                spec.width = Length::Fill(1.);
+                self.t.set_layout(row, spec)?;
+            }
             let label = self.t.mount(row, Label::new(name))?;
             size(
                 self.t,

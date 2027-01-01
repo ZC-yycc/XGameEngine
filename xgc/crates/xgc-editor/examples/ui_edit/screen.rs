@@ -268,6 +268,8 @@ impl Screen {
             }
         }
         if let Some(ui) = &mut self.panel {
+            // 更换选择后让新面板在首帧就按可用宽度决定向量方向。
+            t.layout(self.size, self.scale, theme, &mut measure)?;
             ui.sync(t, Some(&mut self.state))?;
         }
         let world = self.view();
@@ -303,6 +305,19 @@ impl Screen {
             }
         }
         t.layout(self.size, self.scale, theme, &mut measure)?;
+        if let Some(panel) = &self.panel {
+            // 430 宽的检查器可让四个轴同行，拖动开始和结束都不应使其换行。
+            let field = |axis| {
+                t.geometry(panel.editor("rotation", axis).unwrap())
+                    .unwrap()
+                    .bounds
+            };
+            let y = field(0).min[1];
+            for axis in 0..4 {
+                assert_eq!(field(axis).min[1], y);
+                assert!(field(axis).size()[0] >= 44.);
+            }
+        }
         Ok(())
     }
 }

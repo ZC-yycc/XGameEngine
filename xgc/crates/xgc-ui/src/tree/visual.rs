@@ -44,6 +44,7 @@ struct Cursor {
 }
 
 enum Op {
+    Viewport(usize),
     Box(Rect, Color),
     Stroke([f32; 2], [f32; 2], f32, Color),
     Icon(Rect, Icon, Color),
@@ -59,7 +60,7 @@ impl<'a> ControlPainter<'a> {
         }
     }
 
-    pub fn draw<'f, 's>(
+    pub fn draw<'f, 's: 'f>(
         &'f mut self,
         tree: &mut WidgetTree,
         painter: &Painter,
@@ -85,6 +86,7 @@ impl<'a> ControlPainter<'a> {
             cursor: None,
         };
         frame.push(Op::Box(clip.into(), theme.colors.canvas));
+        let mut images = Vec::new();
         let mut stack = vec![tree.root()];
         while let Some(id) = stack.pop() {
             let g = tree
@@ -94,7 +96,13 @@ impl<'a> ControlPainter<'a> {
                 continue;
             }
             frame.clip = g.visible;
-            frame.control(tree, id, g, look(id))?;
+            let style = look(id);
+            frame.control(tree, id, g, style)?;
+            if let Some(image) = style.viewport {
+                frame.clip = g.visible;
+                frame.push(Op::Viewport(images.len()));
+                images.push(image);
+            }
             stack.extend(tree.children(id)?.iter().rev().copied());
         }
         if let Some(menu) = tree.menu_layout() {
@@ -108,6 +116,7 @@ impl<'a> ControlPainter<'a> {
         for (clip, op) in frame.ops {
             let mut outcome = Ok(());
             list.clipped(clip, |out| match op {
+                Op::Viewport(i) => out.viewport(clip, images[i]),
                 Op::Box(r, c) => out.rect(r, c),
                 Op::Stroke(a, b, w, c) => out.line(a, b, w, c),
                 Op::Icon(r, icon, c) => out.icon(r, icon, c),

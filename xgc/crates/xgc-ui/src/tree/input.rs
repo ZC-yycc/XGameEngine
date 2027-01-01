@@ -3,6 +3,7 @@
 use super::{WidgetId, WidgetTree};
 use crate::layout::{Damage, Hit, Part};
 
+mod branch;
 mod fields;
 mod keys;
 mod menu;
@@ -108,6 +109,7 @@ pub(super) struct State {
     focus: Option<WidgetId>,
     popup: Option<Popup>,
     draft: Option<Draft>,
+    inactive: branch::Inactive,
     capture: Option<pointer::Press>,
     clicks: Clicks<Hit>,
     shortcuts: Vec<(Key, ModifiersState, WidgetId)>,
@@ -211,7 +213,7 @@ impl WidgetTree {
     fn available(&self, mut id: WidgetId) -> bool {
         let mut found = false;
         while let Ok(n) = self.node(id) {
-            if !n.properties.interactive() {
+            if !n.properties.interactive() || self.input.inactive.branches.contains(&id) {
                 return false;
             }
             found |= id == self.scope();
@@ -291,6 +293,7 @@ impl WidgetTree {
         }
         self.input.focus = next;
         if let Some(id) = next {
+            self.input.draft = self.input.inactive.drafts.remove(&id);
             self.queue(id, Damage::PAINT);
             self.send(body(id), Action::Focus(true));
         }
@@ -306,6 +309,7 @@ impl WidgetTree {
         while let Some(id) = stack.pop() {
             let Ok(n) = self.node(id) else { continue };
             if !n.properties.interactive()
+                || self.input.inactive.branches.contains(&id)
                 || self.geometry(id).is_none_or(|g| {
                     g.visible
                         .min
@@ -422,7 +426,14 @@ impl WidgetTree {
         if self.focused().is_some_and(|id| self.within(root, id)) {
             self.set_focus(None);
         }
-        self.input.clicks = Clicks::default();
+        // 容器切换正文时，标题等其他子树的连击仍属于同一目标。
+        if self
+            .input
+            .clicks
+            .latest_matches(|h| self.within(root, h.widget))
+        {
+            self.input.clicks = Clicks::default();
+        }
     }
 
     pub(super) fn refresh_input(&mut self, id: WidgetId) {
