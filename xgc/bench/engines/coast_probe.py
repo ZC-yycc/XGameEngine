@@ -165,14 +165,24 @@ def capture(root, exe, surface, count, trials, key, layers=False, final_hdr=Fals
 def compare(source, reference):
     meta, *trials = map(json.loads, reference.read_text(encoding="utf8").splitlines())
     count = meta["bodies"]
-    refs = [t["rgba_sha256"] for t in trials if "rgba_sha256" in t]
-    if (not meta["identical"] or not meta["surface_all"] or len(refs) != len(meta["binaries"])
-            or not refs or set(refs[0]) != KEYS or any(r != refs[0] for r in refs)):
-        raise ValueError("短测对照不一致")
     rows = list(map(json.loads, source.read_text(encoding="utf8").splitlines()))
     if not rows:
         raise ValueError("没有诊断记录")
     first = rows[0]
+    shots_by_side = [t for t in trials if "rgba_sha256" in t]
+    if shots.filter_pair(meta):
+        # 两种过滤有意改变阴影，复现诊断只能使用被测程序自己的正式画面。
+        if (first["program"] not in meta["binaries"] or len(shots_by_side) != 2
+                or {r["side"] for r in shots_by_side} != set(meta["binaries"])
+                or any(set(r["rgba_sha256"]) != KEYS for r in shots_by_side)):
+            raise ValueError("缺少同程序阴影过滤对照")
+        reference_images = next(r["rgba_sha256"] for r in shots_by_side if r["side"] == first["program"])
+    else:
+        refs = [t["rgba_sha256"] for t in shots_by_side]
+        if (not meta["identical"] or not meta["surface_all"] or len(refs) != len(meta["binaries"])
+                or not refs or set(refs[0]) != KEYS or any(r != refs[0] for r in refs)):
+            raise ValueError("短测对照不一致")
+        reference_images = refs[0]
     if "final_hdr" in first and first["program"] not in meta["binaries"]:
         raise ValueError("尾帧诊断需要对应的正式实窗程序")
     if meta["binaries"].get(first["program"], first["sha256"]) != first["sha256"]:
@@ -220,7 +230,7 @@ def compare(source, reference):
             for k in ("lit", "restored"):
                 if layers[k] != row["planes"]["hdr"][1]:
                     changed.append(k + "-vs-game")
-        images = sorted(k for k in KEYS if row["rgba_sha256"][k] != refs[0][k])
+        images = sorted(k for k in KEYS if row["rgba_sha256"][k] != reference_images[k])
         changes.append((frames, int(row["device"].split("threads=")[-1]), changed, images))
     return changes
 

@@ -44,14 +44,18 @@ def verify(pair, paths):
     header, *data = map(json.loads, pair.read_text().splitlines())
     count, layout = header["bodies"], header["layout"]
     names = list(header["binaries"])
-    if (not header["identical"] or not header["surface_all"] or header["rounds"] != 5
+    filtering = shots.filter_pair(header)
+    if (not (header["identical"] or filtering) or not header["surface_all"] or header["rounds"] != 5
             or len(names) != 2 or len(set(header["binaries"].values())) != 2
             or len(paths) != 2 or header["plan"] != shots.plan(count)):
         raise ValueError("需要两份使用相同材质的交替短测记录")
     images = {r["side"]: r["rgba_sha256"] for r in data if "rgba_sha256" in r}
-    if (set(images) != set(names) or images[names[0]] != images[names[1]]
-            or set(images[names[0]]) != probe.KEYS):
-        raise ValueError("正式回读未对齐")
+    if set(images) != set(names) or any(set(value) != probe.KEYS for value in images.values()):
+        raise ValueError("正式回读缺失")
+    changed = {k for k in probe.KEYS if images[names[0]][k] != images[names[1]][k]}
+    expected_changes = {k for k in probe.KEYS if not k.startswith("0-")} if filtering else set()
+    if changed != expected_changes:
+        raise ValueError("变化必须局限于显式过滤对照的有阴影图像")
     clear = hashlib.sha256(struct.pack("<f", 1.) * 1024**2).hexdigest()
     reference = {}
     for side, path in zip(names, paths, strict=True):
@@ -91,9 +95,17 @@ def verify(pair, paths):
                 elif (not 0 < layer["covered"] <= 1024**2 or layer["sha256"] == clear
                       or not 0 <= layer["nearest"] < 1):
                     raise ValueError("有效级联丢失")
-            result = (planes, layers, coverage)
-            if result != reference.setdefault(key, result):
-                raise ValueError("两版的场景输入、深度或 HDR 不一致")
+            other, passes, depth = reference.setdefault(key, (planes, layers, coverage))
+            changed_planes = {k for k in planes if planes[k] != other[k]}
+            altered = filtering and side == names[1]
+            if coverage != depth or changed_planes != ({"hdr"} if altered else set()):
+                raise ValueError("两版的场景输入、深度或 HDR 不符")
+            if key == KEYS[0]:
+                changed_passes = {k for k in layers if layers[k] != passes[k]}
+                if changed_passes != ({"lit", "direct", "restored"} if altered else set()):
+                    raise ValueError("分层变化必须局限于开启阴影的直接光")
+            elif layers != passes:
+                raise ValueError("两版额外分层不一致")
     return [tuple(layer["covered"] for layer in coverage["layers"]) for _, _, coverage in reference.values()]
 
 
@@ -213,7 +225,8 @@ def compare(pair, device):
     header, *runs = map(json.loads, pair.read_text().splitlines())
     meta, *timed = map(json.loads, device.read_text().splitlines())
     sides = list(header["binaries"])
-    if (len(sides) != 2 or header["rounds"] != 5 or not header["identical"]
+    if (len(sides) != 2 or header["rounds"] != 5
+            or not (header["identical"] or shots.filter_pair(header))
             or not header["surface_all"] or header != {
                 k: v for k, v in meta.items() if k not in ("phases", "shadow_labels")}):
         raise ValueError("计时探针和正式配对配置不一致")

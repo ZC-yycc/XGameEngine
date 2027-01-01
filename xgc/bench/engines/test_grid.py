@@ -19,6 +19,9 @@ import origin_route
 import run
 import save_phases
 import save_window
+import dynamic_pairs
+import shadow_filter
+import shadow_motion
 import shadow_sweep
 import shadow_regions
 import stability
@@ -2068,6 +2071,218 @@ class GridTests(unittest.TestCase):
         self.assertEqual(now["shadow"]["channels"], 6)
         self.assertEqual(now["shadow"]["change"], 510 * 6)
         self.assertEqual(now["rest"]["change"], 510 * 3)
+
+    def test_shadow_filter_and_temporal_origin_history(self):
+        source = EVIDENCE / "shadow-filter/origin.jsonl"
+        records = list(map(json.loads, source.read_text().splitlines()))
+        self.assertEqual(len({(r["adapter"], r["backend"]) for r in records}), 1)
+        for row, (tag, x, z) in zip(records, ((stage, a, b) for stage in ("jg", "jh")
+                                             for a, b in ((0, 0), (781, -782))), strict=True):
+            self.assertEqual(row["tag"], tag)
+            self.assertEqual(row["home"], {"x": x, "z": z})
+            frames = row["frames"]
+            self.assertEqual([r["frame"] for r in frames], list(range(32)))
+            for r in frames:
+                self.assertEqual(len(r["hashes"]), 2)
+                self.assertEqual(len(r["hdr_sha256"]), 2)
+                self.assertTrue(all(len(v) == 64 for v in r["hashes"] + r["hdr_sha256"]))
+                self.assertGreaterEqual(r["hdr_peak"], abs(r["hdr_row"][0]-r["hdr_row"][1]))
+                self.assertGreaterEqual(r["peak"], abs(r["output"][0]-r["output"][1]))
+            for field, name in (("total", "spatial"), ("motion", "motion")):
+                self.assertEqual(row[name], max(r[field] for r in frames)/(256*144*3))
+                self.assertLess(row[name], 0.05)
+            peak = max(r["peak"] for r in frames)
+            if tag == "jg" and x:
+                self.assertEqual(peak, 28)
+                self.assertEqual(frames[-1]["output"], [169, 141])
+            else:
+                self.assertLessEqual(peak, 16)
+
+    def test_terrace_shadow_filter_diagnostics(self):
+        root = EVIDENCE / "shadow-filter"
+        for kind in ("depth", "final"):
+            stem = f"jf-terraces-{kind}"
+            path = root / f"{stem}.jsonl"
+            control = root / "jf-terraces-pair.jsonl"
+            changes = coast_probe.compare(path, control)
+            rows = list(map(json.loads, path.read_text().splitlines()))
+            delta = json.loads((root / f"{stem}-hdr.json").read_text())
+            self.assertEqual([(n, t) for n, t, _, _ in changes], [(100, 8), (6000, 8)])
+            for i, row in enumerate(rows):
+                self.assertEqual(row["program"], "grid-jf")
+                if kind == "depth":
+                    self.assertEqual(row["key"], "1024-3")
+                    for k in ("frame", "instances", "casters", "depth"):
+                        self.assertEqual(row["planes"][k], rows[0]["planes"][k])
+                    self.assertEqual(delta["hashes"][i], row["planes"]["hdr"][1])
+                else:
+                    self.assertEqual(delta["hashes"][i], row["final_hdr"][2])
+            self.assertEqual(delta["hashes"][0] != delta["hashes"][1], bool(delta["pixels"]))
+            for x, y, channel, bits, values in delta["pixels"]:
+                self.assertTrue(0 <= x < 1280 and 0 <= y < 720)
+                self.assertIn(channel, "RGBA")
+                self.assertNotEqual(*bits)
+                self.assertEqual(values, [struct.unpack("<e", struct.pack("<H", v))[0] for v in bits])
+
+    def test_shadow_filter_trace_keeps_full_replay(self):
+        root = EVIDENCE / "shadow-filter"
+        trace = root / "jf-coast-tail.jsonl"
+        coast_trace.verify_replay(root / "jf-coast-pair.jsonl", trace)
+        result = coast_trace.analyze(trace, shadows=True)
+        self.assertEqual(list(result), ["grid-jf"])
+        self.assertEqual(len(result["grid-jf"]), 6000)
+        baseline = json.loads((root / "jf-coast-long.jsonl").read_text().splitlines()[-1])
+        probe = json.loads(trace.read_text().splitlines()[-1])
+        self.assertEqual(probe["shadow_work"], baseline["shadow_work"])
+
+    def test_shadow_filter_shares_single_model_controls(self):
+        root = EVIDENCE / "shadow-filter"
+        programs = json.loads((root / "jf-interleaved-pair.jsonl").read_text().splitlines()[0])["binaries"]
+        images = {}
+        for count in (100000, 175000, 200000):
+            header = self.check_dynamic(f"shadow-filter/jf-grid-{count}", list(programs),
+                                        1 if count == 100000 else 8, count, images)
+            self.assertEqual(header["binaries"], programs)
+            self.assertEqual(header["default_threads"], count == 100000)
+            _, *samples = map(json.loads, (EVIDENCE / "rigid-packing" /
+                                           f"jc-grid-{count}.jsonl").read_text().splitlines())
+            for row in samples:
+                if "case" in row:
+                    self.assertEqual(images[row["case"]], row["png_sha256"])
+
+    def test_balanced_dynamic_pairs_replay_the_previous_two_binaries(self):
+        root = EVIDENCE / "shadow-filter"
+        ref = EVIDENCE / "rigid-packing/jc-grid-175000.jsonl"
+        head, *original = map(json.loads, ref.read_text().splitlines())
+        image = next(r["png_sha256"] for r in original if r.get("case") == dynamic_pairs.KEY)
+        for mode in ("plain", "trace"):
+            path = root / f"je-175-{mode}.jsonl"
+            meta, *rows = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(meta["binaries"], head["binaries"])
+            self.assertEqual(meta["trace"], mode == "trace")
+            self.assertTrue(all(r["png_sha256"] == image for r in rows))
+            pairs = dynamic_pairs.verify(path)
+            self.assertEqual([len(a) for a in pairs.values()], [10, 10])
+            with tempfile.TemporaryDirectory() as tmp:
+                invalid = Path(tmp) / "order.jsonl"
+                rows[0], rows[1] = rows[1], rows[0]
+                invalid.write_text("\n".join(map(json.dumps, [meta, *rows])))
+                with self.assertRaises(ValueError):
+                    dynamic_pairs.verify(invalid)
+
+    def test_default_shadow_filter_keeps_depth_and_material_inputs(self):
+        root = EVIDENCE / "shadow-filter"
+        old = EVIDENCE / "rigid-packing"
+        programs = {}
+        for scene in ("interleaved", "terraces", "coast"):
+            old_depth = old / f"jc-{scene}-view.jsonl"
+            original = json.loads((old / f"jc-{scene}-regions.json").read_text())
+            before = f"jd-{scene}-before"
+            base = {"grid-jc": original["sha256"]}
+            images, _, errors = self.check_shadow_windows(
+                f"shadow-filter/{before}", list(base), base, 24336, 5, "coast")
+            coast_trace.analyze(root / f"{before}.jsonl", device=True)
+            self.assertEqual(images, original["rgba_sha256"])
+            for tag in ("je", "jf"):
+                stem = f"{tag}-{scene}"
+                names = ["grid-jc", "grid-" + tag]
+                pair = root / f"{stem}-pair.jsonl"
+                header = json.loads(pair.read_text().splitlines()[0])
+                self.assertTrue(window_shadows.filter_pair(header))
+                self.assertEqual(header["layout"], scene)
+                self.assertEqual(list(header["binaries"]), names)
+                for name, sha in header["binaries"].items():
+                    self.assertEqual(programs.setdefault(name, sha), sha)
+                for mode in ("pair", "device"):
+                    self.check_shadow_windows(f"shadow-filter/{stem}-{mode}", names,
+                                              header["binaries"], 24336, 5, "coast",
+                                              surface_all=True, quality_change=True)
+                device = root / f"{stem}-device.jsonl"
+                cascade_views.compare(pair, device)
+                view = root / f"{stem}-view.jsonl"
+                cascade_views.verify(pair, [old_depth, view])
+                if scene == "interleaved":
+                    layers = list(map(json.loads, view.read_text().splitlines()))
+                    with tempfile.TemporaryDirectory() as tmp:
+                        invalid = Path(tmp) / "bad.jsonl"
+                        for row, values in ((layers[0]["layers"], {"open": "0" * 64}),
+                                            (layers[1]["planes"], {"frame": [1008, "1" * 64]})):
+                            with patch.dict(row, values), self.assertRaises(ValueError):
+                                invalid.write_text("\n".join(map(json.dumps, layers)))
+                                cascade_views.verify(pair, [old_depth, invalid])
+                regions = json.loads((root / f"{stem}-regions.json").read_text())
+                control = regions["grid-jc"]["grid-jc"]
+                self.assertEqual(control["records"], original["records"])
+                self.assertEqual(control["scores"], errors)
+                values = shadow_filter.verify(pair, regions)
+                if tag == "jf":
+                    long_run = f"{stem}-long"
+                    self.check_shadow_windows(f"shadow-filter/{long_run}", names[-1:],
+                                              {names[-1]: programs[names[-1]]},
+                                              24336, 1, "coast", frames=6000)
+                    if scene == "terraces":
+                        with self.assertRaisesRegex(ValueError, "3 张"):
+                            coast_trace.verify_replay(pair, root / f"{long_run}.jsonl")
+                        capture = json.loads((root / f"{long_run}.jsonl").read_text().splitlines()[1])
+                        short = regions[names[1]][names[1]]["rgba_sha256"]
+                        long_images = capture["rgba_sha256"]
+                        changed = {k: [digest, long_images[k]] for k, digest in short.items()
+                                   if digest != long_images[k]}
+                        delta = json.loads((root / "jf-terraces-diff.json").read_text())
+                        self.assertEqual(changed, {k: v["hashes"] for k, v in delta.items()})
+                        self.assertEqual(set(delta), {"512-3", "1024-3", "4096-3"})
+                        for record in delta.values():
+                            self.assertEqual(record["pixels"], [[719, 150, "B", 35, 34]])
+                    else:
+                        coast_trace.verify_replay(pair, root / f"{long_run}.jsonl")
+                for ref in names:
+                    baseline, current = (values[ref, name] for name in names)
+                    if tag == "jf":
+                        for metric in ("mae", "motion"):
+                            self.assertLessEqual(current[1024, "shadow"][metric],
+                                                 0.9 * baseline[1024, "shadow"][metric])
+                            self.assertLessEqual(current[1024, "rest"][metric],
+                                                 baseline[1024, "rest"][metric])
+                    for size in (512, 1024):
+                        before, after = (window_shadows.totals(regions[ref][s]["scores"], size)
+                                         for s in names)
+                        self.assertTrue(all(b < a for a, b in zip(before, after, strict=True)))
+                        for metric in ("mae", "motion"):
+                            self.assertLess(current[size, "shadow"][metric],
+                                            baseline[size, "shadow"][metric])
+                row = regions[names[1]][names[1]]["records"]["512-1"]["rest"]
+                with patch.dict(row, change=row["change"]+1), self.assertRaises(ValueError):
+                    shadow_filter.verify(pair, regions)
+
+    def test_shadow_motion_uses_same_surface_history_and_both_references(self):
+        root = EVIDENCE / "shadow-filter"
+        reference = None
+        for tag in ("je", "jf"):
+            path = root / f"{tag}-motion.jsonl"
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            counts, scores = shadow_motion.summarize(path)
+            self.assertEqual(sum(counts), sum(r["visible"] for r in rows[1:]))
+            self.assertGreater(counts[0], 0.9 * sum(counts))
+            common = (head, [(r["counts"], r["missed"],
+                              {k: h for k, h in r["hashes"].items() if k.startswith("before-")})
+                             for r in rows])
+            if reference is not None:
+                self.assertEqual(common, reference)
+            reference = common
+            for ref in shadow_motion.SIDES:
+                for size in shadow_motion.SIZES:
+                    for metric in ("mae", "reprojected", "screen", "p99", "peak"):
+                        self.assertLess(scores[f"{ref}/after-{size}"][metric],
+                                        scores[f"{ref}/before-{size}"][metric])
+            with tempfile.TemporaryDirectory() as tmp:
+                invalid = Path(tmp) / "bad.jsonl"
+                for record, override in ((rows[7], {"frame": 9}),
+                                         (rows[8]["hashes"], {"after-0": "0" * 64}),
+                                         (rows[9], {"counts": [0, 0, 0, 0]})):
+                    with patch.dict(record, override):
+                        invalid.write_text("\n".join(map(json.dumps, [head, *rows])))
+                        with self.assertRaises(ValueError):
+                            shadow_motion.summarize(invalid)
 
     def test_shadow_region_distributions_restore_global_errors(self):
         root = EVIDENCE / "rigid-packing"

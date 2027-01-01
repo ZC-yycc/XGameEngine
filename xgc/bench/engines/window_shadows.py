@@ -89,8 +89,20 @@ def check_cascades(layout, steps, count, frames):
             raise ValueError("级联绘制与实际剔除量不符")
 
 
-def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False):
-    if surface_all and (surface is None or not identical or len(programs) < 2):
+def filter_pair(meta):
+    """仅明确标记的同材质双程序允许阴影过滤变化。"""
+    return (meta.get("comparison") == "shadow_filter" and not meta["identical"]
+            and meta["surface_all"] and meta["surface_sha256"] and len(meta["binaries"]) == 2
+            and meta["rounds"] == 5 and meta.get("layout") in ("terraces", "interleaved", "coast"))
+
+
+def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
+            shadow_filter=False):
+    if shadow_filter:
+        if (identical or not surface_all or len(programs) != 2 or rounds != 5
+                or os.environ.get("XGC_GRID_LAYOUT") not in ("terraces", "interleaved", "coast")):
+            raise ValueError("阴影过滤对照限同材质、指定布局、两版五轮")
+    if surface_all and (surface is None or not (identical or shadow_filter) or len(programs) < 2):
         raise ValueError("同材质对照需要指定作者输入、至少两份程序并检查画面一致")
     if long_run:
         if len(programs) != 1 or rounds != 1:
@@ -117,6 +129,7 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
         record(binaries=hashes, plan=cases, identical=identical, rounds=rounds,
                surface_sha256=shader, threads=8, bodies=count, receivers=1, models=3,
                materials=8, cascades=4, resolution=1024, surface_all=surface_all,
+               **({"comparison": "shadow_filter"} if shadow_filter else {}),
                **({"layout": layout} if layout else {}))
         for r in range(1, rounds + 1):
             for name in (paths if r % 2 else reversed(paths)):
@@ -155,7 +168,8 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
                     raise ValueError("无阴影画面发生变化")
                 if name not in scores:
                     scores[name] = score(batch, folder / f"1-{base}", count)
-                    record(side=name, rgba_sha256=shots, errors=scores[name])
+                    record(side=name, rgba_sha256=shots, errors=scores[name],
+                           **({"own_errors": score(batch, batch, count)} if shadow_filter else {}))
                 data = (batch / f"{key}.csv").read_text().splitlines()
                 dt, update = zip(*(map(int, l.split(",")) for l in data[1:]))
                 workers = json.loads((batch / f"{key}.workers").read_text())
@@ -193,6 +207,7 @@ if __name__ == "__main__":
     length.add_argument("--long", action="store_true", help="单进程独立测满 6,000 帧")
     parser.add_argument("--surface", type=Path, help="末项程序加载指定的可信 WGSL 或项目材质样例目录")
     parser.add_argument("--surface-all", action="store_true", help="所有对照程序读取相同的作者材质")
+    parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动，固定首版参考并另记各版自身误差")
     opts = parser.parse_args()
     measure(opts.folder, opts.programs, opts.count, opts.identical,
-            1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all)
+            1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter)

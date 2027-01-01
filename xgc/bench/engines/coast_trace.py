@@ -45,7 +45,8 @@ def verify_replay(short, long_run):
     config = ("threads", "bodies", "receivers", "models", "materials", "cascades",
               "resolution", "surface_sha256")
     if (ref.get("layout") != meta.get("layout")
-            or any(ref[k] != meta[k] for k in config) or not ref["identical"] or not ref["surface_all"]
+            or any(ref[k] != meta[k] for k in config) or not ref["surface_all"]
+            or not (ref["identical"] or window_shadows.filter_pair(ref))
             or ref["rounds"] < 5 or ref["plan"] != window_shadows.plan(count)
             or meta["plan"] != window_shadows.plan(count, 6000) or meta["rounds"] != 1
             or len(meta["binaries"]) != 1 or not meta["identical"]):
@@ -75,13 +76,15 @@ def verify_replay(short, long_run):
     changed = sorted(k for k in keys if a[k] != b[k])
     if changed:
         raise ValueError(f"{len(changed)} 张长测回读与短测不一致，阴影尺寸和相位 {changed}")
-    if before["errors"] != after["errors"]:
+    key = "own_errors" if window_shadows.filter_pair(ref) else "errors"
+    if before[key] != after["errors"]:
         raise ValueError("空间或帧间误差不符")
     frames = data[0]["frame_us"]
     return [sum(t*60 > 1_000_000 for t in frames[i:i+1000]) for i in range(0, len(frames), 1000)]
 
 
-def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False):
+def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False,
+            shadow_filter=False):
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
     if long_run and (device or len(programs) != 1):
@@ -96,8 +99,9 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
             shadows = True
         if device:
             os.environ["XGC_GRID_DEVICE"] = "1"
-        window_shadows.measure(root, programs, count, True, 1 if long_run else 5, surface,
-                               long_run=long_run, surface_all=len(programs) == 2)
+        window_shadows.measure(root, programs, count, not shadow_filter, 1 if long_run else 5, surface,
+                               long_run=long_run, surface_all=len(programs) == 2,
+                               shadow_filter=shadow_filter)
     key = f"{count}-3"
     with (root / "profile.jsonl").open("x", encoding="utf8", newline="\n") as out:
         for line in (root / "samples.jsonl").read_text(encoding="utf8").splitlines():
@@ -171,7 +175,7 @@ def analyze(source, *, shadows=False, device=False):
         raise ValueError("需要八段阴影计时")
     programs = list(head["binaries"])
     if (len(programs) not in (1, 2) or head["surface_all"] != (len(programs) == 2)
-            or not head["identical"] or not head["surface_sha256"]):
+            or not (head["identical"] or window_shadows.filter_pair(head)) or not head["surface_sha256"]):
         raise ValueError("须为单份基线或同材质、同画面的程序配对")
     order = [(i, p) for i in range(1, rounds+1) for p in (programs if i % 2 else reversed(programs))]
     samples = {p: [] for p in programs}
@@ -236,6 +240,7 @@ if __name__ == "__main__":
     parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
     parser.add_argument("--device", action="store_true", help="同时记录 GPU 时间戳和队列提交")
     parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
+    parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
     parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
     args = parser.parse_args()
     if args.long and not args.programs:
@@ -247,7 +252,7 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if args.programs:
         capture(path, args.programs, args.surface, args.count, args.shadows or args.device,
-                args.device, args.long, args.packing)
+                args.device, args.long, args.packing, args.shadow_filter)
         path = path / "profile.jsonl"
     report(analyze(path, shadows=args.shadows or args.packing, device=args.device))
     if args.packing:

@@ -1078,6 +1078,38 @@ foreach ($count in 100000,175000,200000) {
 
 `shadow_regions.py` 对候选进程的 16 张 RGBA 先核对正式摘要，再按同相位 4096 档与关投影图的 RGB 最大通道差 ≥ 8 划区。每相位分别存区内外通道绝对差的完整直方图，按相邻两相位的区域并集和补集分拆帧差。两区合并须逐项还原全图计数、绝对差、平方差和相邻相位残差。省略 `--frames` 时从配对记录和保存的直方图重算结果。
 
+### 方向光双参考与连续镜头
+
+[硬阴影证据](evidence/shadow-filter)保留改前设备记录、无插桩短测、独立设备计时、深度分层、区域直方图、逐帧重投影和单模型双向对照。以下命令从 `xgc/` 运行。实窗沿用独占测量，两个程序须从各自提交构建。每次采集使用空目标路径。三种布局分别设为 `interleaved`、`terraces`、`coast`。相同材质及贴图加载到两端。正式短测与设备探针各自交替五对，不能混用时间。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+$surface = 'crates/xgc-render/examples/coast'
+python -B -X utf8 bench/engines/window_shadows.py $pair $before $after --shadow-filter --rounds 5 --surface-all --surface $surface --count 24336
+python -B -X utf8 bench/engines/coast_trace.py $device --programs $before $after --shadow-filter --device --surface $surface --count 24336
+python -B -X utf8 bench/engines/cascade_views.py $view --exe $after --layout $env:XGC_GRID_LAYOUT --surface $surface --count 24336
+python -B -X utf8 bench/engines/shadow_filter.py "$pair/samples.jsonl" $regions --capture
+python -B -X utf8 bench/engines/window_shadows.py $long $after --identical --long --surface $surface --count 24336
+```
+
+`--shadow-filter` 仅接受同材质的两程序五轮，固定首版 4096² 计算 `errors`，另存自身参考的 `own_errors` 用于长测对齐。[区域校验](engines/shadow_filter.py)再将末版 4096² 用于两版，分别以该参考和关闭阴影图的 RGB 最大通道差至少 8 划区，时间统计取相邻区域并集。保留区外误差。关闭阴影帧、主实例、投射体、光照参数、深度层、材质属性、环境光和无阴影直接光仍须相同。常规性能改动继续使用 `--identical`。
+
+[相机序列](engines/shadow_motion.py)在两个构建下分别设置 `XGC_SHADOW_TRACK=1` 与 `XGC_SHADOW_SWEEP` 为各自的新输出目录，运行 `cargo test --locked --release -p xgc-render --test shadow_sweep`。313 个姿态包含原 25 个姿态。离线采集另需 NumPy，复核归档不依赖它。
+
+```powershell
+python -B -X utf8 bench/engines/test_shadow_motion.py
+python -B -X utf8 bench/engines/shadow_motion.py $motion --capture $oldTrack $newTrack
+python -B -X utf8 bench/engines/shadow_motion.py $motion
+```
+
+每帧留存八张原始 RGBA 的摘要，以两版 2048² 分别为共同参考。矩阵按列存储。对无阴影图的非黑像素，从相机像素中心逆投影到静态盒体，再投影至前帧。四邻域同面才计算同点残差。其余分为最近点同面但邻域跨界、最近点异面或未命中、视锥外。异面可能包括刚显露的表面，不能全部视为去遮挡。第 0 帧只存全图 RGB 绝对差总和，后续 `scores` 依次为全图总和、四区总和、同点有符号残差经双线性重投影后的变化绝对值总和、原屏幕位置的残差变化总和。每项分别除以对应像素数的三倍。连续镜头不计时。
+
+[单模型复测](engines/dynamic_pairs.py)另起独占窗口并清除上述环境变量。用 `python -B -X utf8 bench/engines/dynamic_pairs.py $plain --programs $before $after` 采集十对 8 线程 17.5 万动态物体，各 24 帧预热、100 帧采样。再换新目录加 `--trace` 采集独立分段。正逆序各五对，单独传入已有的 `samples.jsonl` 可复算。两轮全量上传后，每帧仅上传 16 字节乘实体数的位置流。
+
+若长测出现尖峰，另用 `coast_trace.py $trace --programs $after --long --shadows --surface $surface --count 24336` 保留 6,000 帧 CPU 分段。若回读不一致，用 `coast_probe.py $probe "$pair/samples.jsonl" --exe $after --surface $surface --runs 100/8 6000/8 --key 1024-3` 逐层检查，再换目录把 `--key 1024-3` 改为 `--final-hdr`，仅在 16 张图全部呈现之后读取 4096² 的最后一帧。两命令的脚本路径均相对 `bench/engines/`，与原程序使用相同布局。诊断进程不代替正式样本，程序必须按自身摘要和同侧回读比对。
+
+跨原点回归在两个版本使用同一份 [shadows.rs](../crates/xgc-render/tests/shadows.rs) 采集夹具。分别将 `XGC_ORIGIN_PROBE` 指向已建好的空目录，运行 `cargo test --locked --release -p xgc-render --test shadows moving_origin -- --nocapture` 并保留 UTF-8 日志。改前超过峰值门槛时测试返回非零，必须保留两处原点的完整记录。用 `python -B -X utf8 bench/engines/origin_history.py $record --before $oldFolder $oldLog --after $newFolder $newLog` 从 128 对 HDR 与显示结果复算两版各 64 帧的误差，需 NumPy。关闭采集后正常验证仍用原峰值上限 16。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

@@ -26,7 +26,7 @@ def read_points(path, key, frames):
         rows[frame].append((name, at))
     result = []
     for frame, row in enumerate(rows):
-        expected = MOVING if frame and key == "200000-1" else COMMON
+        expected = MOVING if frame and key.endswith("-1") else COMMON
         if [k for k, _ in row] != expected:
             raise ValueError((key, frame, row))
         start, elapsed = 0, []
@@ -46,7 +46,7 @@ def validate(row):
     if len(steps) != WARM + len(times) or row["draws"] != (3 if key.endswith("-3") else 1):
         raise ValueError(key)
     for i, values in enumerate(steps):
-        expected = MOVING if i and key == "200000-1" else COMMON
+        expected = MOVING if i and key.endswith("-1") else COMMON
         if len(values) != len(expected) or min(values) < 0:
             raise ValueError((key, i))
     for values, frame, update in zip(steps[WARM:], times, row["update_us"], strict=True):
@@ -61,7 +61,7 @@ def summarize(row):
     key = row["case"]
     times = row["frame_us"]
     steps = row["phase_ns"][WARM:]
-    labels = MOVING if key == "200000-1" else COMMON
+    labels = MOVING if key.endswith("-1") else COMMON
     print(key, "首帧至事件泵 ms", round(sum(row["phase_ns"][0]) / 1e6, 3),
           "超时", row["late"], "P99 us", row["p99_us"])
     tail = [d for t, d in zip(times, steps, strict=True) if t >= row["p99_us"]]
@@ -69,18 +69,18 @@ def summarize(row):
         print(f"{label:12s} 中位 us {median(s)/1000:8.1f}  慢帧中位 us {median(slow)/1000:8.1f}")
 
 
-def measure(root, exe):
+def measure(root, exe, cases_plan=CASES):
     binary = digest(exe)
     PROGRAMS["xgc"] = exe.resolve()
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
-        report = run(root, "xgc", CASES, 300, 8)
+        report = run(root, "xgc", cases_plan, 300, 8)
     if binary != digest(exe):
         raise ValueError(exe)
     cases = report.pop("cases")
     with (root / "samples.jsonl").open("x", encoding="utf-8", newline="\n") as out:
         def write(**row):
             print(json.dumps(row, separators=(",", ":")), file=out)
-        write(binary=binary, plan=CASES, common=COMMON, moving=MOVING, **report)
+        write(binary=binary, plan=cases_plan, common=COMMON, moving=MOVING, **report)
         for key, sample in cases.items():
             lines = (root / f"{key}.csv").read_text().splitlines()
             dt, updates = zip(*(map(int, line.split(",")) for line in lines[1:]))

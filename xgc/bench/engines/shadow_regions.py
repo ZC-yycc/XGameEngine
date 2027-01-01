@@ -47,15 +47,16 @@ def measure(test, reference, area, previous):
     return result, (current, area)
 
 
-def inputs(pair):
+def inputs(pair, side=None):
     head, *rows = map(json.loads, pair.read_text(encoding="utf8").splitlines())
-    side = list(head["binaries"])[-1]
+    side = side or list(head["binaries"])[-1]
     images = next(r for r in rows if "errors" in r and r["side"] == side)
     return head, images
 
 
-def capture(pair, folder):
-    head, images = inputs(pair)
+def capture(pair, folder, side=None, reference=None):
+    head, images = inputs(pair, side)
+    ref_folder, ref_images = (folder, images) if reference is None else reference
     count = head["bodies"]
     records = {}
     for size in (512, 1024):
@@ -64,10 +65,11 @@ def capture(pair, folder):
             frames = []
             for res in (4096, 0, size):
                 key = f"{res}-{phase}"
-                path = folder / f"{count}-{key}.rgba"
-                if digest(path) != images["rgba_sha256"][key]:
+                source, row = (ref_folder, ref_images) if res == 4096 else (folder, images)
+                path = source / f"{count}-{key}.rgba"
+                if digest(path) != row["rgba_sha256"][key]:
                     raise ValueError(f"{key} 与正式回读不符")
-                frames.append(shots.image(folder, count, res, phase))
+                frames.append(shots.image(source, count, res, phase))
             ref, off, candidate = frames
             records[f"{size}-{phase}"], previous = measure(candidate, ref, mask(ref, off), previous)
     return dict(layout=head["layout"], threshold=THRESHOLD, program=images["side"],
@@ -84,8 +86,10 @@ def percentile(hist, p):
     raise ValueError("误差直方图为空")
 
 
-def verify(pair, data):
-    head, images = inputs(pair)
+def verify(pair, data, side=None, scores=None):
+    head, images = inputs(pair, side)
+    if scores is None:
+        scores = images.get("own_errors", images["errors"])
     if (data["layout"] != head["layout"] or data["threshold"] != THRESHOLD
             or data["program"] != images["side"] or data["sha256"] != head["binaries"][images["side"]]
             or data["rgba_sha256"] != images["rgba_sha256"]
@@ -111,7 +115,7 @@ def verify(pair, data):
                                for r in REGIONS)):
                     raise ValueError("相邻帧区域计数异常")
                 expected.append(sum(row[r]["change"] for r in REGIONS))
-            if expected != images["errors"][key]:
+            if expected != scores[key]:
                 raise ValueError("分区和无法还原全图误差")
             if size == 1024:
                 other = data["records"][f"512-{phase}"]["shadow"]
