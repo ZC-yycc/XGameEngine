@@ -220,7 +220,10 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
 
     // 单次比较采样已经在相邻四个深度测试结果之间插值。额外的外圈会把窄投影摊到远处。
     let visibility = textureSampleCompareLevel(shadow_tex, shadow_smp, uv, i32(cascade), depth - bias);
-    return vec2<f32>(visibility, 1.0);
+    // 二值深度比较的加权方差为 v(1−v)。只在覆盖不确定的轮廓处减弱遮挡，
+    // 最大校正 1/8，保持单调、全遮挡和全亮两端不变。
+    let edge = visibility * (1.0 - visibility);
+    return vec2<f32>(visibility + 0.5 * edge, 1.0);
 }
 
 // 点光阴影按主轴深度与立方体深度图比较。
