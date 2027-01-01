@@ -4,6 +4,9 @@ use super::glb::AnimationSet;
 use super::morph::MorphTargets;
 use super::texture_data::TextureData;
 
+#[cfg(test)]
+mod tiles;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SkinData {
     pub joints: Vec<[u16; 4]>,
@@ -196,11 +199,18 @@ impl Mesh {
             }
         }
         let mut indices = Vec::with_capacity(RINGS * SECTORS * 6);
-        for ring in 0..RINGS {
-            for sector in 0..SECTORS {
-                let a = (ring * stride + sector) as u32;
-                let b = a + stride as u32;
-                indices.extend_from_slice(&[a, a + 1, b, a + 1, b + 1, b]);
+        // 4×4 格中相邻的 32 个三角形仅引用 25 个顶点。保持接缝、绕序与顶点地址不变。
+        const TILE: usize = 4;
+        const { assert!(RINGS % TILE == 0 && SECTORS % TILE == 0) };
+        for top in (0..RINGS).step_by(TILE) {
+            for left in (0..SECTORS).step_by(TILE) {
+                for ring in top..top + TILE {
+                    for sector in left..left + TILE {
+                        let a = (ring * stride + sector) as u32;
+                        let b = a + stride as u32;
+                        indices.extend_from_slice(&[a, a + 1, b, a + 1, b + 1, b]);
+                    }
+                }
             }
         }
         Self::textured(positions, indices, normals, uvs)

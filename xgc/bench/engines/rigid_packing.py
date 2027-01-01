@@ -58,7 +58,7 @@ def task_coverage(tasks, threads):
     return lead, fill, merge, gaps, tail
 
 
-def samples(source):
+def _runs(source):
     head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
     for row in rows:
         if "round" not in row:
@@ -70,7 +70,63 @@ def samples(source):
                 for r, (steps, _) in zip(records, row["shadow_steps"], strict=True)]
         if records[0]["previous_bytes"]:
             raise ValueError("首帧没有从空缓冲开始")
-        yield row["side"], row["round"], row["frame_us"], records[WARM:], data[WARM:]
+        if len(records) != WARM + len(row["frame_us"]):
+            raise ValueError("打包记录预热或测量帧数不符")
+        yield row["side"], row["round"], row["frame_us"], records, data
+
+
+def samples(source):
+    for side, number, frames, records, data in _runs(source):
+        yield side, number, frames, records[WARM:], data[WARM:]
+
+
+def task_counters(record, prior):
+    """同一进程内按工作线程和任务起点排序。各通道均为累计值，不能跨线程相减。"""
+    jobs = record["tasks"]
+    counters = record.get("clocks", [])
+    if not jobs or len(jobs) != len(counters):
+        raise ValueError("任务的工作线程计数不完整")
+    total = [0, 0, 0]
+    span = 0
+    busiest = {}
+    for job, clock in sorted(zip(jobs, counters, strict=True), key=lambda pair: pair[0][2]):
+        worker, _, start, _, end = job
+        if (len(clock) != 2 or any(len(point) != 3 or
+                any(type(v) is not int or v < 0 for v in point) for point in clock)):
+            raise ValueError("工作线程计数格式不符")
+        before, after = clock
+        for i, (a, b, c) in enumerate(zip(prior.get(worker, (0, 0, 0)), before, after, strict=True)):
+            if not a <= b <= c:
+                raise ValueError("同一工作线程累计计数倒退")
+            total[i] += c-b
+        prior[worker] = after
+        span += end-start
+        busiest[worker] = busiest.get(worker, 0) + end-start
+    return span, max(busiest.values()), *total
+
+
+def task_clocks(source):
+    """返回每帧并行任务时长和、最忙线程任务时长、并行任务周期和、内核时间和用户时间。"""
+    results = {}
+    for side, number, frames, records, _ in _runs(source):
+        prior = {}
+        # 预热不参与汇总，但仍属于同一进程和线程池，累计值必须连续。
+        counters = [task_counters(record, prior) for record in records]
+        series = results.setdefault(side, [])
+        for i, (wall, data) in enumerate(zip(frames, counters[WARM:], strict=True)):
+            series.append((number, i, wall, data))
+    return results
+
+
+def report_task_clocks(source):
+    for name, cases in task_clocks(source).items():
+        for late in (False, True):
+            group = [data for _, _, wall, data in cases if (60*wall > 10**6) == late]
+            if group:
+                print(name, "超期" if late else "按时", len(group),
+                      "并行任务合计及最忙线程中位 ms、百万周期中位、内核与用户累计 ms",
+                      [round(median(x)/1e6 if i < 3 else sum(x)/1e4, 5)
+                       for i, x in enumerate(zip(*group, strict=True))])
 
 
 def report(source):

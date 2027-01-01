@@ -363,6 +363,10 @@ fn main() {
         let mut cpu = (trace && std::env::var_os("XGC_GRID_THREAD").is_some())
             .then(|| Vec::with_capacity(end * 6));
         let pack = trace && mixed && std::env::var_os("XGC_GRID_PACK").is_some();
+        #[cfg(windows)]
+        if pack && cpu.is_some() && std::env::var_os("XGC_GRID_TASK_CLOCK").is_some() {
+            renderer.set_rigid_pack_clock(Some(thread_time::sample));
+        }
         let mut packing = Vec::with_capacity(if pack { end } else { 0 });
         let mut points = Vec::with_capacity(if trace { end * 16 } else { 0 });
         let mut uploaded = Vec::with_capacity(if trace { end } else { 0 });

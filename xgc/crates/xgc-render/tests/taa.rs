@@ -378,24 +378,41 @@ fn revealed_wall_rejects_nearer_history() {
     });
     let surface = target(&context, 128);
     let shoot = |r: &mut Renderer, w: &World| shoot_world(r, &context, &surface, w).0;
-    let before = shoot(&mut taa, &world);
-    assert_eq!(before, shoot(&mut fresh, &world));
-    world.get_mut::<GlobalTransform>(front).unwrap().position[0] = 0.9;
-    let raw = shoot(&mut fresh, &world);
-    let resolved = shoot(&mut taa, &world);
-    let (mut samples, mut ghost, mut peak) = (0, 0, 0);
-    for i in 56 * 128..72 * 128 {
-        let j = i * 4;
-        if before[j] > before[j + 2] && raw[j] < raw[j + 2] {
-            samples += 1;
-            let error = raw[j].abs_diff(resolved[j]);
-            peak = peak.max(error);
-            ghost += usize::from(error > 1);
+    let mut previous = shoot(&mut fresh, &world);
+    assert_eq!(previous, shoot(&mut taa, &world));
+    let mut report = Vec::new();
+    // 第一帧保留原来的大步移动，再用小于和略大于一个像素的步长反向穿过墙面。
+    for frame in 0..33 {
+        let x = 0.9 - frame as f32 * 0.048;
+        world.get_mut::<GlobalTransform>(front).unwrap().position[0] = x;
+        let raw = shoot(&mut fresh, &world);
+        let resolved = shoot(&mut taa, &world);
+        let (mut samples, mut ghost, mut peak, mut total) = (0, 0, 0, 0);
+        for i in 56 * 128..72 * 128 {
+            let j = i * 4;
+            if previous[j] > previous[j + 2] && raw[j] < raw[j + 2] {
+                samples += 1;
+                let error = raw[j].abs_diff(resolved[j]);
+                peak = peak.max(error);
+                ghost += usize::from(error > 1);
+                total += usize::from(error);
+            }
         }
+        report.push([samples, ghost, usize::from(peak), total]);
+        previous = raw;
     }
-    eprintln!("显露样本 {samples}，红通道残影 {ghost}，峰差 {peak}");
-    assert!(samples >= 128, "须有足够多的遮挡变化");
-    assert_eq!(ghost, 0, "蓝墙混入了上一帧遮挡体");
+    eprintln!(
+        "WALL {}",
+        serde_json::json!({"device":format!("{:?}",context.adapter_info()),"steps":report})
+    );
+    assert!(report[0][0] >= 128, "须有足够多的遮挡变化");
+    assert!(report[1..].iter().map(|x| x[0]).sum::<usize>() >= 256);
+    assert_eq!(report[0][1], 0, "蓝墙混入了上一帧遮挡体");
+    assert_eq!(
+        report[1..].iter().map(|x| x[1]).sum::<usize>(),
+        0,
+        "慢速露出时混入红色"
+    );
 }
 
 /// 同一镜头的上半区是往返平移且持续转动的前景，下半区是静止的斜边。

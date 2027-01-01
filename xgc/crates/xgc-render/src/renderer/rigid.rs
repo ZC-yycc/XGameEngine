@@ -248,8 +248,14 @@ impl crate::frame_color::FrameModels {
             record.requested_bytes = stream.len();
             let tasks = groups.iter().map(|rows| rows.len().div_ceil(CHUNK)).sum();
             record.tasks.resize(tasks, [0; 5]);
+            if record.clock.is_some() {
+                record.clocks.resize(tasks, [[0; 3]; 2]);
+            }
         }
-        let mut slots = timing.as_deref_mut().map(|r| r.tasks.iter_mut());
+        let clock = timing.as_ref().and_then(|r| r.clock);
+        let mut slots = timing
+            .as_deref_mut()
+            .map(|r| (r.tasks.iter_mut(), r.clocks.iter_mut()));
         casters.resize(list.len() * 64, 0);
         let mut matrices = casters.as_mut_slice();
         let mut dst = stream.as_mut_slice();
@@ -277,7 +283,9 @@ impl crate::frame_color::FrameModels {
             {
                 let (output, rest) = parts.split_at_mut(rows.len().div_ceil(step));
                 parts = rest;
-                let task = slots.as_mut().map(|jobs| jobs.next().unwrap());
+                let task = slots
+                    .as_mut()
+                    .map(|(jobs, clocks)| (jobs.next().unwrap(), clocks.next()));
                 chunks.push((rows, positions, bases, depth, bounds, output, task));
             }
         }
@@ -289,10 +297,11 @@ impl crate::frame_color::FrameModels {
             &'a mut [u8],
             Bounds,
             &'a mut [Bounds],
-            Option<&'a mut [u64; 5]>,
+            Option<(&'a mut [u64; 5], Option<&'a mut [[u64; 3]; 2]>)>,
         );
         let fill = |(rows, positions, bases, depth, local, output, task): Chunk<'_>| {
             let begin = elapsed();
+            let before = clock.map(|read| read());
             let mut items = rows
                 .iter()
                 .zip(positions.chunks_exact_mut(POSITION_BYTES))
@@ -315,7 +324,10 @@ impl crate::frame_color::FrameModels {
             for part in output {
                 include_finite(&mut bounds, part);
             }
-            if let Some(task) = task {
+            if let Some((task, counter)) = task {
+                if let (Some(out), Some(first), Some(read)) = (counter, before, clock) {
+                    *out = [first, read()];
+                }
                 let finish = elapsed();
                 *task = [
                     rayon::current_thread_index().unwrap_or(0) as u64,
@@ -353,6 +365,7 @@ impl crate::frame_color::FrameModels {
             record.joined_ns = elapsed();
             if total.is_none() {
                 record.tasks.clear();
+                record.clocks.clear();
             }
         }
         if total.is_none() {

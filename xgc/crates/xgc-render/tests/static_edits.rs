@@ -194,6 +194,9 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
             2 => world.get_mut::<Material>(keys[1]).unwrap().base_color = [0., 1., 0., 1.],
             _ => *world.get_mut::<GlobalTransform>(keys[1]).unwrap() = pose([0., 0.5, 0.]),
         }
+        if step == 3 {
+            live.set_rigid_pack_clock(Some(|| [7, 11, 13]));
+        }
         live.begin_rigid_pack_markers();
         let actual = draw(&mut live, &world, step < 2);
         live.end_cpu_markers();
@@ -205,6 +208,12 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
             assert_eq!(pack.previous_bytes, if step == 2 { 0 } else { 3 * 96 });
             assert_eq!(pack.requested_bytes, 3 * 96);
             assert_eq!(pack.tasks.len(), 2);
+            if step == 3 {
+                assert_eq!(pack.clocks, vec![[[7, 11, 13]; 2]; 2]);
+                live.set_rigid_pack_clock(None);
+            } else {
+                assert!(pack.clocks.is_empty());
+            }
         }
         assert_eq!(
             live.last_batch_rebuilds().0,

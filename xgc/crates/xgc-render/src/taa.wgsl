@@ -36,17 +36,18 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     let pixel = vec2<i32>(clip.xy);
     let max_pixel = vec2<i32>(params.resolution) - vec2<i32>(1, 1);
     let d = textureLoad(depth_tex, clamp(pixel, vec2<i32>(0, 0), max_pixel), 0);
-    // 显示阶段只取 RGB。用历史的半精度 A 存本帧未混合深度的补数，保留远景精度。
+    // 显示阶段只取 RGB。历史 A 的绝对值保留本帧未混合深度的补数。
     let rgb = textureSampleLevel(current_tex, linear_sampler, uv, 0.0).rgb;
-    let current = vec4<f32>(rgb, 1.0 - d);
     if params.blend <= 0.0 {
-        return current;
+        return vec4<f32>(rgb, 1.0 - d);
     }
     // 没有刚体运动时仅绑定一张清零的 1×1 占位。多重采样取与深度相同的第 0 个样本。
     var motion = vec4<f32>(0.0);
     if all(textureDimensions(motion_tex) == vec2<u32>(params.resolution)) {
         motion = textureLoad(motion_tex, pixel, 0);
     }
+    // 负号表示该样本来自移动刚体。移动数据在下一帧已改写，标志必须随历史颜色保存。
+    let current = vec4<f32>(rgb, select(1.0 - d, d - 1.0, motion.w != 0.0));
     var projected: vec2<f32>;
     var expected: f32;
     if motion.w < 0.0 {
@@ -87,11 +88,16 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     if previous_uv.x < 0.0 || previous_uv.x > 1.0 || previous_uv.y < 0.0 || previous_uv.y > 1.0 {
         return current;
     }
-    // 深度仍在上帧抖动后的采样点。四个邻点全都更近或更远才拒绝，
-    // 保留静止斜边的子像素覆盖，避免双线性插值伪造遮挡体之间的深度。
+    // 深度仍在上帧抖动后的采样点。直接取四点，避免双线性插值伪造遮挡体之间的深度。
     let depth_uv = projected + params.depth_jitter_uv;
-    let depths = textureGather(3, history_tex, linear_sampler, depth_uv);
+    let recorded = textureGather(3, history_tex, linear_sampler, depth_uv);
     let tolerance = max(1.0e-6, 0.02 * expected);
+    // 四点中只要有前一帧更近的移动遮挡体，历史颜色就可能仍含它的贡献。
+    // 静止轮廓仍使用整个深度区间，保留抖动积累的子像素覆盖。
+    if any(recorded < vec4<f32>(-expected - tolerance)) {
+        return current;
+    }
+    let depths = abs(recorded);
     if all(depths > vec4<f32>(expected + tolerance)) || all(depths < vec4<f32>(expected - tolerance)) {
         return current;
     }

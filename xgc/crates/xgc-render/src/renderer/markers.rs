@@ -12,6 +12,11 @@ pub struct RigidPackTimings {
     pub joined_ns: u64,
     /// 按模型槽序记录线程号、实例数、开始、写完实例及包围盒、合并完成。
     pub tasks: Vec<[u64; 5]>,
+    /// 与 tasks 同序，每项为执行线程在任务前后的累计周期、内核和用户时间。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clocks: Vec<[[u64; 3]; 2]>,
+    #[serde(skip)]
+    pub(super) clock: Option<fn() -> [u64; 3]>,
 }
 
 #[derive(Default)]
@@ -28,6 +33,7 @@ pub(crate) struct CpuMarkers {
     points: Vec<(&'static str, Instant)>,
     shadow: Vec<(&'static str, Instant)>,
     packing: Option<RigidPackTimings>,
+    worker_clock: Option<fn() -> [u64; 3]>,
 }
 
 impl CpuMarkers {
@@ -100,10 +106,19 @@ impl Renderer {
         self.markers.enabled = true;
     }
 
+    /// 给分组刚体任务设置线程计数来源。只在显式采集打包记录时调用。
+    /// 回调须在当前工作线程读取累计周期、内核与用户时间（后两者单位 100 ns）。
+    pub fn set_rigid_pack_clock(&mut self, sample: Option<fn() -> [u64; 3]>) {
+        self.markers.worker_clock = sample;
+    }
+
     /// 开启一次 CPU 采样并跟踪分组刚体任务。普通采样不读取各工作线程时钟。
     pub fn begin_rigid_pack_markers(&mut self) {
         self.begin_cpu_markers();
-        self.markers.packing = Some(RigidPackTimings::default());
+        self.markers.packing = Some(RigidPackTimings {
+            clock: self.markers.worker_clock,
+            ..Default::default()
+        });
     }
 
     /// 取走最近一次分组记录。当前采样未执行分组打包时返回空。

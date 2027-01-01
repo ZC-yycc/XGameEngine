@@ -86,12 +86,16 @@ def verify_replay(short, long_run):
 
 
 def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False,
-            shadow_filter=False, thread=False):
+            shadow_filter=False, thread=False, task_clock=False):
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
     if long_run and (device or len(programs) != 1):
         raise ValueError("长测仅支持单程序 CPU 分段，设备时间戳最多 1024 帧")
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
+        os.environ.pop("XGC_GRID_TASK_CLOCK", None)
+        if task_clock:
+            os.environ["XGC_GRID_TASK_CLOCK"] = "1"
+            thread = packing = True
         os.environ.pop("XGC_GRID_THREAD", None)
         if thread:
             os.environ["XGC_GRID_THREAD"] = "1"
@@ -340,11 +344,14 @@ if __name__ == "__main__":
     parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
     parser.add_argument("--device", action="store_true", help="同时记录 GPU 时间戳和队列提交")
     parser.add_argument("--thread", action="store_true", help="Windows 调用线程累计周期和内核、用户时间")
+    parser.add_argument("--task-clock", action="store_true", help="同时采集分组刚体任务所在工作线程的累计计数")
     mode.add_argument("--neighbors", action="store_true", help="复核已有设备记录的相邻帧间隔")
     parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
     parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
     args = parser.parse_args()
+    if args.task_clock:
+        args.thread = args.packing = True
     if args.thread and (args.reference or args.neighbors or (args.programs and os.name != "nt")):
         parser.error("--thread 仅用于 Windows 采集或独立复核已有记录")
     if args.long and not args.programs:
@@ -359,7 +366,7 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if args.programs:
         capture(path, args.programs, args.surface, args.count, args.shadows or args.device,
-                args.device, args.long, args.packing, args.shadow_filter, args.thread)
+                args.device, args.long, args.packing, args.shadow_filter, args.thread, args.task_clock)
         path = path / "profile.jsonl"
     report(analyze(path, shadows=args.shadows or args.packing, device=args.device))
     if args.packing:
@@ -367,3 +374,5 @@ if __name__ == "__main__":
         rigid_packing.report(path)
     if args.thread:
         report_thread(thread_samples(path))
+    if args.task_clock:
+        rigid_packing.report_task_clocks(path)
