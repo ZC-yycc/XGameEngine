@@ -154,7 +154,9 @@ fn configure(
     surface.configure(
         &gpu.device,
         &wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            // 仅支持读取的表面允许显式截帧。普通呈现不复制像素。
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (caps.usages & wgpu::TextureUsages::COPY_SRC),
             format,
             width: size.width,
             height: size.height,

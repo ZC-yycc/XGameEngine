@@ -144,7 +144,7 @@ impl Pixels {
         (0..2).all(|i| self.min[i] <= point[i] && point[i] < self.max[i])
     }
 
-    pub(super) fn intersect(self, clip: Self) -> Self {
+    pub(crate) fn intersect(self, clip: Self) -> Self {
         let min = std::array::from_fn(|i| self.min[i].clamp(clip.min[i], clip.max[i]));
         let max = std::array::from_fn(|i| self.max[i].clamp(min[i], clip.max[i]));
         Self { min, max }

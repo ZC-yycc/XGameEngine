@@ -6,7 +6,11 @@ use xgc_ui::native::{
     Application, Event, Frame, PhysicalPosition, PhysicalSize, Window, WindowEvent, WindowInfo,
     WindowKey, Windows,
 };
-use xgc_ui::WidgetId;
+use xgc_ui::{
+    draw::{Color, DrawList, Icon, Painter},
+    layout::Pixels,
+    WidgetId,
+};
 
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 enum Stage {
@@ -36,6 +40,7 @@ struct Probe {
     turns: u64,
     quiet: Option<Instant>,
     scene: Option<GpuContext>,
+    painter: Option<Painter>,
     ticks: u32,
     loss: bool,
     zero: [bool; 2],
@@ -62,6 +67,7 @@ impl Probe {
                 "adapter={} backend={:?} type={:?}",
                 adapter.name, adapter.backend, adapter.device_type
             );
+            self.painter = Some(Painter::new(graphics.device()));
             self.scene = Some(native::scene_gpu(graphics));
         } else {
             assert_ne!(self.keys[0], self.keys[1]);
@@ -269,35 +275,19 @@ impl Application for Probe {
             );
         }
         self.drawn[i] = Some(size);
-        let view = frame.target.create_view(&Default::default());
-        let color = [
-            wgpu::Color {
-                r: 0.03,
-                g: 0.06,
-                b: 0.10,
-                a: 1.,
+        let area = frame.tree.geometry(self.roots[i]).unwrap().visible;
+        let mut list = DrawList::new(area.size());
+        list.rect(area, [Color::rgb(48, 69, 89), Color::rgb(80, 56, 39)][i]);
+        list.icon(
+            Pixels {
+                min: [12; 2],
+                max: [36; 2],
             },
-            wgpu::Color {
-                r: 0.08,
-                g: 0.04,
-                b: 0.02,
-                a: 1.,
-            },
-        ][i];
-        let _pass = frame
-            .encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ui-window-probe"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
+            [Icon::Cube, Icon::Camera][i],
+            Color::WHITE,
+        );
+        let painted = frame.paint(self.painter.as_mut().unwrap(), &list)?;
+        assert_eq!(painted.batches, 1);
         Ok(())
     }
 }

@@ -79,7 +79,7 @@ pub struct ComponentRow {
 /// 不创建窗口或项目锁文件。
 pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
     let state = match path {
-        Some(path) => EditorState::load(&path, false)?,
+        Some(path) => EditorState::open_snapshot(path)?,
         None => EditorState::demo(),
     };
     let project = state.project_name().unwrap_or("-");
@@ -259,7 +259,11 @@ impl EditorState {
         Self::load(path.as_ref(), true)
     }
 
-    // 截图和无头检查只读现存字节，作者入口才取得项目锁、恢复事务。
+    /// 截图和无头检查只读现存字节，作者入口才取得项目锁、恢复事务。
+    pub fn open_snapshot(path: impl AsRef<Path>) -> Result<Self, String> {
+        Self::load(path.as_ref(), false)
+    }
+
     fn load(path: &Path, authoring: bool) -> Result<Self, String> {
         let is_project = path.is_dir()
             || path

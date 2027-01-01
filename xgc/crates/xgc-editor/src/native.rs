@@ -1,4 +1,7 @@
 //! 连接现有选卡与场景渲染。UI 仅接收设备资源，无需引用引擎的渲染或世界模块。
+mod viewport;
+pub use viewport::{capture, viewport_renderer, Viewport};
+
 use std::sync::Arc;
 use xgc_render::GpuContext;
 use xgc_ui::native::{self, Application, Graphics, Selection, Window};

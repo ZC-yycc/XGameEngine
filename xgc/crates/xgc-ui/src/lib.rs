@@ -3,6 +3,7 @@
 
 mod control_properties;
 mod controls;
+pub mod draw;
 pub mod native;
 mod tree;
 
