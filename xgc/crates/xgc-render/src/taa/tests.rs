@@ -156,16 +156,16 @@ fn taa_params_matches_the_wgsl_layout() {
         17.0f32, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0, 29.0, 30.0,
         31.0, 32.0,
     ];
+    let rays = inv.map(|v| -v);
     let bytes = params_bytes(
-        inv,
-        prev,
+        [inv, prev, rays],
         [0.25, -0.75],
         [1.0 / 64.0, 1.0 / 32.0],
         0.9,
         1.0,
         [64.0, 32.0],
     );
-    assert_eq!(bytes.len(), PARAMS_BYTES, "参数块必须恰好 160 字节");
+    assert_eq!(bytes.len(), 224);
     let read = |offset: usize| {
         let mut word = [0u8; 4];
         word.copy_from_slice(&bytes[offset..offset + 4]);
@@ -184,6 +184,8 @@ fn taa_params_matches_the_wgsl_layout() {
         (148, 1.0),
         (152, 64.0),
         (156, 32.0),
+        (160, rays[0]),
+        (220, rays[15]),
     ];
     for (offset, expected) in offsets {
         assert_eq!(

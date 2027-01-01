@@ -3,7 +3,7 @@
 //! 单独一个 pass（`LoadOp::Load`）而不是塞进实例化 pass：实例化 pass 自己
 //! 负责清屏与深度清除，天空必须排在所有不透明几何之后。
 
-use super::super::camera::{invert, Mat4, IDENTITY};
+use super::super::camera::{sky_inverse, Mat4};
 use super::super::frame_uniform::FrameLighting;
 use super::super::gpu::GpuContext;
 
@@ -74,8 +74,7 @@ impl super::Renderer {
             sky_pipeline.draw(
                 context,
                 &mut pass,
-                invert(view_proj).unwrap_or(IDENTITY),
-                lighting.eye,
+                sky_inverse(view_proj, lighting.eye),
                 &uniform,
             );
         }

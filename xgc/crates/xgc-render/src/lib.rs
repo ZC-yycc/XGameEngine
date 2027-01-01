@@ -86,7 +86,7 @@ pub use glb::{
     SkeletonGraph, SkeletonJoint,
 };
 pub use gpu::{GpuContext, GpuError, GpuPassTiming, GpuResource, GpuResourceTable};
-pub use gpu_mesh::{GpuMesh, GpuMeshCache};
+pub use gpu_mesh::{GpuIndexBuffer, GpuMesh, GpuMeshCache};
 #[cfg(windows)]
 pub use image::windows_icon;
 pub use image::ImageData;

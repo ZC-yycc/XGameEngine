@@ -186,6 +186,17 @@ pub(crate) fn translate_input(mut m: Mat4, delta: [f64; 3]) -> Mat4 {
     m
 }
 
+/// 透视射线只依赖投影的前三列。去除位置后再求逆，方向不使用反投影的齐次 w。
+/// 正交视图仍按相机相对的远平面采样，保留原有的视口约定。
+pub(crate) fn sky_inverse(mut view_proj: Mat4, eye: [f32; 3]) -> Mat4 {
+    if [view_proj[3], view_proj[7], view_proj[11]] != [0.; 3] {
+        view_proj[12..].copy_from_slice(&[0., 0., -1., 0.]);
+    } else {
+        view_proj = translate_input(view_proj, eye.map(f64::from));
+    }
+    invert(view_proj).unwrap_or(IDENTITY)
+}
+
 pub fn transform_point(matrix: Mat4, point: [f32; 4]) -> [f32; 4] {
     let mut out = [0.0; 4];
     for row in 0..4 {

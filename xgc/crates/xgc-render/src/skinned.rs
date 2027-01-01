@@ -42,7 +42,7 @@ pub(crate) struct GpuSkinMesh {
     joints: wgpu::Buffer,
     weights: wgpu::Buffer,
     texture_group: wgpu::BindGroup,
-    index_buffer: Option<wgpu::Buffer>,
+    index_buffer: Option<crate::GpuIndexBuffer>,
     vertices: u32,
     indices: u32,
 }
@@ -53,7 +53,7 @@ impl GpuSkinMesh {
         (&self.position, &self.joints, &self.weights)
     }
 
-    pub(crate) fn shadow_index_buffer(&self) -> Option<&wgpu::Buffer> {
+    pub(crate) fn shadow_index_buffer(&self) -> Option<&crate::GpuIndexBuffer> {
         self.index_buffer.as_ref()
     }
 
@@ -130,24 +130,16 @@ impl GpuSkinMeshCache {
                     weights.extend_from_slice(&value.to_le_bytes());
                 }
             }
-            let index_buffer = if mesh.indices.is_empty() {
-                None
-            } else {
-                let bytes: Vec<u8> = mesh
-                    .indices
-                    .iter()
-                    .flat_map(|index| index.to_le_bytes())
-                    .collect();
-                Some(create_buffer(context, "xgc-skin-indices", &bytes, true))
-            };
+            let index_buffer =
+                crate::GpuIndexBuffer::upload(context.device(), context.queue(), &mesh.indices);
             self.meshes.insert(
                 key.to_string(),
                 GpuSkinMesh {
-                    position: create_buffer(context, "xgc-skin-positions", &positions, false),
-                    uv: create_buffer(context, "xgc-skin-uvs", &uvs, false),
-                    normal: create_buffer(context, "xgc-skin-normals", &normals, false),
-                    joints: create_buffer(context, "xgc-skin-joints", &joints, false),
-                    weights: create_buffer(context, "xgc-skin-weights", &weights, false),
+                    position: create_buffer(context, "xgc-skin-positions", &positions),
+                    uv: create_buffer(context, "xgc-skin-uvs", &uvs),
+                    normal: create_buffer(context, "xgc-skin-normals", &normals),
+                    joints: create_buffer(context, "xgc-skin-joints", &joints),
+                    weights: create_buffer(context, "xgc-skin-weights", &weights),
                     texture_group: textures.group(context, mesh.texture.as_deref()),
                     index_buffer,
                     vertices: mesh.positions.len() as u32,
@@ -251,16 +243,11 @@ pub(crate) fn supports_gpu_skin(mesh: &Mesh, pose: &[[f32; 16]]) -> bool {
         })
 }
 
-fn create_buffer(context: &GpuContext, label: &str, bytes: &[u8], index: bool) -> wgpu::Buffer {
-    let usage = if index {
-        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST
-    } else {
-        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
-    };
+fn create_buffer(context: &GpuContext, label: &str, bytes: &[u8]) -> wgpu::Buffer {
     let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: bytes.len().max(4) as u64,
-        usage,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     if !bytes.is_empty() {
@@ -531,7 +518,7 @@ impl SkinnedPipeline {
                 pass.set_vertex_buffer(2, draw.mesh.joints.slice(..));
                 pass.set_vertex_buffer(3, draw.mesh.weights.slice(..));
                 if let Some(indices) = &draw.mesh.index_buffer {
-                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    indices.bind(&mut pass);
                     pass.draw_indexed(0..draw.mesh.indices, 0, 0..1);
                 } else {
                     pass.draw(0..draw.mesh.vertices, 0..1);

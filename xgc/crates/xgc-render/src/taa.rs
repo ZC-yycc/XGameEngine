@@ -30,8 +30,8 @@ pub const JITTER_SAMPLES: u32 = 8;
 /// 邻域钳制的放大量：1.0 = 恰好用当前帧 3×3 的最小 / 最大通道包住历史。
 const NEIGHBORHOOD_SCALE: f32 = 1.0;
 
-/// 两个 mat4 和两组 16 字节参数。
-const PARAMS_BYTES: usize = 160;
+/// 几何反投影、前帧投影、两组 16 字节参数及无平移天空反投影。
+const PARAMS_BYTES: usize = 224;
 
 /// 反射式基数展开：`halton(1, 2) = 0.5`、`halton(2, 2) = 0.25`……
 pub(crate) fn halton(mut index: u32, base: u32) -> f32 {
@@ -92,8 +92,7 @@ pub fn jitter_projection(projection: Mat4, ndc: [f32; 2]) -> Mat4 {
 
 /// 与 taa.wgsl 的相机相对矩阵、抖动和混合参数逐字段对齐。
 fn params_bytes(
-    inv_view_proj: Mat4,
-    prev_view_proj: Mat4,
+    [inv_view_proj, prev_view_proj, sky_inverse]: [Mat4; 3],
     jitter_uv: [f32; 2],
     depth_jitter_uv: [f32; 2],
     blend: f32,
@@ -117,6 +116,9 @@ fn params_bytes(
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     for value in resolution {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    for value in sky_inverse {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     debug_assert_eq!(bytes.len(), PARAMS_BYTES);
@@ -274,8 +276,8 @@ impl TaaStage {
         self.ensure_history(context, size);
         // 以本帧相机为重建原点，避免远离邻域中心时反投影再相减丢失精度。
         let centered = |m| translate_input(m, camera_pos.map(f64::from));
-        let jittered_view_proj =
-            jitter_projection(centered(view_proj), jitter_to_ndc(self.jitter, size));
+        let jitter = jitter_to_ndc(self.jitter, size);
+        let jittered_view_proj = jitter_projection(centered(view_proj), jitter);
         let inverse = invert(jittered_view_proj);
         // 首帧、刚重建历史、或矩阵不可逆时不要历史：否则会拿一张对不上的旧图去混。
         let blend = if self.previous.is_some() && self.frames_since_reset > 0 && inverse.is_some() {
@@ -286,8 +288,11 @@ impl TaaStage {
         let jitter_uv = jitter_to_uv(self.jitter, size);
         let (prev_view_proj, depth_jitter_uv) = self.previous.unwrap_or((view_proj, jitter_uv));
         let bytes = params_bytes(
-            inverse.unwrap_or(IDENTITY),
-            centered(prev_view_proj),
+            [
+                inverse.unwrap_or(IDENTITY),
+                centered(prev_view_proj),
+                crate::camera::sky_inverse(jitter_projection(view_proj, jitter), camera_pos),
+            ],
             jitter_uv,
             depth_jitter_uv,
             blend,

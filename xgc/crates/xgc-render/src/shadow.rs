@@ -537,7 +537,7 @@ impl ShadowTarget {
             };
             pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
             if let Some(indices) = &gpu.index_buffer {
-                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                indices.bind(pass);
                 pass.draw_indexed(0..gpu.indices, 0, slots);
             } else {
                 pass.draw(0..gpu.vertices, slots);

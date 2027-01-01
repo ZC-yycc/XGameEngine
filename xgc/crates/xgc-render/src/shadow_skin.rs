@@ -378,7 +378,7 @@ impl SkinnedShadow {
             pass.set_vertex_buffer(1, joints.slice(..));
             pass.set_vertex_buffer(2, weights.slice(..));
             if let Some(indices) = mesh.shadow_index_buffer() {
-                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                indices.bind(pass);
                 pass.draw_indexed(0..mesh.shadow_indices(), 0, 0..1);
             } else {
                 pass.draw(0..mesh.shadow_vertices(), 0..1);

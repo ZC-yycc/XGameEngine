@@ -207,6 +207,51 @@ def analyze(source, *, shadows=False, device=False):
     return samples
 
 
+def neighbors(source):
+    """六个设备通道的结束间隔与调用线程的前后帧，保留进程边界和两个时钟。"""
+    # analyze 逐行核验预热、各帧的六通道顺序、边界和设备时间戳。
+    analyze(source, device=True)
+    header, *trials = map(json.loads, source.read_text(encoding="utf8").splitlines())
+    result = {side: [] for side in header["binaries"]}
+    for row in trials:
+        if "round" not in row:
+            continue
+        passes = row["gpu"]["passes"]
+        ends = [max(end for _, _, end in passes[i:i+6]) for i in range(0, len(passes), 6)]
+        times = row["frame_us"]
+        for j, us in enumerate(times):
+            i = j + frame_phases.WARM
+            interval = ends[i] - ends[i-1]
+            if interval <= 0:
+                raise ValueError("设备通道结束时间未递增")
+            following = None
+            if j + 1 < len(times):
+                following = (times[j+1], row["phase_ns"][i+1])
+            result[row["side"]].append((us, interval, row["phase_ns"][i], following))
+    return result
+
+
+def report_neighbors(records):
+    keys = ("update", "hierarchy", "acquire", "shadows")
+    columns = [frame_phases.COMMON.index(k) for k in keys]
+
+    def medians(rows):
+        return [round(median(r[k] for r in rows) / 1e6, 4) for k in columns] if rows else []
+
+    for side, data in records.items():
+        print(side, "设备末通道结束间隔超期", sum(ns*60 > 10**9 for _, ns, _, _ in data),
+              "/", len(data), "调用线程各阶段中位 ms", keys)
+        for late in (False, True):
+            group = [row for row in data if (row[0]*60 > 10**6) == late]
+            if not group:
+                continue
+            following = [r[3] for r in group if r[3] is not None]
+            print("超期" if late else "按时", len(group), "设备结束间隔中位 ms",
+                  round(median(r[1] for r in group) / 1e6, 4), "本帧", medians([r[2] for r in group]),
+                  "同轮下一帧", len(following), medians([r[1] for r in following]),
+                  "下一帧超期", sum(t*60 > 10**6 for t, _ in following))
+
+
 def report(samples):
     for side, data in samples.items():
         print(side, "阶段", frame_phases.COMMON)
@@ -239,6 +284,7 @@ if __name__ == "__main__":
     parser.add_argument("--surface", type=Path)
     parser.add_argument("--shadows", action="store_true", help="增加阴影内层计时和投射体字节核验")
     parser.add_argument("--device", action="store_true", help="同时记录 GPU 时间戳和队列提交")
+    mode.add_argument("--neighbors", action="store_true", help="复核已有设备记录的相邻帧间隔")
     parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
     parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
@@ -246,6 +292,9 @@ if __name__ == "__main__":
     if args.long and not args.programs:
         parser.error("--long 仅用于采集")
     path = args.path
+    if args.neighbors:
+        report_neighbors(neighbors(path))
+        raise SystemExit(0)
     if args.reference:
         late = verify_replay(args.reference, path)
         print("长短测 16 张回读、空间及帧间误差一致，每千帧超期数", late)

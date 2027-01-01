@@ -12,17 +12,14 @@ use super::camera::Mat4;
 use super::gpu::GpuContext;
 use super::sky::SkyUniform;
 
-/// 统一 uniform：inv_view_proj 64B + 相机位置 16B + 天空 5×16B = 160B。
-const SKY_UNIFORM_BYTES: u64 = 160;
+/// 统一 uniform：相对眼点的逆投影 64B + 天空 5×16B。
+const SKY_UNIFORM_BYTES: u64 = 144;
 
 const SKY_WGSL: &str = concat!(
     include_str!("sky_common.wgsl"),
     r#"
 struct SkyFrame {
     inv_view_proj: mat4x4<f32>,
-    eye: vec4<f32>,
-    // 与 sky.rs 的 SkyUniform 逐字段对应（嵌套结构的内存布局与平铺一致：
-    // mat4 64B + vec4 16B 之后正好是 16 字节对齐的 80B）。
     sky: SkyUniform,
 };
 
@@ -52,7 +49,7 @@ fn vs(@builtin(vertex_index) index: u32) -> VsOut {
 @fragment
 fn fs(input: VsOut) -> @location(0) vec4<f32> {
     let far = frame.inv_view_proj * vec4<f32>(input.ndc, 1.0, 1.0);
-    let dir = normalize(far.xyz / far.w - frame.eye.xyz);
+    let dir = normalize(far.xyz);
     return vec4<f32>(sky_radiance(frame.sky, dir), 1.0);
 }
 "#
@@ -146,14 +143,10 @@ impl SkyPipeline {
         context: &GpuContext,
         pass: &mut wgpu::RenderPass<'_>,
         inv_view_proj: Mat4,
-        eye: [f32; 3],
         sky: &SkyUniform,
     ) {
         let mut bytes = Vec::with_capacity(SKY_UNIFORM_BYTES as usize);
         for value in inv_view_proj {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        for value in [eye[0], eye[1], eye[2], 1.0] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         sky.write(&mut bytes);

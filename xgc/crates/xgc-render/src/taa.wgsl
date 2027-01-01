@@ -1,8 +1,7 @@
 //! 时间抗锯齿的历史解析：当前帧颜色 + 深度反投影到上一帧 + 邻域钳制的历史混合。
 //!
-//! 反投影用上一帧**未抖动**的
-//! 视图投影，将本帧抖动采样点还原到稳定像素中心。深度 1 附近（天空）按视线方向推远，避免把天空
-//! 误判成静止几何；历史先被当前帧 3×3 邻域钳制再混合，抑制拖影。`blend = 0` 即直通
+//! 上一帧未抖动的视图投影将本帧抖动采样点还原到稳定像素中心。透视天空只重投影
+//! 方向，几何仍使用实际深度。历史先被当前帧 3×3 邻域钳制再混合，抑制拖影。`blend = 0` 即直通
 //! 当前帧（首帧、重投影越界、相机背后），保证默认关 / 重置后的第一帧与不开 TAA 逐位
 //! 一致。
 
@@ -14,6 +13,7 @@ struct TaaParams {
     blend: f32,
     clamp_scale: f32,
     resolution: vec2<f32>,
+    sky_inverse: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var current_tex: texture_2d<f32>;
@@ -42,16 +42,21 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
         return current;
     }
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let h = params.inv_view_proj * vec4<f32>(ndc, d, 1.0);
-    if abs(h.w) < 1.0e-6 {
-        return current;
+    // 深度清屏值才代表背景，接近远裁面的几何仍是有限点。
+    // 反投影已经以当前相机为原点。齐次方向 w=0 使上帧平移和原点差不进入天空采样。
+    let sky = d == 1.0 && params.inv_view_proj[2].w != 0.0;
+    var world: vec4<f32>;
+    if sky {
+        let ray = params.sky_inverse * vec4<f32>(ndc, 1.0, 1.0);
+        world = vec4<f32>(ray.xyz, 0.0);
+    } else {
+        let h = params.inv_view_proj * vec4<f32>(ndc, d, 1.0);
+        if abs(h.w) < 1.0e-6 {
+            return current;
+        }
+        world = vec4<f32>(h.xyz / h.w, 1.0);
     }
-    var world = h.xyz / h.w;
-    // 天空深度为 1 时按方向推到很远处，只保留旋转视差。
-    if d >= 0.99999 {
-        world = normalize(world) * 1.0e4;
-    }
-    let previous = params.prev_view_proj * vec4<f32>(world, 1.0);
+    let previous = params.prev_view_proj * world;
     if previous.w <= 1.0e-6 {
         return current;
     }
@@ -70,7 +75,7 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     // 保留静止斜边的子像素覆盖，避免双线性插值伪造遮挡体之间的深度。
     let depth_uv = projected + params.depth_jitter_uv;
     let depths = textureGather(3, history_tex, linear_sampler, depth_uv);
-    let expected = select(1.0 - previous.z / previous.w, 0.0, d >= 0.99999);
+    let expected = select(1.0 - previous.z / previous.w, 0.0, sky);
     let tolerance = max(1.0e-6, 0.02 * expected);
     if all(depths > vec4<f32>(expected + tolerance)) || all(depths < vec4<f32>(expected - tolerance)) {
         return current;

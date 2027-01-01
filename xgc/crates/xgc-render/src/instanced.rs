@@ -598,7 +598,7 @@ impl RenderCache {
                 pass.set_vertex_buffer(3, request.indices.slice());
                 pass.set_bind_group(2, &mesh.texture_group, &[]);
                 if let Some(indices) = &mesh.index_buffer {
-                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    indices.bind(&mut pass);
                     pass.draw_indexed(0..mesh.indices, 0, 0..draw.count);
                 } else {
                     pass.draw(0..mesh.vertices, 0..draw.count);

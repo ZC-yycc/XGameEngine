@@ -12,6 +12,51 @@ use super::gpu::GpuContext;
 use super::mesh::Mesh;
 use super::texture_bind::TextureBinding;
 
+/// 三角形列表的索引宽度随缓冲绑定，不能按网格顶点总数猜测。
+pub struct GpuIndexBuffer {
+    pub buffer: wgpu::Buffer,
+    pub format: wgpu::IndexFormat,
+}
+
+impl GpuIndexBuffer {
+    pub(crate) fn upload(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        indices: &[u32],
+    ) -> Option<Self> {
+        let (format, bytes) = encode_indices(indices)?;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("xgc-mesh-indices"),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buffer, 0, &bytes);
+        Some(Self { buffer, format })
+    }
+
+    pub(crate) fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_index_buffer(self.buffer.slice(..), self.format);
+    }
+}
+
+fn encode_indices(indices: &[u32]) -> Option<(wgpu::IndexFormat, Vec<u8>)> {
+    if indices.is_empty() {
+        return None;
+    }
+    if indices.iter().all(|&i| i <= u32::from(u16::MAX)) {
+        // 队列写入要求 4 字节对齐。末尾补位不计入 draw_indexed 的数量。
+        let size = (indices.len() * 2).next_multiple_of(4);
+        let mut bytes = Vec::with_capacity(size);
+        bytes.extend(indices.iter().flat_map(|&i| (i as u16).to_le_bytes()));
+        bytes.resize(size, 0);
+        Some((wgpu::IndexFormat::Uint16, bytes))
+    } else {
+        let bytes = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+        Some((wgpu::IndexFormat::Uint32, bytes))
+    }
+}
+
 pub struct GpuMesh {
     pub vertex_buffer: wgpu::Buffer,
     pub uv_buffer: wgpu::Buffer,
@@ -19,7 +64,7 @@ pub struct GpuMesh {
     pub normal_buffer: wgpu::Buffer,
     /// 模型是否提供真实顶点法线。专用主场景管线据此在编译期省掉导数回退。
     pub has_normals: bool,
-    pub index_buffer: Option<wgpu::Buffer>,
+    pub index_buffer: Option<GpuIndexBuffer>,
     /// 按模型上传时建好的贴图绑定组（没贴图时指向白纹理）。
     pub texture_group: wgpu::BindGroup,
     pub vertices: u32,
@@ -150,23 +195,7 @@ pub(crate) fn build_gpu_mesh(
     let uv_buffer = create_vertex_buffer(device, queue, "xgc-mesh-uvs", &uv_bytes);
     let normal_bytes = normals_bytes(&mesh.positions, &mesh.normals);
     let normal_buffer = create_vertex_buffer(device, queue, "xgc-mesh-normals", &normal_bytes);
-    let index_buffer = if mesh.indices.is_empty() {
-        None
-    } else {
-        let bytes: Vec<u8> = mesh
-            .indices
-            .iter()
-            .flat_map(|index| index.to_le_bytes())
-            .collect();
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("xgc-mesh-indices"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&buffer, 0, &bytes);
-        Some(buffer)
-    };
+    let index_buffer = GpuIndexBuffer::upload(device, queue, &mesh.indices);
     let texture_group = textures.group_on(device, queue, mesh.texture.as_deref());
     GpuMesh {
         vertex_buffer,
@@ -242,6 +271,84 @@ fn create_vertex_buffer(
 #[cfg(test)]
 mod tests {
     use super::deform_key_matches;
+
+    /// 同一批网格记录设备上实际申请的索引缓冲长度，不把分配器粒度算入有效数据。
+    #[test]
+    fn mesh_index_storage_follows_referenced_vertices() {
+        use super::{GpuContext, Mesh, TextureBinding};
+        let Ok(context) = GpuContext::headless() else {
+            eprintln!("skip: 没有可用 GPU 适配器");
+            return;
+        };
+        let textures = TextureBinding::new(&context);
+        let info = context.adapter_info();
+        let mut sizes = Vec::new();
+        let mut measure = |mesh: Mesh| {
+            let gpu = super::build_gpu_mesh(context.device(), context.queue(), &mesh, &textures);
+            let bytes = gpu.index_buffer.as_ref().map_or(0, |b| b.buffer.size());
+            let top = mesh.indices.iter().max().copied();
+            assert_eq!(gpu.indices as usize, mesh.indices.len());
+            match top {
+                None => assert!(gpu.index_buffer.is_none()),
+                Some(0..=65535) => {
+                    assert_eq!(gpu.index_buffer.unwrap().format, wgpu::IndexFormat::Uint16);
+                    assert_eq!(bytes, u64::from(gpu.indices).div_ceil(2) * 4);
+                }
+                Some(_) => {
+                    assert_eq!(gpu.index_buffer.unwrap().format, wgpu::IndexFormat::Uint32);
+                    assert_eq!(bytes, u64::from(gpu.indices) * 4);
+                }
+            }
+            sizes.push((gpu.vertices, gpu.indices, top, bytes));
+        };
+        measure(Mesh::fullscreen_triangle());
+        measure(Mesh::cube());
+        measure(Mesh::cylinder());
+        measure(Mesh::sphere());
+        measure(Mesh::new(vec![[0.; 3]; 65537], vec![65535, 1, 0]));
+        measure(Mesh::new(vec![[0.; 3]; 65537], vec![65536, 1, 0]));
+        for cells in [255, 256] {
+            let stride = cells + 1;
+            let mut indices = Vec::new();
+            for y in 0..cells {
+                for x in 0..cells {
+                    let a = y * stride + x;
+                    let b = a + stride;
+                    indices.extend([a, a + 1, b, b, a + 1, b + 1]);
+                }
+            }
+            measure(Mesh::new(
+                vec![[0.; 3]; (stride * stride) as usize],
+                indices,
+            ));
+        }
+        let sample = serde_json::json!({
+            "gpu": info.name, "backend": format!("{:?}", info.backend), "meshes": sizes
+        });
+        println!("XGC_INDEX {sample}");
+    }
+
+    #[test]
+    fn triangle_indices_keep_order_width_and_padding() {
+        use wgpu::IndexFormat::{Uint16, Uint32};
+        assert!(super::encode_indices(&[]).is_none());
+        for (source, expected) in [
+            (vec![65535, 0, 1], Uint16),
+            (vec![256, 1, 255, 257, 1, 256], Uint16),
+            (vec![65535, 0, 65536], Uint32),
+            (vec![0, u32::MAX, 1], Uint32),
+        ] {
+            let (format, bytes) = super::encode_indices(&source).unwrap();
+            assert_eq!(format, expected);
+            let width = if format == Uint16 { 2 } else { 4 };
+            let count = source.len() * width;
+            assert_eq!(bytes.len(), count.next_multiple_of(4));
+            assert!(bytes[count..].iter().all(|&b| b == 0));
+            for (chunk, value) in bytes[..count].chunks_exact(width).zip(source) {
+                assert_eq!(chunk, &value.to_le_bytes()[..width]);
+            }
+        }
+    }
 
     #[test]
     fn deform_key_matches_only_its_source_model() {
