@@ -231,7 +231,7 @@ impl crate::frame_color::FrameModels {
         let Some(local) = self
             .paths
             .iter()
-            .map(|path| Bounds::from_mesh(meshes.resident(path)?))
+            .map(|path| meshes.resident_bounds(path))
             .collect::<Option<Vec<_>>>()
         else {
             stream.clear();

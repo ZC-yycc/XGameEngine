@@ -42,6 +42,8 @@ pub const MODEL_CACHE_BUDGET_BYTES: usize = 512 * 1024 * 1024;
 /// （"最近若干帧"保护窗口用）。
 struct CachedMesh {
     mesh: Mesh,
+    // 驻留期间网格不可变。把空网格的结果也记住，替换或淘汰时随条目一起丢弃。
+    bounds: std::sync::OnceLock<Option<crate::shot::Bounds>>,
     bytes: usize,
     last_used: u64,
     last_frame: u64,
@@ -170,6 +172,13 @@ impl MeshCache {
         self.meshes.get(model).map(|entry| &entry.mesh)
     }
 
+    pub(crate) fn resident_bounds(&self, model: &str) -> Option<crate::shot::Bounds> {
+        let entry = self.meshes.get(model)?;
+        *entry
+            .bounds
+            .get_or_init(|| crate::shot::Bounds::from_mesh(&entry.mesh))
+    }
+
     pub(crate) fn contains(&self, model: &str) -> bool {
         self.meshes.contains_key(model)
     }
@@ -238,6 +247,7 @@ impl MeshCache {
             model.to_owned(),
             CachedMesh {
                 mesh,
+                bounds: Default::default(),
                 bytes,
                 last_used,
                 last_frame,
@@ -308,6 +318,7 @@ impl MeshCache {
             model.clone(),
             CachedMesh {
                 mesh,
+                bounds: Default::default(),
                 bytes,
                 last_used,
                 last_frame,
@@ -475,6 +486,7 @@ mod tests {
     fn cached(bytes: usize, last_used: u64) -> CachedMesh {
         CachedMesh {
             mesh: Mesh::new(Vec::new(), Vec::new()),
+            bounds: Default::default(),
             bytes,
             last_used,
             last_frame: 0,
@@ -689,6 +701,37 @@ mod tests {
         assert!(!cache.insert_prefetched("m", Mesh::new(Vec::new(), Vec::new())));
         assert_eq!(cache.len(), 1);
         assert_eq!(cache.bytes(), 33, "重复预取不应改变记账");
+    }
+
+    #[test]
+    fn rigid_bounds_follow_the_resident_mesh_without_touching_lru() {
+        let mut cache = MeshCache::new(".");
+        let triangle = Mesh::fullscreen_triangle();
+        let expected = crate::shot::Bounds::from_mesh(&triangle);
+        assert!(cache.insert_prefetched("panel", triangle));
+        assert!(cache.meshes["panel"].bounds.get().is_none());
+        let before = (cache.clock, cache.bytes(), cache.meshes["panel"].last_used);
+        assert_eq!(cache.resident_bounds("panel"), expected);
+        assert_eq!(cache.meshes["panel"].bounds.get(), Some(&expected));
+        assert_eq!(cache.resident_bounds("panel"), expected);
+        assert_eq!(
+            before,
+            (cache.clock, cache.bytes(), cache.meshes["panel"].last_used)
+        );
+        cache.set_budget_bytes(0);
+        assert_eq!(cache.resident_bounds("panel"), None);
+        cache.set_budget_bytes(MODEL_CACHE_BUDGET_BYTES);
+        let mut moved = Mesh::fullscreen_triangle();
+        for p in &mut moved.positions {
+            p[0] += 8.;
+        }
+        let shifted = crate::shot::Bounds::from_mesh(&moved);
+        assert_ne!(expected, shifted);
+        cache.install("panel", moved);
+        assert_eq!(cache.resident_bounds("panel"), shifted);
+        cache.install("panel", Mesh::new(Vec::new(), Vec::new()));
+        assert_eq!(cache.resident_bounds("panel"), None);
+        assert_eq!(cache.meshes["panel"].bounds.get(), Some(&None));
     }
 
     #[test]

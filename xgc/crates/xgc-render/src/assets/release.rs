@@ -68,6 +68,7 @@ fn eviction_hands_off_only_the_unique_texture_and_removes_the_model_immediately(
         // 用逻辑占位模拟缓存已满，不为测试分配半 GiB。
         let resident = CachedMesh {
             mesh: Mesh::fullscreen_triangle(),
+            bounds: Default::default(),
             bytes: MODEL_CACHE_BUDGET_BYTES,
             last_used: 1,
             last_frame: 1,
@@ -77,6 +78,7 @@ fn eviction_hands_off_only_the_unique_texture_and_removes_the_model_immediately(
             model.into(),
             CachedMesh {
                 mesh,
+                bounds: Default::default(),
                 bytes,
                 last_used: 0,
                 last_frame: 0,
