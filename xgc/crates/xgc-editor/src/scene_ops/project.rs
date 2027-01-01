@@ -152,6 +152,37 @@ impl Identity {
 }
 
 impl ProjectRequest {
+    /// 独立场景先写文件，不能由它创建或占用接下来必须为空的新工程目录。
+    pub(super) fn check_first_file(&self, scene: &Path) -> Result<(), &'static str> {
+        if !matches!(self.action, Action::Create { .. }) {
+            return Ok(());
+        }
+        const INVALID: &str = "Check the scene folder before saving.";
+        let parent = scene
+            .ancestors()
+            .skip(1)
+            .find(|path| path.is_dir())
+            .ok_or(INVALID)?;
+        let suffix = scene.strip_prefix(parent).map_err(|_| INVALID)?;
+        if suffix
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(INVALID);
+        }
+        let file = parent.canonicalize().map_err(|_| INVALID)?.join(suffix);
+        // 创建预览已经解析了目标的父目录。按目录分量比较，避免误挡同前缀的相邻目录。
+        #[cfg(windows)]
+        let overlaps = Path::new(&file.to_string_lossy().to_lowercase())
+            .starts_with(self.path.to_string_lossy().to_lowercase());
+        #[cfg(not(windows))]
+        let overlaps = file.starts_with(&self.path);
+        if overlaps {
+            return Err("Save the standalone scene outside the new project folder.");
+        }
+        Ok(())
+    }
+
     pub fn open_clean(&self, state: &mut EditorState) -> Result<(), String> {
         if state.is_dirty() {
             return Err("Review unsaved changes first.".into());

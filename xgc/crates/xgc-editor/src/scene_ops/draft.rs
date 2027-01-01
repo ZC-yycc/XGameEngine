@@ -74,9 +74,10 @@ pub enum Choice {
 
 pub enum Outcome {
     Cancel,
-    Copy,
-    FirstSave,
+    File(FileRequest),
+    ProjectCopy(super::copy::Action),
     Done,
+    Close,
 }
 
 pub(super) struct Draft {
@@ -113,10 +114,35 @@ impl Draft {
 
 const STALE: &str = "Draft changed. Cancel and review the current scene again.";
 
+/// 离开确认和另存场景共用当前操作。取消只保留本场景的输入路径。
+#[derive(Default)]
+pub(crate) struct Session {
+    current: Option<Arc<()>>,
+    path: PathBuf,
+}
+
+impl Session {
+    fn issue(&mut self) -> Arc<()> {
+        let key = Arc::new(());
+        self.current = Some(key.clone());
+        key
+    }
+
+    fn accepts(&self, key: &Arc<()>) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, key))
+    }
+
+    pub(crate) fn interrupt(&mut self) {
+        self.current = None;
+    }
+}
+
 pub struct Review {
-    pub(crate) destination: Destination,
+    destination: Destination,
     pub summary: Summary,
-    finished: bool,
+    key: Arc<()>,
     draft: Draft,
 }
 
@@ -131,18 +157,27 @@ impl Review {
         Self {
             destination,
             summary: Summary::collect(state),
-            finished: false,
+            key: state.leave.issue(),
             draft: Draft::capture(state),
         }
     }
 
+    pub fn destination(&self) -> &Destination {
+        &self.destination
+    }
+
     pub fn current(&self, state: &EditorState) -> bool {
-        !self.finished && state.ensure_can_leave().is_ok() && self.draft.current(state)
+        state.leave.accepts(&self.key)
+            && state.ensure_can_leave().is_ok()
+            && self.draft.current(state)
     }
 
     pub fn decide(&mut self, state: &mut EditorState, choice: Choice) -> Result<Outcome, String> {
+        if !state.leave.accepts(&self.key) {
+            return Err(STALE.into());
+        }
         if choice == Choice::Cancel {
-            self.finished = true;
+            state.leave.interrupt();
             return Ok(Outcome::Cancel);
         }
         state.ensure_can_leave()?;
@@ -150,12 +185,11 @@ impl Review {
             return Err(STALE.into());
         }
         if choice == Choice::Copy {
-            return if state.path().is_some() && state.is_dirty() && !state.is_playing() {
-                self.finished = true;
-                Ok(Outcome::Copy)
-            } else {
-                Err("No draft is available for recovery.".into())
-            };
+            if state.path().is_none() || !state.is_dirty() || state.is_playing() {
+                return Err("No draft is available for recovery.".into());
+            }
+            // 恢复副本只打开相应的工作页，不继承之前的退出或切场。
+            return state.request_save_as();
         }
         let save = choice == Choice::Save;
         if !save && matches!(self.destination, Destination::Stay) {
@@ -170,8 +204,9 @@ impl Review {
             self.draft = Draft::capture(state);
         }
         if save && state.path().is_none() {
-            self.finished = true;
-            return Ok(Outcome::FirstSave);
+            // 在本次决定内交给保存页。窗口晚一帧出现也不能重新采集已经变化的草稿。
+            let destination = std::mem::replace(&mut self.destination, Destination::Stay);
+            return Ok(Outcome::File(FileRequest::begin(state, destination)));
         }
         match &self.destination {
             Destination::Scene(path, row) => state.replace_scene(
@@ -189,34 +224,87 @@ impl Review {
             Destination::Close | Destination::Stay if save => state.save()?,
             _ => {}
         }
-        self.finished = true;
-        Ok(Outcome::Done)
+        state.leave.interrupt();
+        Ok(if matches!(self.destination, Destination::Close) {
+            Outcome::Close
+        } else {
+            Outcome::Done
+        })
     }
 }
 
-pub struct FileRequest {
+struct Intent {
     draft: Draft,
-    pub(crate) destination: Destination,
+    destination: Destination,
 }
 
-impl FileRequest {
-    pub fn new(state: &EditorState, destination: Destination) -> Self {
-        Self {
-            draft: Draft::capture(state),
-            destination,
+/// 路径只属于当前文档。离开的目标随首次确认传递，编辑路径不重新授权离开。
+#[derive(Clone)]
+pub struct FileRequest {
+    key: Arc<()>,
+    intent: Arc<Intent>,
+}
+
+impl EditorState {
+    pub fn request_save_as(&mut self) -> Result<Outcome, String> {
+        if self.project_root().is_some() {
+            self.open_project_copy().map(Outcome::ProjectCopy)
+        } else {
+            self.open_scene_file().map(Outcome::File)
         }
     }
 
-    pub fn same_document(&self, state: &EditorState) -> bool {
-        self.draft.same_document(state)
+    pub fn open_scene_file(&mut self) -> Result<FileRequest, String> {
+        self.ensure_can_leave()?;
+        if self.project_root().is_some() || self.is_playing() {
+            return Err("Stop Play and open a standalone scene first.".into());
+        }
+        Ok(FileRequest::begin(self, Destination::Stay))
+    }
+}
+
+impl FileRequest {
+    fn begin(state: &mut EditorState, destination: Destination) -> Self {
+        Self {
+            key: state.leave.issue(),
+            intent: Arc::new(Intent {
+                draft: Draft::capture(state),
+                destination,
+            }),
+        }
     }
 
-    pub fn save(&self, state: &mut EditorState, path: &Path) -> Result<(), &'static str> {
+    pub fn destination(&self) -> &Destination {
+        &self.intent.destination
+    }
+
+    pub fn path<'a>(&self, state: &'a EditorState) -> Result<&'a Path, &'static str> {
+        if !state.leave.accepts(&self.key) || !self.intent.draft.same_document(state) {
+            return Err(STALE);
+        }
+        Ok(&state.leave.path)
+    }
+
+    pub fn set_path(&self, state: &mut EditorState, path: PathBuf) -> Result<Self, &'static str> {
+        self.path(state)?;
+        state.leave.path = path;
+        Ok(Self {
+            key: state.leave.issue(),
+            intent: self.intent.clone(),
+        })
+    }
+
+    pub fn cancel(&self, state: &mut EditorState) -> Result<(), &'static str> {
+        self.path(state)?;
+        state.leave.interrupt();
+        Ok(())
+    }
+
+    pub fn save(&self, state: &mut EditorState) -> Result<Outcome, &'static str> {
         state.ensure_can_leave()?;
+        let path = self.path(state)?.to_owned();
         // 工作页可以跨普通编辑保留路径。带离开意图时不能悄悄换掉获准离开的草稿。
-        if !self.same_document(state)
-            || (!matches!(self.destination, Destination::Stay) && !self.draft.current(state))
-        {
+        if !matches!(self.destination(), Destination::Stay) && !self.intent.draft.current(state) {
             return Err(STALE);
         }
         if state.project_root().is_some() || state.is_playing() {
@@ -232,15 +320,23 @@ impl FileRequest {
         if path.try_exists().unwrap_or(true) {
             return Err("Choose a new path. The file may already exist.");
         }
-        match &self.destination {
-            Destination::Switch(request) => request
-                .execute(state, Some(SaveTarget::New(path)))
-                .map_err(|_| "Could not switch projects. Check the project and scene paths."),
-            Destination::Stay | Destination::Close => state
-                .save_as(path)
-                .map_err(|_| "Could not create the scene. Check the path and folder permissions."),
-            Destination::Scene(..) => Err("Scene switching requires a project."),
+        match self.destination() {
+            Destination::Switch(request) => {
+                request.check_first_file(&path)?;
+                request
+                    .execute(state, Some(SaveTarget::New(&path)))
+                    .map_err(|_| "Could not switch projects. Check the project and scene paths.")?;
+            }
+            Destination::Stay | Destination::Close => state.save_as(path).map_err(|_| {
+                "Could not create the scene. Check the path and folder permissions."
+            })?,
+            Destination::Scene(..) => return Err("Scene switching requires a project."),
         }
+        Ok(if matches!(self.destination(), Destination::Close) {
+            Outcome::Close
+        } else {
+            Outcome::Done
+        })
     }
 }
 impl EditorState {

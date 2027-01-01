@@ -49,6 +49,7 @@ impl EditorState {
 
     pub fn open_project_copy(&mut self) -> Result<Action, String> {
         self.check_copy_source()?;
+        self.leave.interrupt();
         Ok(self.project_copy.get_or_insert_with(Box::default).renew())
     }
 
@@ -56,6 +57,7 @@ impl EditorState {
         // 即使目标无效、文件读取失败或草稿已不可用，原计划也不得复活。
         self.project_copy = None;
         self.check_copy_source()?;
+        self.leave.interrupt();
         let mut form = Box::new(Session {
             destination: destination.to_owned(),
             ..Default::default()
@@ -146,6 +148,18 @@ impl Action {
     pub fn hide(&self, state: &mut EditorState) -> Result<(), &'static str> {
         let form = self.edit(state)?;
         form.action = None;
+        Ok(())
+    }
+
+    /// Esc 退出工作页后保留路径，丢弃旧审核和使用草稿的授权。浏览中只退回表单。
+    pub fn escape(&self, state: &mut EditorState) -> Result<(), &'static str> {
+        let form = self.edit(state)?;
+        if form.browser.take().is_some() {
+            form.renew();
+        } else {
+            form.review = None;
+            form.action = None;
+        }
         Ok(())
     }
 

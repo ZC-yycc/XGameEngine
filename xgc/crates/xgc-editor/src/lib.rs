@@ -154,6 +154,7 @@ pub struct EditorState {
     project_context: Arc<()>,
     opened_project: Option<Box<scene_ops::project::Opened>>,
     project_copy: Option<Box<scene_ops::copy::Session>>,
+    leave: scene_ops::draft::Session,
     views: scene_ops::views::Session,
     /// 单世界没有项目声明，只有独立组件目录。
     registry: Registry,
@@ -194,6 +195,7 @@ impl EditorState {
             project_context: Arc::new(()),
             opened_project: None,
             project_copy: None,
+            leave: Default::default(),
             views: Default::default(),
             registry: world.registry(),
             world,
@@ -672,6 +674,7 @@ impl EditorState {
             bytes,
         });
         self.scene = None;
+        self.leave = Default::default();
         self.project_copy = None;
         self.mark_saved();
         Ok(())

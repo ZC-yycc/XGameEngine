@@ -54,6 +54,18 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
+    /// 菜单和 Ctrl+Shift+S 使用同一个另存入口，输入框、游戏与弹层优先。
+    pub fn save_as(
+        self,
+        state: &mut crate::EditorState,
+    ) -> Result<Option<crate::scene_ops::draft::Outcome>, String> {
+        if self.shortcuts() == Shortcuts::Editor {
+            state.request_save_as().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     /// 即使失焦后在同一帧重新取得焦点，也不能把该帧按键交给场景。
     pub fn shortcuts(self) -> Shortcuts {
         if self.interrupted || self.pointer_busy || self.overlay || self.text {

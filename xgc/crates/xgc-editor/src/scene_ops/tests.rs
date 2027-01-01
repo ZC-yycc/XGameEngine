@@ -8,6 +8,13 @@ use std::{fs, path::Path};
 use xgc_base::EntityId;
 use xgc_store::load_project;
 
+fn first_file(state: &mut EditorState, review: &mut Review) -> FileRequest {
+    let Outcome::File(page) = review.decide(state, Choice::Save).unwrap() else {
+        panic!("Expected Save Scene As")
+    };
+    page
+}
+
 fn draft() -> (Scratch, EditorState) {
     let root = static_project();
     let mut state = EditorState::open(&root.0).unwrap();
@@ -54,7 +61,7 @@ fn review_counts_authored_edits_and_saves_only_the_pre_play_world() {
     assert_ne!(state.world().world_data(), edit);
     assert!(matches!(
         review.decide(&mut state, Choice::Save),
-        Ok(Outcome::Done)
+        Ok(Outcome::Close)
     ));
     assert_eq!(xgc_store::load_world(&scene).unwrap(), edit);
     assert!(!state.is_playing() && !state.is_dirty());
@@ -128,22 +135,22 @@ fn first_save_rejects_occupied_files_and_never_reuses_an_exit_request() {
     let mut state = EditorState::demo();
     state.spawn_entity("原件").unwrap();
     let mut review = Review::new(Destination::Close, &mut state);
-    assert!(matches!(
-        review.decide(&mut state, Choice::Save),
-        Ok(Outcome::FirstSave)
-    ));
-    let pending = FileRequest::new(&state, review.destination);
+    let mut pending = first_file(&mut state, &mut review);
     for path in [Path::new("local.json"), &root.0.join("bad.txt")] {
-        assert!(pending.save(&mut state, path).is_err());
+        pending = pending.set_path(&mut state, path.to_owned()).unwrap();
+        assert!(pending.save(&mut state).is_err());
     }
     fs::write(&file, b"occupied").unwrap();
-    assert!(pending.save(&mut state, &file).is_err());
+    let pending = pending.set_path(&mut state, file.clone()).unwrap();
+    assert!(pending.save(&mut state).is_err());
     assert_eq!(fs::read(&file).unwrap(), b"occupied");
     let file = root.0.join("另存.json");
     state.spawn_entity("未复核").unwrap();
-    assert!(pending.save(&mut state, &file).is_err() && !file.exists());
-    let save = FileRequest::new(&state, Destination::Stay);
-    save.save(&mut state, &file).unwrap();
+    let pending = pending.set_path(&mut state, file.clone()).unwrap();
+    assert!(pending.save(&mut state).is_err() && !file.exists());
+    let save = state.open_scene_file().unwrap();
+    assert_eq!(save.path(&state).unwrap(), file);
+    assert!(matches!(save.save(&mut state), Ok(Outcome::Done)));
     assert!(!state.is_dirty() && state.can_undo());
     state.spawn_entity("普通保存").unwrap();
     state.save().unwrap();
@@ -163,14 +170,16 @@ fn project_identity_is_revalidated_before_first_save() {
     let world = state.world().world_data();
     let request = open(&target.0);
     assert!(request.open_clean(&mut state).is_err());
-    let pending = FileRequest::new(&state, Destination::Switch(request));
+    let mut review = Review::new(Destination::Switch(request), &mut state);
+    let pending = first_file(&mut state, &mut review);
     let manifest = target.0.join("project.xgc");
     let bytes = fs::read(&manifest).unwrap();
     fs::write(&manifest, b"broken").unwrap();
-    assert!(pending.save(&mut state, &file).is_err());
+    let pending = pending.set_path(&mut state, file.clone()).unwrap();
+    assert!(pending.save(&mut state).is_err());
     assert!(!file.exists() && state.is_dirty() && state.can_undo());
     fs::write(&manifest, bytes).unwrap();
-    pending.save(&mut state, &file).unwrap();
+    assert!(matches!(pending.save(&mut state), Ok(Outcome::Done)));
     assert_eq!(xgc_store::load_world(&file).unwrap(), world);
     assert_eq!(state.current_scene(), Some("showcase.json"));
     assert!(!state.is_dirty() && !state.can_undo());
@@ -188,11 +197,14 @@ fn recovery_requires_consent_and_rechecks_disk_before_creating_a_copy() {
     bytes.push(b' ');
     fs::write(&scene, &bytes).unwrap();
     assert!(review.decide(&mut state, Choice::Save).is_err());
-    assert!(matches!(
-        review.decide(&mut state, Choice::Copy),
-        Ok(Outcome::Copy)
-    ));
-    let copy = state.review_project_copy(&dest).unwrap();
+    let Outcome::ProjectCopy(page) = review.decide(&mut state, Choice::Copy).unwrap() else {
+        panic!("Expected Save Project As")
+    };
+    let copy = page
+        .set_destination(&mut state, dest.clone())
+        .unwrap()
+        .review(&mut state)
+        .unwrap();
     assert!(
         copy.view(&state)
             .unwrap()
@@ -315,6 +327,7 @@ fn draft_guard_copy_cannot_implicitly_accept_a_conflicting_draft() {
 }
 
 mod copy;
+mod leave;
 mod projects;
 mod views;
 

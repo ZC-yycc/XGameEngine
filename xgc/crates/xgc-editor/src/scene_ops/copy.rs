@@ -61,6 +61,7 @@ impl EditorState {
     /// 无交互入口也按同一份审核和存储事务执行，始终拒绝隐式使用有冲突的草稿。
     pub fn save_project_as(&mut self, destination: impl AsRef<Path>) -> Result<(), String> {
         self.project_copy = None;
+        self.leave.interrupt();
         let review = self.prepare_project_copy(destination.as_ref())?;
         if review.plan.scene_conflict() {
             return Err("Scene changed on disk. Review the draft in Save Project As.".into());
