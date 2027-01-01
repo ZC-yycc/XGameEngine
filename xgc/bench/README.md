@@ -1415,6 +1415,35 @@ python -B -X utf8 bench/engines/coast_trace.py "$out/thread" --programs $new --l
 Remove-Item Env:XGC_GRID_LAYOUT
 ```
 
+## 多模型刚体的局部范围和显示转换
+
+[采集与核对](engines/rigid_extents.py)用同一个渲染库 Release 测试入口。先保存原构建的测试程序，再用相同工具链和配置构建候选。都放在本机临时目录，名字须不同。两者分别由 `cargo test --manifest-path xgc/Cargo.toml --release --locked -p xgc-render --lib --no-run --message-format json` 输出里带 `executable` 的库目标确定。下列采集在仓库根按 [Measure](../../tools/README.md#同机验证互斥) 单独运行，目录须为新路径。将 `$run` 指向两份测试程序和两份同版 `grid_bench` 的目录。
+
+```powershell
+python -B -X utf8 xgc/bench/engines/rigid_extents.py "$run/original" --programs "$run/shape-lw.exe"
+python -B -X utf8 xgc/bench/engines/rigid_extents.py "$run/pairs" --programs "$run/shape-lw.exe" "$run/shape-lx.exe"
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 xgc/bench/engines/coast_trace.py "$run/profile" --programs "$run/grid-lv.exe" "$run/grid-lx.exe" --count 32768 --task-clock --device --surface xgc/crates/xgc-render/examples/coast
+```
+
+独立试验为 32,769 个持续旋转的实例，每个模型 10,923 个，按 8 个一组，包含三个不足一组的尾段。两档线程分别跑居中和偏心模型。每档预热 24 帧、计 100 帧，从紧邻打包调用的两次采样求时长。八线程的调用线程周期不代表工作线程总消耗。末帧独立变换八角检查 4,098 个组盒和整个场景，再对照主通道、投射体和组盒字节。仅传入已存的 [逐帧文件](evidence/rigid-extents/lx-cpu.jsonl) 可离线复核。实窗另测分组工作线程周期和墙钟，正式 P99 关闭所有探针。
+
+[海岸回读](engines/coast_probe.py)的 `--srgb` 接受同适配器两种输出格式的灰阶记录。在有原始文件的采集目录中，用与同一帧绑定的 HDR 和 RGBA 摘要重建画面，列出超白通道数、重建摘要与各通道差异。仅用于单位曝光、关闭色调曲线和光晕的这组采集。任一通道不符或长短回放不同仍判失败。
+
+同一台 Windows 机器、同一块卡。先按上面步骤取 `$run/profile`，保留实窗 `grid-lx.exe` 及其对应的测试程序。以下第一组生成灰阶记录，第二组与实窗短测比对。先在仓库根设置 `$env:XGC_GRID_LAYOUT = 'interleaved'`。两次采集都按 Measure 串行执行。
+
+```powershell
+$lines = & "$run/shape-lx.exe" half_float_to_srgb_preserves_order_and_reports_device_thresholds --nocapture --test-threads=1
+if ($LASTEXITCODE) { throw '灰阶测试失败' }
+$tables = @($lines | Where-Object { $_ -match 'XGC_SRGB ' } | ForEach-Object { ($_ -split 'XGC_SRGB ')[1] })
+if ($tables.Count -ne 2) { throw '未取得两种输出格式' }
+[IO.File]::WriteAllLines("$run/srgb.jsonl", [string[]]$tables)
+python -B -X utf8 xgc/bench/engines/coast_probe.py "$run/readback" "$run/profile/samples.jsonl" --exe "$run/grid-lx.exe" --surface xgc/crates/xgc-render/examples/coast --key 1024-0 --runs 100/8 6000/8 --srgb "$run/srgb.jsonl"
+if ($LASTEXITCODE) { throw '回读不一致' }
+```
+
+第二个参数也可用同两程序、同海岸材质、同物体数量的五轮无探针短测文件。仅离线复核既有分组计时可执行 `python -B -X utf8 xgc/bench/engines/coast_trace.py xgc/bench/evidence/rigid-extents/lx-task.jsonl --task-clock --device`。不随仓库提交测试程序、原始图像或生成的工程。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

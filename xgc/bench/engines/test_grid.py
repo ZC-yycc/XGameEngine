@@ -40,6 +40,7 @@ import town_sky
 import town_shadow
 import coast_trace
 import rigid_packing
+import rigid_extents
 import rigid_motion
 import morph_motion
 import actor_motion
@@ -3326,6 +3327,175 @@ class GridTests(unittest.TestCase):
                 if "rgba_sha256" in row:
                     other = next(r for r in ref if r["side"] == row["side"] and "rgba_sha256" in r)
                     self.assertEqual(row["rgba_sha256"], other["rgba_sha256"])
+
+    def test_rigid_extents_packing(self):
+        root = EVIDENCE / "rigid-extents"
+        prior = root / "lw-cpu.jsonl"
+        pair = root / "lx-cpu.jsonl"
+        self.assertEqual(len(rigid_extents.verify(prior)), 4)
+        self.assertEqual(len(rigid_extents.verify(pair)), 8)
+        reverse = root / "ly-cpu.jsonl"
+        self.assertEqual(len(rigid_extents.verify(reverse)), 8)
+        other, *c = map(json.loads, reverse.read_text().splitlines())
+        before, *a = map(json.loads, prior.read_text().splitlines())
+        after, *b = map(json.loads, pair.read_text().splitlines())
+        self.assertEqual(list(after["binaries"]), ["shape-lw", "shape-lx"])
+        self.assertEqual(before["binaries"]["shape-lw"], after["binaries"]["shape-lw"])
+        self.assertEqual(other, after)
+        self.assertEqual(list(other["binaries"]), ["shape-lx", "shape-lw"])
+        for ref, case, reversed_case in zip(a, b[:4], c[:4], strict=True):
+            for key in rigid_extents.SIZES:
+                self.assertEqual(ref[key], case[key])
+                self.assertEqual(ref[key], reversed_case[key])
+        for row in a+b+c:
+            self.assertTrue(all(cycles > 0 for _, cycles, _ in row["rows"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            # 修改一轮尾组摘要，计时齐全也必须拒绝。
+            bad = Path(tmp) / "bad.jsonl"
+            b[-1]["bounds"] = "ab"*32
+            bad.write_text("\n".join(map(json.dumps, [after, *b])), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "包围盒不一致"):
+                rigid_extents.verify(bad)
+
+    def test_rigid_extents_worker_counters(self):
+        root = EVIDENCE / "rigid-extents"
+        reference = EVIDENCE / "pose-bounds" / "lv-32768-device.jsonl"
+        prior = json.loads(reference.read_text().splitlines()[0])
+        all_shots = []
+        for name, sides in [("lw-before", ["grid-lv"]), ("lx-task", ["grid-lv", "grid-lx"]),
+                            ("ly-task", ["grid-lx", "grid-lv"])]:
+            source = root / f"{name}.jsonl"
+            head, *rows = map(json.loads, source.read_text().splitlines())
+            self.assertEqual(list(head["binaries"]), sides)
+            self.assertEqual(head["binaries"]["grid-lv"], prior["binaries"]["grid-lv"])
+            self.assertEqual(head["surface_sha256"], prior["surface_sha256"])
+            self.assertEqual((head["layout"], head["bodies"]), ("interleaved", 32768))
+            phases = coast_trace.analyze(source, device=True)
+            clocks = rigid_packing.task_clocks(source)
+            self.assertEqual(list(phases), sides)
+            steps = rigid_packing.cascade_samples(source)
+            self.assertEqual(list(steps), sides)
+            for side in sides:
+                self.assertEqual([v[0] for v in steps[side]], [p[0] for p in phases[side]])
+            self.assertEqual(list(clocks), sides)
+            for side in sides:
+                self.assertEqual(len(clocks[side]), 500)
+                self.assertEqual([r[2] for r in clocks[side]], [r[0] for r in phases[side]])
+                for _, _, _, (total, longest, cycles, kernel, user) in clocks[side]:
+                    self.assertGreaterEqual(total, longest)
+                    self.assertGreater(min(longest, cycles), 0)
+                    self.assertGreaterEqual(min(kernel, user), 0)
+            shots = [r["rgba_sha256"] for r in rows if "rgba_sha256" in r]
+            self.assertEqual(len(shots), len(sides))
+            all_shots.extend(shots)
+        self.assertEqual(all_shots, [all_shots[0]]*5)
+
+    def test_rigid_extents_preserve_interleaved_shadow_work(self):
+        root = EVIDENCE / "rigid-extents"
+        programs = json.loads((root / "lx-task.jsonl").read_text().splitlines()[0])["binaries"]
+        for n in (24336, 32768):
+            name = f"lx-interleaved-{n}"
+            pair, replay = root / f"{name}.jsonl", root / f"{name}-long.jsonl"
+            head, *rows = map(json.loads, pair.read_text().splitlines())
+            self.assertEqual(head["layout"], "interleaved")
+            self.check_shadow_windows(f"rigid-extents/{name}", list(programs), programs,
+                                      n, 5, "coast", surface_all=True)
+            work = [r["shadow_work"] for r in rows if "round" in r]
+            self.assertEqual(len(work), 10)
+            for steps in work:
+                window_shadows.check_cascades(head["layout"], steps, n, 100)
+                self.assertEqual(steps, work[0])
+            self.check_shadow_windows(f"rigid-extents/{name}-long", ["grid-lx"],
+                                      {"grid-lx": programs["grid-lx"]}, n, 1, "coast", frames=6000)
+            late = coast_trace.verify_replay(pair, replay)
+            self.assertEqual(sum(late), 2 if n == 24336 else 483)
+            long_frame = json.loads(replay.read_text().splitlines()[-1])
+            self.assertEqual(long_frame["p99_us"], 14911 if n == 24336 else 19265)
+            self.assertEqual(long_frame["passed"], n == 24336)
+
+    def test_rigid_extents_preserve_independent_moving_objects(self):
+        root = EVIDENCE / "rigid-extents"
+        pair = json.loads((root / "lx-task.jsonl").read_text().splitlines()[0])
+        sizes = (100000, 175000, 200000)
+        images = {}
+        for n in sizes:
+            case = f"lx-grid-{n}"
+            h = self.check_dynamic(f"rigid-extents/{case}", ["grid-lv", "grid-lx"],
+                                   1 if n == 100000 else 8, n, images)
+            self.assertEqual(h["default_threads"], n == 100000)
+            self.assertEqual(h["binaries"]["grid-lx"], pair["binaries"]["grid-lx"])
+            prior = EVIDENCE / f"pose-bounds/lv-grid-{n}.jsonl"
+            old, *rows = map(json.loads, prior.read_text().splitlines())
+            self.assertEqual(h["binaries"]["grid-lv"], old["binaries"]["grid-lv"])
+            for row in rows:
+                if "case" in row:
+                    self.assertEqual(row["png_sha256"], images[row["case"]])
+
+    def test_coast_32768_transfer(self):
+        root = EVIDENCE / "rigid-extents"
+        probe = root / "lx-layers.jsonl"
+        ref = root / "lx-interleaved-32768.jsonl"
+        tested = coast_probe.compare(probe, ref)
+        a, b = map(json.loads, probe.read_text().splitlines())
+        self.assertEqual([r["plan"] for r in (a, b)], [window_shadows.plan(32768, n) for n in (100, 6000)])
+        self.assertEqual(tested, [(100, 8, [], []), (6000, 8, [], [])])
+        for tag in coast_probe.PLANES:
+            self.assertEqual(a["planes"][tag], b["planes"][tag])
+        path = root / "lx-srgb.jsonl"
+        table = path.read_text(encoding="utf8")
+        hashes = {hashlib.sha256(table.replace("\n", eol).encode()).hexdigest() for eol in ("\n", "\r\n")}
+        tables = list(map(json.loads, table.splitlines()))
+        self.assertEqual(tables, list(map(json.loads, (EVIDENCE/"caster-endpoints"/"kq-srgb.jsonl")
+                                         .read_text().splitlines())))
+        data = list(map(json.loads, (root/"lx-display.jsonl").read_text().splitlines()))
+        for row, capture in zip(data, [a, b], strict=True):
+            self.assertIn(row["transfer_sha256"], hashes)
+            self.assertEqual((row["key"], row["plan"]), ("1024-0", capture["plan"]))
+            self.assertEqual(row["hdr"], capture["planes"]["hdr"][1])
+            self.assertEqual(row["rgba"], capture["rgba_sha256"]["1024-0"])
+            self.assertEqual(row["rgba"], row["rebuilt"])
+            self.assertEqual(row["mismatches"], [0]*4)
+        diff = json.loads((root/"lx-hdr-delta.jsonl").read_text())
+        self.assertEqual(diff["hashes"], [v["hdr"] for v in data])
+        self.assertEqual(diff["pixels"], [])
+
+    def test_display_transfer_preserves_prior_anomaly(self):
+        root = EVIDENCE / "caster-endpoints"
+        control = list(map(json.loads, (root / "kp-layers.jsonl").read_text().splitlines()))
+        path = EVIDENCE / "rigid-extents" / "lx-prior-hdr.jsonl"
+        rows = list(map(json.loads, path.read_text().splitlines()))
+        self.assertEqual(len(rows), 3)
+        table = (root / "kq-srgb.jsonl").read_text(encoding="utf8")
+        hashes = {hashlib.sha256(table.replace("\n", eol).encode()).hexdigest() for eol in ("\n", "\r\n")}
+        for case, row in zip(control, rows, strict=True):
+            self.assertIn(row["transfer_sha256"], hashes)
+            self.assertEqual((case["key"], case["plan"]), (row["key"], row["plan"]))
+            self.assertEqual(row["hdr"], case["planes"]["hdr"][1])
+            self.assertEqual(row["rgba"], case["rgba_sha256"][row["key"]])
+            self.assertEqual(row["rebuilt"], row["rgba"])
+            self.assertEqual(row["mismatches"], [0]*4)
+        self.assertNotEqual(rows[0]["rebuilt"], rows[1]["rebuilt"])
+        self.assertEqual(rows[0]["rebuilt"], rows[2]["rebuilt"])
+
+    def test_coast_display_transfer_detects_changed_channels(self):
+        # 伪造两张相同的单调表，把零、负值、超白与一个跨阈值的绿通道放在首像素。
+        tables = [{"format": fmt, "gpu": "Mock", "backend": "Test", "count": 15616,
+                   "thresholds": list(range(256))} for fmt in ("Rgba8UnormSrgb", "Bgra8UnormSrgb")]
+        hdr = struct.pack("<4H", 0x8001, 100, 0x4100, 0) + bytes((1280*720-1)*8)
+        target = bytes((0, 100, 255, 255)) + bytes((0, 0, 0, 255))*(1280*720-1)
+        rgba = target[:1]+b"c"+target[2:]
+        row = {"device": "Mock Test", "key": "512-0", "plan": "test",
+               "planes": {"hdr": [len(hdr), hashlib.sha256(hdr).hexdigest()]},
+               "rgba_sha256": {"512-0": hashlib.sha256(rgba).hexdigest()}}
+        result = coast_probe.display_transfer(hdr, rgba, row, tables)
+        self.assertEqual(result["mismatches"], [0, 1, 0, 0])
+        self.assertEqual(result["rebuilt"], hashlib.sha256(target).hexdigest())
+        self.assertEqual(result["over_white"], [0, 0, 1])
+        with self.assertRaisesRegex(ValueError, "同一帧"):
+            coast_probe.display_transfer(hdr, target, row, tables)
+        tables[1]["thresholds"][-1] += 1
+        with self.assertRaisesRegex(ValueError, "色阶"):
+            coast_probe.display_transfer(hdr, rgba, row, tables)
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"
