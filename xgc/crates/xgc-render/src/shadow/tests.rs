@@ -124,7 +124,30 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
     let full = crate::shot::scene_bounds(&world, &mut meshes)
         .unwrap()
         .unwrap();
-    assert_eq!(models.rigid_bounds(&meshes, &list), Some(full));
+    let mut packed = Vec::new();
+    assert_eq!(
+        models.pack_and_bound(&meshes, &list, &mut packed, &Default::default()),
+        Some(full)
+    );
+    let mut reference = Vec::new();
+    for group in groups {
+        let mut bases = Vec::new();
+        for &i in group {
+            let mut pos = [0; 16];
+            let mut base = [0; 80];
+            crate::instanced::stream::pack_instance(&mut pos, &mut base, &list.items[i as usize]);
+            reference.extend(pos);
+            bases.extend(base);
+        }
+        reference.extend(bases);
+    }
+    assert_eq!(packed, reference);
+    let mut invalid = list.clone();
+    invalid.items[1].transform[15] = 0.;
+    assert!(models
+        .pack_and_bound(&meshes, &invalid, &mut packed, &Default::default())
+        .is_none());
+    assert!(packed.is_empty());
     let mut bytes = Vec::new();
     super::pack_casters(&mut Vec::new(), &list.items, &mut bytes, Some(groups));
     let expected: Vec<_> = [0, 2, 1, 3, 4]

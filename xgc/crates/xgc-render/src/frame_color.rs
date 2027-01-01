@@ -19,27 +19,6 @@ pub(crate) struct FrameModels {
     pub(crate) rigid: Option<Vec<Vec<u32>>>,
 }
 
-impl FrameModels {
-    pub(crate) fn rigid_bounds(
-        &self,
-        meshes: &MeshCache,
-        list: &DrawList,
-    ) -> Option<crate::shot::Bounds> {
-        use crate::shot::Bounds;
-        let mut scene = Bounds::EMPTY;
-        for (path, rows) in self.paths.iter().zip(self.rigid.as_ref()?) {
-            let local = Bounds::from_mesh(meshes.resident(path)?)?;
-            for &i in rows {
-                let placed =
-                    crate::visibility::instance_bounds(&local, list.items[i as usize].transform)?;
-                scene.union_point(placed.min);
-                scene.union_point(placed.max);
-            }
-        }
-        (!scene.is_empty()).then_some(scene)
-    }
-}
-
 /// 依次乘进 `item.color`，最后按需替换选择高亮。
 ///
 /// 材质求值顺序为**模型材质 → `.mat` 资产 → 实体覆盖**。

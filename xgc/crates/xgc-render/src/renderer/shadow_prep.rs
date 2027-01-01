@@ -79,10 +79,13 @@ impl super::Renderer {
                 None => {
                     // 未分组时也只拟合本帧投射体，避免取景路径把超距分区同步读进缓存。
                     let bounds = match self.visibility.scene_bounds().or_else(|| {
-                        self.static_draw_cache
-                            .as_ref()?
-                            .models
-                            .rigid_bounds(&self.meshes, list)
+                        let cache = self.static_draw_cache.as_mut()?;
+                        cache.models.pack_and_bound(
+                            &self.meshes,
+                            list,
+                            &mut cache.instances,
+                            &self.workers,
+                        )
                     }) {
                         Some(bounds) => Some(bounds),
                         None => crate::shot::model_bounds(world, &mut self.meshes, Some(list))

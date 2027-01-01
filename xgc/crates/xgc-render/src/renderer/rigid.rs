@@ -93,6 +93,8 @@ impl StaticDrawCache {
         self.versions
             .extend(world.archetype_versions::<MeshRenderer>());
         let Some(local) = local else {
+            // 本帧若关闭方向光，不会进入阴影拟合，主绘制不能读到上一帧的分组数据。
+            self.instances.clear();
             // 混合模型没有统一局部盒，各组按自己的槽序打包。这里只有矩阵需要更新。
             let update = |items: &mut [crate::draw::DrawItem], rows: &[(u32, u32)]| {
                 for (item, &(group, row)) in items.iter_mut().zip(rows) {
@@ -192,5 +194,85 @@ impl StaticDrawCache {
         visibility.regroup(self.boxes.iter().copied());
         markers.mark("clusters");
         true
+    }
+}
+
+impl crate::frame_color::FrameModels {
+    /// 拟合方向光时已经要读取每个刚体的矩阵，一并生成主通道的分组实例流。
+    /// 每组内部按平移段、基向量与材质段连续存放。任务之间不共享写区间。
+    pub(crate) fn pack_and_bound(
+        &self,
+        meshes: &crate::MeshCache,
+        list: &crate::draw::DrawList,
+        stream: &mut Vec<u8>,
+        workers: &RenderWorkers,
+    ) -> Option<Bounds> {
+        let groups = self.rigid.as_ref()?;
+        let Some(local) = self
+            .paths
+            .iter()
+            .map(|path| Bounds::from_mesh(meshes.resident(path)?))
+            .collect::<Option<Vec<_>>>()
+        else {
+            stream.clear();
+            return None;
+        };
+        stream.resize(list.len() * INSTANCE_BYTES, 0);
+        let mut dst = stream.as_mut_slice();
+        let mut chunks = Vec::with_capacity(groups.len() + list.len() / CHUNK);
+        for (rows, bounds) in groups.iter().zip(local) {
+            let (group, rest) = dst.split_at_mut(rows.len() * INSTANCE_BYTES);
+            dst = rest;
+            let (positions, bases) = group.split_at_mut(rows.len() * POSITION_BYTES);
+            for ((rows, positions), bases) in rows
+                .chunks(CHUNK)
+                .zip(positions.chunks_mut(CHUNK * POSITION_BYTES))
+                .zip(bases.chunks_mut(CHUNK * BASIS_BYTES))
+            {
+                chunks.push((rows, positions, bases, bounds));
+            }
+        }
+        debug_assert!(dst.is_empty());
+        let fill = |(rows, positions, bases, local): (&[u32], &mut [u8], &mut [u8], Bounds)| {
+            let mut bounds = Bounds::EMPTY;
+            for ((&row, position), record) in rows
+                .iter()
+                .zip(positions.chunks_exact_mut(POSITION_BYTES))
+                .zip(bases.chunks_exact_mut(BASIS_BYTES))
+            {
+                let item = &list.items[row as usize];
+                let placed = instance_bounds(&local, item.transform)?;
+                bounds.union_point(placed.min);
+                bounds.union_point(placed.max);
+                pack_instance(position, record, item);
+            }
+            Some(bounds)
+        };
+        let merge = |a: Option<Bounds>, b: Option<Bounds>| {
+            let mut scene = a?;
+            let bounds = b?;
+            scene.union_point(bounds.min);
+            scene.union_point(bounds.max);
+            Some(scene)
+        };
+        let total = if let Some(pool) = workers.pool_for(list.len()) {
+            pool.install(|| {
+                chunks
+                    .into_par_iter()
+                    .map(|chunk| {
+                        workers.mark();
+                        fill(chunk)
+                    })
+                    .reduce_with(merge)
+            })
+        } else {
+            chunks.into_iter().map(fill).reduce(merge)
+        }
+        .flatten();
+        if total.is_none() {
+            // 任一矩阵不适用仿射拟合时，不能把部分写好的缓冲交给主绘制。
+            stream.clear();
+        }
+        total
     }
 }

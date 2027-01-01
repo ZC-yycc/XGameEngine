@@ -269,7 +269,7 @@ pub(crate) struct InstancedRequest<'a> {
     pub(crate) format: wgpu::TextureFormat,
     pub(crate) list: &'a DrawList,
     pub(crate) rigid_groups: Option<&'a [Vec<u32>]>,
-    /// 仅单模型、无形变批次在重写矩阵时已经按绘制顺序完整打包。
+    /// 变换更新或阴影拟合时预先打包。每个批次都有自己的平移段和基向量段。
     pub(crate) packed: Option<&'a [u8]>,
     pub(crate) positions_only: bool,
     pub(crate) meshes: &'a mut MeshCache,
@@ -339,16 +339,24 @@ impl RenderCache {
         let buckets = if static_hit {
             Vec::new()
         } else if let Some(bytes) = request.packed {
-            debug_assert!(list.single_model() && !list.has_pose());
+            debug_assert!(!list.has_pose());
             debug_assert_eq!(bytes.len(), list.len() * INSTANCE_BYTES);
-            let model = list.items[0].model.as_ref();
-            vec![Group {
+            let group = |model: &'a str| Group {
                 key: Cow::Borrowed(model),
                 source: model,
                 pose: None,
                 morph_weights: None,
                 instances: Vec::new(),
-            }]
+            };
+            if let Some(groups) = request.rigid_groups {
+                groups
+                    .iter()
+                    .map(|rows| group(&list.items[rows[0] as usize].model))
+                    .collect()
+            } else {
+                debug_assert!(list.single_model());
+                vec![group(&list.items[0].model)]
+            }
         } else if let Some(groups) = request.rigid_groups {
             groups
                 .iter()
@@ -465,7 +473,16 @@ impl RenderCache {
         } else {
             Vec::with_capacity(buckets.len())
         };
+        let mut packed = request.packed;
         for (slot, group) in buckets.iter().enumerate() {
+            let batch = packed.map(|stream| {
+                let count = request
+                    .rigid_groups
+                    .map_or(list.len(), |groups| groups[slot].len());
+                let (head, rest) = stream.split_at(count * INSTANCE_BYTES);
+                packed = Some(rest);
+                head
+            });
             {
                 let loaded = meshes
                     .get(group.source)
@@ -494,7 +511,7 @@ impl RenderCache {
                 }
             }
             {
-                let bytes = request.packed.unwrap_or_else(|| {
+                let bytes = batch.unwrap_or_else(|| {
                     pack_group(&mut pipeline.scratch, &group.instances, request.workers)
                 });
                 request.markers.upload_bytes += InstanceSlot::upload(
@@ -509,7 +526,7 @@ impl RenderCache {
             prepared.push(Prepared {
                 mesh_key: group.key.clone(),
                 slot,
-                count: request.packed.map_or(group.instances.len(), |_| list.len()) as u32,
+                count: batch.map_or(group.instances.len(), |b| b.len() / INSTANCE_BYTES) as u32,
             });
         }
         if !static_hit {
