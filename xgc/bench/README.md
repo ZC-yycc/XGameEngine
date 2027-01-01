@@ -662,6 +662,45 @@ python -B -X utf8 bench/engines/window_shadows.py "$work/sky-coast-long" "$work/
 python -B -X utf8 bench/engines/window_shadows.py "$work/sky-coast-control" "$work/grid-keep.exe" --count 20736 --identical --long --surface crates/xgc-render/examples/coast
 ```
 
+### 混合刚体的阴影与主绘制
+
+沿用[天空实验](#天空管线与场景附件)的原工程、独立包、构建与独占方式。从 `16e6051` 和 `b1e5487` 分别构建 Release 测试播放器 `sh-before.exe` 和 `sh-after.exe`，在 `xgc/` 下执行。首尾各五轮设备探针，中间是原工程和独立包各五对离屏及独立包五对实窗。只在首尾启用探针。每次重跑用全新的输出路径。
+
+```powershell
+python -B -X utf8 -u bench/engines/town_window.py "$work/sh-dev-before.json" --exe "$work/sh-before.exe" --archive "$work/PorticoGame/Portico.xgpak" --devices
+python -B -X utf8 -u bench/engines/town_sky.py "$work/sh-route" --project "$work/Portico" --package "$work/PorticoGame/Portico.xgpak" --before "$work/sh-before.exe" --after "$work/sh-after.exe"
+python -B -X utf8 -u bench/engines/town_window.py "$work/sh-dev-after.json" --exe "$work/sh-after.exe" --archive "$work/PorticoGame/Portico.xgpak" --devices
+Copy-Item -LiteralPath "$work/sh-dev-before.json" -Destination "$work/sh-route/before.json"
+Copy-Item -LiteralPath "$work/sh-dev-after.json" -Destination "$work/sh-route/after.json"
+python -B -X utf8 bench/engines/town_shadow.py "$work/sh-route"
+python -B -X utf8 bench/engines/town_shadow.py bench/evidence/cell-town-rigid
+```
+
+[核验脚本](engines/town_shadow.py)要求两端天空管线各创建一次，用逐步清单复核换区时机与投射体矩阵字节。`devices.shadow_ns` 的各列按 `shadow_labels` 排列，单位为纳秒。依次记录选灯与场景范围、级联拟合、可见性与深度目标、投射体准备、矩阵打包、实例上传、命令编码、队列提交。八段合计不得超过外层阴影墙钟，最后一段必须包含设备提交调用。首帧不参与重建帧中位数。分别统计每轮所有换区，以及相邻返回间隔最长 1% 中能匹配同一模拟步对照的换区。只有未启用设备探针的[实窗](evidence/cell-town-rigid/window.json)用于正式配对。
+
+动态对照沿用 `4c9f23c` 的 `grid-sky.exe`，从 `b1e5487` 构建同一 `grid_bench` 示例为 `grid-sh.exe`。每个实测目录的 `samples.jsonl` 对应[证据目录](evidence/cell-town-rigid)中去掉 `sh-` 的同名文件。海岸 208 × 117 档沿用 192 × 108 档的三模型、八材质、四级实时投影、作者 WGSL 和六层贴图。每个程序各对照四个运动相位下的关闭、512、1024、4096 阴影图，再核对程序间逐字节一致。长测单进程独立进行。
+
+```powershell
+python -B -X utf8 bench/engines/stability.py "$work/sh-grid-100000" "$work/grid-sky.exe" "$work/grid-sh.exe"
+python -B -X utf8 bench/engines/stability.py "$work/sh-grid-175000" "$work/grid-sky.exe" "$work/grid-sh.exe" --threads 8 --count 175000
+python -B -X utf8 bench/engines/stability.py "$work/sh-grid-200000" "$work/grid-sky.exe" "$work/grid-sh.exe" --threads 8 --count 200000
+python -B -X utf8 bench/engines/window_shadows.py "$work/sh-coast" "$work/grid-sky.exe" "$work/grid-sh.exe" --count 20736 --identical --rounds 5 --surface crates/xgc-render/examples/coast --surface-all
+python -B -X utf8 bench/engines/window_shadows.py "$work/sh-coast-large" "$work/grid-sky.exe" "$work/grid-sh.exe" --count 24336 --identical --rounds 5 --surface crates/xgc-render/examples/coast --surface-all
+python -B -X utf8 bench/engines/window_shadows.py "$work/sh-coast-long" "$work/grid-sh.exe" --count 20736 --identical --long --surface crates/xgc-render/examples/coast
+python -B -X utf8 bench/engines/window_shadows.py "$work/sh-coast-control" "$work/grid-sky.exe" --count 20736 --identical --long --surface crates/xgc-render/examples/coast
+python -B -X utf8 bench/engines/window_shadows.py "$work/sh-coast-large-long" "$work/grid-sh.exe" --count 24336 --identical --long --surface crates/xgc-render/examples/coast
+python -B -X utf8 bench/engines/test_grid.py
+```
+
+同一对程序另跑[阶段诊断](engines/coast_trace.py)。用 `--programs` 打开逐帧探针，输出 `profile.jsonl`，各自归档为 `profile.jsonl` 和 `profile-large.jsonl`。总时间取下一帧开始时刻，最后一个标记略早，各段之和不能晚于下一帧。检查主通道每帧上传 (物体数 + 1) × 96 字节。对照长短测回读，若有差异，用同一脚本的 `differences` 记录图像哈希和变动通道，坐标从左上角零起。见[实测](../../Docs/决策记录.md#混合刚体的阴影与主绘制)。
+
+```powershell
+python -B -X utf8 bench/engines/coast_trace.py "$work/sh-profile" --programs "$work/grid-sky.exe" "$work/grid-sh.exe" --count 20736 --surface crates/xgc-render/examples/coast
+python -B -X utf8 bench/engines/coast_trace.py "$work/sh-profile-large" --programs "$work/grid-sky.exe" "$work/grid-sh.exe" --count 24336 --surface crates/xgc-render/examples/coast
+python -B -X utf8 bench/engines/coast_trace.py bench/evidence/cell-town-rigid/profile.jsonl
+python -B -X utf8 bench/engines/coast_trace.py bench/evidence/cell-town-rigid/profile-large.jsonl
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

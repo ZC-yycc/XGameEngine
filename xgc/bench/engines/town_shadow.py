@@ -47,9 +47,17 @@ def verify(data, window, probes):
     stats = {}
     for version in ("before", "after"):
         probe = probes[version]
-        town_maps.verify_devices(window, probe, version)
+        devices = town_maps.verify_devices(window, probe, version)
         stats[version] = shadow_report(probe)
+        stats[version]["devices"] = devices
     return groups, windows, stats
+
+
+def redraw(run, i):
+    # 本次返回间隔等于开始间隔加本次调用时长减上次调用时长。按帧核对，不能把分位数相加。
+    start, end = run["frames"][i][:2]
+    previous, last = run["frames"][i-1][:2]
+    return start-previous, end-start, last-previous, *run["stages"][i]
 
 
 def report(data, window, probes):
@@ -59,6 +67,7 @@ def report(data, window, probes):
         print(label, round(median(a), 5), round(median(b), 5), town_reuse.comparison(a, b))
 
     versions = ("before", "after")
+    crossings = town_cadence.route_crossings()
     for source in ("native", "archive"):
         for i, name in enumerate(("绘制中位数", "绘制 P99", "整步 P99", "累计")):
             compare(source + " " + name, *[[town_reuse.metrics(t)[i] for t in groups[source, v]]
@@ -67,13 +76,17 @@ def report(data, window, probes):
             print(source, v, "铜顶命中", [town_maps.hits(t["surfaces"][1][2]) for t in groups[source, v]])
     for v, runs in windows.items():
         raw = [t["run"] for t in window["trials"] if t["version"] == v]
-        _, slow = town_cadence.pair_rows(raw, lambda r, i: r["stages"][i])
+        _, slow = town_cadence.pair_rows(raw, redraw)
         print(v, "实窗推进 P99", [r["p99_ms"][1] for r in runs], "重复和追帧",
               [(r["repeat"], r["catchup"]) for r in runs])
-        print(v, "实窗最慢 1%", town_cadence.paired_summary(slow))
+        print(v, "实窗最慢 1% 返回、开始间隔、本次和上次调用、各阶段", town_cadence.paired_summary(slow))
+        print(v, "最慢 1% 中换区以外的样本", town_cadence.paired_summary(
+            [s for s in slow if s[0] not in crossings]))
         print(v, "独立探针换区时阴影及其各段 ms", ["total", *LABELS])
         print(v, "重建帧各轮中位数", stats[v]["rebuilt"])
+        print(v, "各轮中位数的中位数", list(map(median, zip(*stats[v]["rebuilt"], strict=True))))
         print(v, "最慢 1% 换区及同一步对照，首列为返回间隔", stats[v]["slow"])
+        print(v, "换区慢帧的设备与线程", stats[v]["devices"]["换区"])
     for i, label in ((1, "实窗推进 P99"), (2, "重绘调用 P99"), (5, "实窗场景 P99")):
         compare(label, *[[r["p99_ms"][i] for r in windows[v]] for v in versions])
 

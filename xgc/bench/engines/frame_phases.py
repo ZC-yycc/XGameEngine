@@ -43,7 +43,7 @@ def validate(row):
     key = row["case"]
     times, steps = row["frame_us"], row["phase_ns"]
     check_workers(key, row["workers"], 8, len(times))
-    if len(steps) != WARM + len(times) or row["draws"] != (3 if key == "16128-3" else 1):
+    if len(steps) != WARM + len(times) or row["draws"] != (3 if key.endswith("-3") else 1):
         raise ValueError(key)
     for i, values in enumerate(steps):
         expected = MOVING if i and key == "200000-1" else COMMON
