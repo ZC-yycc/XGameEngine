@@ -215,8 +215,9 @@ impl World {
             for &(key, _, row) in run {
                 transforms[row as usize].position = value_at(offset).map(|v| v as f32);
                 offset += 1;
-                self.transform_dirty.mark(key);
-                self.metas[key.index() as usize].revision = revision;
+                let meta = &mut self.metas[key.index() as usize];
+                self.transform_dirty.mark(key, meta);
+                meta.revision = revision;
             }
         }
         Ok(true)

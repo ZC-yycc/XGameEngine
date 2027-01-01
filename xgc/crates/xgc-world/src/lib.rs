@@ -379,6 +379,8 @@ pub(crate) struct EntityMeta {
     id: EntityId,
     generation: u32,
     alive: bool,
+    /// 局部变换首次写入的轮次。与槽位同寿命，复用时清零。
+    transform_stamp: u16,
     archetype: u32,
     row: u32,
     revision: u64,
@@ -602,7 +604,8 @@ impl World {
         }
         let meta = self.meta(key)?;
         if T::ID == Transform::ID {
-            self.transform_dirty.mark(key);
+            self.transform_dirty
+                .mark(key, &mut self.metas[key.index() as usize]);
         }
         let arch = self.archetypes.get_mut(meta.archetype as usize)?;
         arch.columns
@@ -761,14 +764,15 @@ impl World {
     /// 反射字段写入和批写入各自负责读缓存失效，这里只记录有效键。
     pub(crate) fn mark_transform_dirty_by_id(&mut self, id: EntityId) {
         if let Some(key) = self.key_of(id) {
-            self.transform_dirty.mark(key);
+            self.transform_dirty
+                .mark(key, &mut self.metas[key.index() as usize]);
         }
     }
 
     /// 取出本帧局部 Transform 脏登记：返回是否需要全量重读，`out` 为逐实体脏 key。
     #[doc(hidden)]
     pub fn take_hierarchy_transform_dirty(&mut self, out: &mut Vec<EntityKey>) -> bool {
-        self.transform_dirty.take(out);
+        self.transform_dirty.take(&mut self.metas, out);
         std::mem::take(&mut self.transform_dirty_all)
     }
 
@@ -816,15 +820,15 @@ impl World {
             let meta = &mut self.metas[index as usize];
             meta.generation = meta.generation.wrapping_add(1);
             meta.alive = true;
-            self.transform_dirty.reuse_slot(index);
+            meta.transform_stamp = 0;
             EntityKey::new(index, meta.generation)
         } else {
             let index = self.metas.len() as u32;
-            self.transform_dirty.add_slot(index);
             self.metas.push(EntityMeta {
                 id: EntityId::from_raw(0),
                 generation: 0,
                 alive: true,
+                transform_stamp: 0,
                 archetype: 0,
                 row: 0,
                 revision: 0,
