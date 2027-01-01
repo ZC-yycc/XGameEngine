@@ -1230,6 +1230,41 @@ python -B -X utf8 bench/engines/window_shadows.py $alternate $oldGrid $grid --co
 Remove-Item Env:XGC_GRID_LAYOUT
 ```
 
+### 网格遍历与移动遮挡
+
+从 `xgc/` 执行，输出路径使用本树未占用的绝对路径。程序放在不同文件名下。先在 `Cpu` 锁内按 `--release --locked --offline` 分别编译 `xgc-player --example grid_bench`、`xgc-render --lib` 和 `xgc-render --test mixed_motion --test taa` 的测试程序。用 Cargo `--message-format json` 的 `executable` 定位并保存摘要。下列命令分组使用[同机锁](../../tools/README.md#同机验证互斥)，每条检查退出码。
+
+**性能采集用 Measure。** `$lib` 是包含[球面遍历实验](../crates/xgc-render/src/mesh/tiles.rs)的库测试程序。同一份程序依次试五种遍历，五轮中每种都在每个顺序位置运行一次。每组 8,192 个独立旋转和平移的球体，预热 12 帧、实测 40 帧，1280 × 720 离屏，四级 1024² 阴影。每帧等设备，计时使用六个 GPU 通道的最早起点和最晚终点，另报阴影时长之和与主通道。第 11、31、51 帧在通道外读回。拓扑测试对全部有向三角形排序比较，包含重复项、退化三角形和 UV 接缝。
+
+```powershell
+& $lib sphere_traversal_keeps_every_oriented_triangle_and_seam --test-threads=1
+python -B -X utf8 bench/engines/tile_order.py $table --capture $tiles --program $lib
+$env:XGC_GRID_LAYOUT = 'interleaved'
+$coast = 'crates/xgc-render/examples/coast'
+python -B -X utf8 bench/engines/coast_trace.py $base --count 32768 --programs $oldGrid --surface $coast --packing --thread --device
+python -B -X utf8 bench/engines/coast_trace.py $tasks --count 32768 --programs $instrumented --surface $coast --task-clock --device
+python -B -X utf8 bench/engines/coast_trace.py $tasks/profile.jsonl --neighbors
+python -B -X utf8 bench/engines/coast_trace.py $paired --count 32768 --programs $oldGrid $grid --surface $coast --packing --thread --device
+Remove-Item Env:XGC_GRID_LAYOUT
+python -B -X utf8 bench/engines/taa_mixed.py $mixed --programs $oldMix $newMix
+```
+
+`$oldGrid` 为上轮 `grid-kx`，`$instrumented` 只加线程计数，`$grid` 含全部候选改动。`--task-clock` 在 Windows 上同时启用 `--packing --thread`，对刚体分组任务各取两次执行线程的累计读数。先按进程、线程号和任务起点检查预热和计时帧，再按帧号对齐调用线程及 GPU。任务耗时相加会重复计算重叠部分，最忙线程取该帧各线程任务耗时之和的最大值。周期、系统时间、通道跨度和整帧间隔分别解释。正式实窗复测按[三档和混合布局](#网格索引与跨区天空)的流程，关闭所有诊断记录。
+
+**画面采集用 Window。** 同一份[蓝墙和斜边测试](../crates/xgc-render/tests/taa.rs)分别链接改前和改后的渲染器。每版使用不同的空目录名和记录文件。保留测试输出中 `WALL ` 后的 JSON，依次是显露样本数、红通道绝对差超过 1 的数量、峰值和差值总和。改前应仅在慢速显露的断言失败，改后须全部通过。
+
+```powershell
+$env:XGC_TAA_MOTION = $edges
+& $taa --test-threads=1 --nocapture
+Remove-Item Env:XGC_TAA_MOTION
+python -B -X utf8 bench/engines/taa_edges.py $edgeLog --capture $edges
+python -B -X utf8 bench/engines/taa_exposure.py $edgeLog $groups --capture $edges
+```
+
+[斜边统计](engines/taa_exposure.py)按原始 RGBA 摘要核对 8×8 参考、同抖动零历史图和解析图。从第 8 帧开始，在运动区只数上帧有覆盖、本帧全黑的参考像素。用两帧 Halton 抖动差求上帧采样的四个邻点，按其中是否有前景分组。此处前景由零历史图非黑判定，仅适用于这个固定相机和黑底的场景。用 `python -B -X utf8 bench/engines/test_grid.py` 重算[存档](evidence/sphere-history)并验证分组颜色总和与斜边误差一致。
+
+同深度条带的内部区域与外轮廓分开验。按[刚体运动测试](#刚体运动与驻留边界)取得两组原图和记录，再运行 `python -B -X utf8 bench/engines/rigid_motion.py $before $after --corners $oldImages $newImages $out`。每行先记帧号、扣除位移的 x 和 y，再按顺序记零历史、旧版、新版及同帧静止条带四组三通道值。上下两排相差 52 像素，先核对零历史颜色对齐，再按当前像素是否为黑色分组。静止历史衡量运动一致性，不能充当超采样参考。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

@@ -23,6 +23,8 @@ import dynamic_pairs
 import transform_queue
 import taa_mixed
 import taa_edges
+import taa_exposure
+import tile_order
 import sky_motion
 import shadow_filter
 import shadow_motion
@@ -2220,7 +2222,27 @@ class GridTests(unittest.TestCase):
                 self.assertEqual(steps, work[0])
             self.check_shadow_windows(f"{prefix}/{stem}-long", [candidate],
                                       {candidate: programs[candidate]}, n, 1, "coast", frames=6000)
-            if stem == "kt-interleaved-24336":
+            if stem in ("la-interleaved-32768", "la-terraces-24336"):
+                # 归档长测原始偏差。重放仍须在通过设备和投射量校验后拒绝这些图。
+                diffs = {r["stem"]: r["changes"] for r in map(
+                    json.loads, (root / "la-delta.jsonl").read_text().splitlines())}
+                changes = diffs[f"{layout}-{n}"]
+                with self.assertRaisesRegex(ValueError, f"{len(changes)} 张长测回读与短测不一致"):
+                    coast_trace.verify_replay(pair, replay)
+                short = next(r["rgba_sha256"] for r in rows if r["side"] == candidate and "errors" in r)
+                _, long, _ = map(json.loads, replay.read_text().splitlines())
+                images_long = long["rgba_sha256"]
+                self.assertEqual(set(changes), {k for k in short if short[k] != images_long[k]})
+                for key, diff in changes.items():
+                    self.assertEqual(diff["hashes"], [short[key], images_long[key]])
+                if n == 24336:
+                    previous = json.loads((EVIDENCE / "index-sky/kt-rgba-delta.json").read_text())
+                    self.assertEqual([dict(key=k, **v) for k, v in changes.items()], previous)
+                else:
+                    self.assertEqual(set(changes), {"512-0", "4096-0"})
+                    for diff in changes.values():
+                        self.assertEqual(diff["pixels"], [[1176, 455, "B", 39, 38], [974, 658, "B", 200, 201]])
+            elif stem == "kt-interleaved-24336":
                 # 归档这次失败，严格重放仍须报错。原版分层重放也复现过相同的两组整图摘要。
                 with self.assertRaisesRegex(ValueError, "3 张长测回读与短测不一致"):
                     coast_trace.verify_replay(pair, replay)
@@ -2513,6 +2535,175 @@ class GridTests(unittest.TestCase):
             self.assertIn(side, programs)
             self.assertEqual(len(rows), 500)
         self.assertEqual(len(list(rigid_packing.samples(path))), 10)
+
+    def test_task_clocks_keep_worker_order_and_validate_all_channels(self):
+        # 槽序与任务起点顺序相反，两个线程的累计时钟不可直接比较。
+        jobs = [[1, 8, 20, 23, 24], [0, 8, 12, 15, 16], [1, 8, 10, 13, 15]]
+        clocks = [[[17, 1, 4], [22, 3, 4]], [[1, 0, 0], [9, 1, 0]], [[10, 0, 0], [17, 0, 4]]]
+        prior = {}
+        row = dict(tasks=jobs, clocks=clocks)
+        self.assertEqual(rigid_packing.task_counters(row, prior), (13, 9, 20, 3, 4))
+        self.assertEqual(prior, {1: [22, 3, 4], 0: [9, 1, 0]})
+        with self.assertRaisesRegex(ValueError, "倒退"):
+            rigid_packing.task_counters(row, prior)
+        for bad in ([], clocks[1:], [*clocks[:2], [[1, 0, 0], [0, 0, 0]]],
+                    [*clocks[:2], [[2, 1], [4, 5, 6]]]):
+            with self.assertRaises(ValueError):
+                rigid_packing.task_counters(dict(row, clocks=bad), {})
+
+    def test_sphere_orders_have_same_work_and_rotating_images(self):
+        path = EVIDENCE / "sphere-history/ky-tiles.jsonl"
+        measured = tile_order.verify(path)
+        self.assertEqual(list(measured), list(tile_order.ORDERS))
+        for tile, costs, change, faster, same in tile_order.summarize(measured):
+            self.assertEqual(same, 15)
+            self.assertTrue(all(x > 0 for x in costs))
+            if tile == (4, 4):
+                self.assertEqual(faster, 5)
+                self.assertLess(change, 0)
+        with tempfile.TemporaryDirectory() as directory:
+            broken = Path(directory) / "bad.jsonl"
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            rows[1]["work"][1][1] += 1
+            broken.write_text("\n".join(map(json.dumps, [head, *rows])), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "投影量"):
+                tile_order.verify(broken)
+
+    def test_moving_foreground_leaves_wall_and_edges_clean(self):
+        root = EVIDENCE / "sphere-history"
+        control = EVIDENCE / "rigid-motion/kw-edges.jsonl"
+        candidate = root / "kz-edges.jsonl"
+        data = {(key, band, mode): (n, absolute, temporal, exposed)
+                for key, band, mode, n, absolute, temporal, exposed in taa_edges.compare([control, candidate])}
+        for band, mode in (("moving", "fresh"), ("still", "taa"), ("still", "fresh")):
+            self.assertEqual(data[control.stem, band, mode], data[candidate.stem, band, mode])
+        old, new = (data[tag.stem, "moving", "taa"] for tag in (control, candidate))
+        self.assertEqual((old[0], new[0], new[3]), (3339, 3339, 0))
+        for a, b in zip(old[1:], new[1:], strict=True):
+            self.assertLess(b, a)
+        self.assertEqual(taa_exposure.verify(control, root / "ky-exposure.jsonl"),
+                         [[225, 6, 3546], [3114, 419, 254403]])
+        self.assertEqual(taa_exposure.verify(candidate, root / "kz-exposure.jsonl"),
+                         [[225, 0, 0], [3114, 0, 0]])
+        before, after = (json.loads((root / f"{tag}-wall.jsonl").read_text()) for tag in ("ky", "kz"))
+        self.assertEqual(before["device"], after["device"])
+        self.assertEqual(before["device"], taa_edges.read(control)[0]["device"])
+        a, b = before["steps"], after["steps"]
+        self.assertEqual(len(a), 33)
+        self.assertEqual(a[0], [320, 0, 0, 0])
+        self.assertEqual(sum(x[0] for x in a[1:]), 544)
+        self.assertEqual((sum(x[1] for x in a), max(x[2] for x in a), sum(x[3] for x in a)), (253, 105, 8940))
+        self.assertEqual(b, [[x[0], 0, 0, 0] for x in a])
+
+    def test_worker_clock_capture_matches_caller_and_controls(self):
+        prefix = "sphere-history"
+        root = EVIDENCE / prefix
+        baseline = EVIDENCE / "rigid-motion/kx-32768.jsonl"
+        reference = next(json.loads(line) for line in baseline.read_text().splitlines()
+                         if "rgba_sha256" in line)["rgba_sha256"]
+        for tag, side, late in (("ky-before", "grid-kx", 31), ("ky-workers", "grid-ky", 27)):
+            path = root / f"{tag}.jsonl"
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            self.check_shadow_windows(f"{prefix}/{tag}", [side], head["binaries"], 32768, 5, "coast")
+            self.assertEqual(next(r for r in rows if "rgba_sha256" in r)["rgba_sha256"], reference)
+            self.assertEqual(len(coast_trace.neighbors(path)[side]), 500)
+            main = coast_trace.thread_samples(path)[side]
+            self.assertEqual(sum(us * 60 > 10**6 for _, _, us, _ in main), late)
+            if tag == "ky-before":
+                self.assertEqual(head["binaries"][side], json.loads(baseline.read_text().splitlines()[0])["binaries"][side])
+                with self.assertRaisesRegex(ValueError, "不完整"):
+                    rigid_packing.task_clocks(path)
+                continue
+            workers = rigid_packing.task_clocks(path)[side]
+            self.assertEqual([r[:3] for r in workers], [r[:3] for r in main])
+            self.assertTrue(all(0 < busiest <= span and cycles > 0
+                                for _, _, _, (span, busiest, cycles, _, _) in workers))
+
+    def test_sphere_history_mixed_and_release_controls(self):
+        root = EVIDENCE / "sphere-history"
+        earlier = EVIDENCE / "rigid-motion"
+        record = root / "la-mixed.jsonl"
+        self.assertEqual(list(taa_mixed.verify(record)), ["mixed-kx", "mixed-la"])
+        head, *before = map(json.loads, (earlier / "kx-mixed.jsonl").read_text().splitlines())
+        control = next(row for row in before if row["side"] == "mixed-kx")
+        new, *after = map(json.loads, record.read_text().splitlines())
+        self.assertEqual(head["binaries"]["mixed-kx"], new["binaries"]["mixed-kx"])
+        for row in after:
+            self.assertEqual(len(row["motion_ns"]), 100)
+            for key in ("device", "hdr", "shadow_draws"):
+                self.assertEqual(row[key], control[key])
+            if row["side"] == "mixed-kx":
+                self.assertEqual(row["rgba"], control["rgba"])
+            else:
+                self.assertNotEqual(row["rgba"], control["rgba"])
+        bars = rigid_motion.verify(root / "la-release-bars.jsonl",
+                                   rigid_motion.verify(earlier / "kw-release-bars.jsonl"))
+        self.assertEqual(sum(r["taa"][3] for r in bars[1]), 0)
+        # 角点的背景改善与前景退化必须同时保留，二者均不在内部条带中。
+        self.assertEqual(rigid_motion.corner_errors(root / "la-corners.jsonl"),
+                         {False: [94, 20676, 2354], True: [42, 1465, 5981]})
+        for key in ("edges", "wall", "exposure"):
+            self.assertEqual((root / f"la-{key}.jsonl").read_bytes(),
+                             (root / f"kz-{key}.jsonl").read_bytes())
+
+    def test_sphere_work_and_real_windows(self):
+        prefix = "sphere-history"
+        root = EVIDENCE / prefix
+        programs, _ = self.check_draw_windows(prefix, "rigid-motion", "kx", "la")
+        self.assertEqual(programs["grid-kx"], "1c2b50620720a5fe2c1b8df6d35f56f7952fdc071c71186497dcb16d719eaf37")
+        path = root / "la-32768.jsonl"
+        self.check_shadow_windows(f"{prefix}/la-32768", list(programs), programs, 32768, 5,
+                                  "coast", surface_all=True)
+        self.assertEqual(len(list(rigid_packing.samples(path))), 10)
+        neighbors = coast_trace.neighbors(path)
+        calls = coast_trace.thread_samples(path)
+        for side in programs:
+            self.assertEqual(len(neighbors[side]), 500)
+            self.assertEqual([r[0] for r in neighbors[side]], [r[2] for r in calls[side]])
+        for layout, count in (("interleaved", 32768), ("interleaved", 24336),
+                              ("coast", 24336), ("terraces", 24336)):
+            stem = f"{layout}-{count}.jsonl"
+            previous = EVIDENCE / "rigid-motion" / f"kx-{stem}"
+            current = root / f"la-{stem}"
+            def images(file):
+                return next(json.loads(line)["rgba_sha256"] for line in file.read_text().splitlines()
+                            if "rgba_sha256" in line)
+            self.assertEqual(images(previous), images(current))
+            if count == 32768:
+                self.assertEqual(images(current), images(path))
+
+    def test_repeat_sphere_interleaved_and_terrace_images(self):
+        prefix = "sphere-history"
+        root = EVIDENCE / prefix
+        for case in ("kx-interleaved-32768", "la-interleaved-32768",
+                     "la-terraces-24336", "kx-terraces-24336"):
+            version, layout, n = case.split("-")
+            pair = root / f"la-{layout}-{n}.jsonl"
+            head = json.loads(pair.read_text().splitlines()[0])
+            label = f"grid-{version}"
+            name = f"lb-{case}"
+            self.check_shadow_windows(f"{prefix}/{name}", [label], {label: head["binaries"][label]},
+                                      int(n), 1, "coast", frames=6000)
+            replay = root / f"{name}.jsonl"
+            if version == "la":
+                coast_trace.verify_replay(pair, replay)
+                continue
+            # 原版也在相同坐标出现蓝色变化，32,768 档为不同阴影尺寸。
+            prior = json.loads((root / f"{name}-delta.jsonl").read_text())
+            observed = next(r["changes"] for r in map(json.loads, (root / "la-delta.jsonl").read_text().splitlines())
+                            if r["stem"] == f"{layout}-{n}")
+            if layout == "terraces":
+                self.assertEqual(prior, observed)
+            else:
+                self.assertEqual(set(prior), {"1024-0"})
+                self.assertEqual(prior["1024-0"]["pixels"], observed["512-0"]["pixels"])
+            with self.assertRaisesRegex(ValueError, f"{len(prior)} 张长测回读与短测不一致"):
+                coast_trace.verify_replay(pair, replay)
+            short = next(row["rgba_sha256"] for row in map(json.loads, pair.read_text().splitlines())
+                         if row.get("side") == label and "errors" in row)
+            _, long, _ = map(json.loads, replay.read_text().splitlines())
+            for key, diff in prior.items():
+                self.assertEqual(diff["hashes"], [short[key], long["rgba_sha256"][key]])
 
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"
