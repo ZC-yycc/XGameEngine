@@ -619,6 +619,20 @@ python -B -X utf8 bench/engines/town_batches.py bench/evidence/cell-town-batches
 
 同两版用[动态实窗步骤](#十万动态物体的帧时)构建 `grid_bench`，分别保留为 `grid-prior.exe` 和 `grid-keep.exe`。独占测量，使用 `stability.py`。默认单线程 100,000 用默认参数。另两次传 `--threads 8 --count 175000` 和 `--threads 8 --count 200000`，分别使用独立的新目录。保留各次的 `samples.jsonl`，按物体数命名。五对 100 帧短测和候选各 6,000 帧长测均核对相同机位 PNG、独立物体数量、实际工作线程和原始微秒。
 
+### 邻区贴图的提前解码
+
+[测量脚本](engines/town_maps.py)复用石廊、不带逐行探针。按上一节的 Cpu 构建和 Measure 独占步骤，用 `65f1459` 的同一份 `batch-keep.exe` 与 `04545dd` 的 `maps-run.exe`，在 `xgc/` 运行以下命令。第一个命令需要全新的结果目录，第二个命令另采五轮[设备探针](evidence/cell-town-maps/devices.json)，第三个命令只复核已提交的结果。探针按前一节相同的场景设置，逐轮核对第 25 步装表与窗口最终读数，按相同模拟步配对最慢 1% 的返回间隔。
+
+```powershell
+python -B -X utf8 -u bench/engines/town_maps.py "$work/maps-measure" --project "$work/Portico" --package "$work/PorticoGame/Portico.xgpak" --before "$work/batch-keep.exe" --after "$work/maps-run.exe"
+python -B -X utf8 -u bench/engines/town_window.py "$work/maps-measure/devices.json" --exe "$work/maps-run.exe" --archive "$work/PorticoGame/Portico.xgpak" --devices
+python -B -X utf8 bench/engines/town_maps.py bench/evidence/cell-town-maps --probe bench/evidence/cell-town-maps/devices.json
+```
+
+- [离屏](evidence/cell-town-maps/offline.json)在每种来源各做五对，交替先后顺序。保留每步模拟、CPU 绘制和等待 GPU 的纳秒数。对比第 25 步首次使用铜顶、第 21 至 25 步累计绘制、去首帧的整步 P99 与全程累计。每次回放核对 12 处世界与像素哈希，另对照[搬迁后 PNG](evidence/cell-town-frames.json)。
+- [实窗](evidence/cell-town-maps/window.json)为同一单文件包五对，无额外时间戳插桩。新程序在计时结束后读出最后一次装表统计 `last_material`，沿用[窗口定义](engines/town_window.py)定位包含第 25 步的重绘。跨多步时重绘时间包括其余工作。
+- `decoded_layers` 为本次上传使用的解码层数。其中 `prefetched_layers` 是后台完成并通过原文核对的层数，`prefetched_source_bytes` 和 `prefetched_decode_us` 只计这些命中。未命中或被取消的推测工作不在这两个累计数内。`decode_us` 只计本次更新线程的同步解码。`upload_us` 含数组检查、原文比较、复制、写入和生成多级纹理的提交时间。不能把后台时间和主线程时间相加作为帧耗时。见[预取实测](../../Docs/决策记录.md#邻区贴图的提前解码)。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

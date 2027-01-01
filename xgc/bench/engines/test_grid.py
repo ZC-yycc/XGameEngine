@@ -24,6 +24,7 @@ import surface_report
 import town_window
 import town_cadence
 import town_batches
+import town_maps
 import town_reuse
 import surface_updates
 import window_shadows
@@ -341,6 +342,33 @@ class GridTests(unittest.TestCase):
         trace["after"][25][9] += 64
         with self.assertRaisesRegex(ValueError, "第 26 步提取"):
             town_batches.verify_trace(trace, data["sha256"])
+
+    def test_town_predicted_maps_match_entry_and_window(self):
+        folder = EVIDENCE / "cell-town-maps"
+        data, windows = (json.loads((folder / name).read_text(encoding="utf8"))
+                         for name in ("offline.json", "window.json"))
+        earlier = json.loads((EVIDENCE / "cell-town-batches/offline.json").read_text(encoding="utf8"))
+        groups, _ = town_maps.verify(data, windows)
+        probe = json.loads((folder / "devices.json").read_text(encoding="utf8"))
+        slow = town_maps.verify_devices(windows, probe)
+        self.assertEqual([v["paired"] for v in slow.values()], [65, 29, 0, 36])
+        self.assertEqual(slow["换区"]["对照"]["设备跨度"], (2.6726, 2.5881, 17))
+        probe["sha256"][0] = windows["sha256"]["before"]
+        with self.assertRaisesRegex(ValueError, "播放器"):
+            town_maps.verify_devices(windows, probe)
+        self.assertEqual(data["sha256"]["before"], earlier["sha256"]["after"])
+        self.assertEqual(data["trials"][0]["travel"], earlier["trials"][0]["travel"])
+        for source in ("native", "archive"):
+            self.assertEqual(data["sha256"][source], earlier["sha256"][source])
+            trials = groups[source, "after"]
+            self.assertEqual(len(trials), 5)
+            self.assertEqual([town_maps.hits(t["surfaces"][1][2]) for t in trials], [3]*5)
+        self.assertEqual([town_maps.hits(t["run"]["last_material"]) for t in windows["trials"]
+                          if t["version"] == "after"], [3]*5)
+        last = next(t["run"]["last_material"] for t in windows["trials"] if t["version"] == "after")
+        last["prefetched_source_bytes"] += 1
+        with self.assertRaisesRegex(ValueError, "命中"):
+            town_maps.verify(data, windows)
 
     def test_town_fixed_step_deadlines_follow_acquisition(self):
         template = json.loads((EVIDENCE / "cell-town-real.json").read_text(encoding="utf8"))
