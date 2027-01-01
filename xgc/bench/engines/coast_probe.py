@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import struct
 from itertools import product
 from math import isfinite
@@ -147,13 +148,93 @@ def check_transfers(source, table):
         count, *_, frames = row["plan"].split()
         threads = int(row["device"].split("threads=")[-1])
         name = f"{i}-{row['program']}-{frames}-{threads}"
+        if "checkpoints" in row:
+            for result in checkpoint_transfers(source.parent / name, row, tables):
+                yield {**result, "transfer_sha256": digest(table)}
+            continue
         base = source.parent / name / f"{count}-{row['key']}"
         result = display_transfer(base.with_suffix(".hdr").read_bytes(), base.with_suffix(".rgba").read_bytes(),
                                   row, tables)
         yield {**result, "transfer_sha256": digest(table)}
 
 
-def capture(root, exe, surface, count, trials, key, layers=False, final_hdr=False):
+def checkpoint_transfers(folder, row, tables):
+    """同一对线性和显示颜色只重建一次。先验证每帧六份数据与原记录对应。"""
+    checkpoint_changes(row)
+    series, paths = timeline(folder, row, row["checkpoints"]["interval"])
+    if series != row["checkpoints"]:
+        raise ValueError("同姿态原始文件与记录不符")
+    pairs = {}
+    for entry in series["samples"]:
+        h = entry["hashes"]
+        pairs.setdefault((h["hdr"], h["rgba"]), []).append(entry["frame"])
+    for (hdr, rgba), frames in pairs.items():
+        sample = {**row, "planes": {**row["planes"], "hdr": [1280*720*8, hdr]},
+                  "rgba_sha256": {**row["rgba_sha256"], row["key"]: rgba}}
+        result = display_transfer(paths[hdr].read_bytes(), paths[rgba].read_bytes(), sample, tables)
+        yield {**result, "frames": frames}
+
+
+def timeline(folder, row, interval):
+    count = int(row["plan"].split()[0])
+    sizes = plane_sizes(count, row["key"])
+    sizes.update(frame=row["planes"]["frame"][0], rgba=1280*720*4)
+    states = {}
+    samples = []
+    files = (folder / f"{count}-3.checkpoints").read_text(encoding="utf8")
+    for sample in map(json.loads, files.splitlines()):
+        if set(sample["files"]) != set(sizes):
+            raise ValueError("姿态分量不完整")
+        values = {}
+        for name, size in sizes.items():
+            file = sample["files"][name]
+            if not re.fullmatch(r"[0-9a-f]{64}\."+name, file):
+                raise ValueError("姿态文件名不符")
+            if file not in states:
+                path = folder / file
+                if path.stat().st_size != size:
+                    raise ValueError("姿态文件长度不符")
+                states[file] = digest(path)
+            values[name] = states[file]
+        samples.append(dict(frame=sample["frame"], hashes=values))
+    return dict(interval=interval, samples=samples), {sha: folder / name for name, sha in states.items()}
+
+
+def checkpoint_changes(row):
+    if "key" not in row or "planes" not in row:
+        raise ValueError("姿态探针未指定")
+    count, mode, _, _, warm, frames = map(int, row["plan"].split())
+    key = row["key"]
+    interval = row["checkpoints"]["interval"]
+    if (key not in {f"1024-{i}" for i in range(4)} or mode != 3 or count <= 0
+            or type(interval) is not int or interval < 4):
+        raise ValueError("姿态采集参数不符")
+    phase = int(key.split("-")[1])
+    end = warm + frames
+    expected = [*range(phase, end, interval), end + phase]
+    samples = row["checkpoints"]["samples"]
+    if len(expected) < 3 or [s["frame"] for s in samples] != expected:
+        raise ValueError("姿态采集有遗漏或错位")
+    final = {tag: pair[1] for tag, pair in row["planes"].items()}
+    final["rgba"] = row["rgba_sha256"][key]
+    if samples[-1]["hashes"] != final:
+        raise ValueError("姿态末帧与正式回读不符")
+    changed = {}
+    for sample in samples:
+        record = sample["hashes"]
+        if set(record) != set(final) or any(not re.fullmatch("[0-9a-f]{64}", v) for v in record.values()):
+            raise ValueError("姿态摘要格式不符")
+        for tag, value in record.items():
+            if value != samples[0]["hashes"][tag]:
+                changed.setdefault(tag, []).append(sample["frame"])
+    return changed
+
+
+def capture(root, exe, surface, count, trials, key, layers=False, final_hdr=False, checkpoint_interval=None):
+    if checkpoint_interval is not None:
+        if (key not in {f"1024-{i}" for i in range(4)} or checkpoint_interval < 4
+                or any(24 + n <= checkpoint_interval + int(key[-1]) for n, _ in trials)):
+            raise ValueError("需要 1024 阴影和至少两次帧内姿态采集")
     if final_hdr and (key or layers):
         raise ValueError("尾帧读回不能与中途探针或分层回放混用")
     if layers and not key:
@@ -179,7 +260,8 @@ def capture(root, exe, surface, count, trials, key, layers=False, final_hdr=Fals
                 raise ValueError("程序或测试材质变化")
             folder = root / f"{i}-{exe.stem}-{n}-{threads}"
             plan = shots.plan(count, n)
-            report = run.run(folder, "xgc", plan, 380, threads, surface=surface)
+            report = run.run(folder, "xgc", plan, 380, threads, surface=surface,
+                             checkpoint_interval=checkpoint_interval)
             if digest(exe) != binary or shots.surface_digest(surface) != material:
                 raise ValueError("程序或测试材质变化")
             workers = json.loads((folder / f"{count}-3.workers").read_text())
@@ -195,6 +277,9 @@ def capture(root, exe, surface, count, trials, key, layers=False, final_hdr=Fals
                 row.update(layout=layout, shadow_work=steps)
             if key:
                 row.update(key=key, planes=planes(folder, count, key))
+            if checkpoint_interval is not None:
+                row["checkpoints"], _ = timeline(folder, row, checkpoint_interval)
+                checkpoint_changes(row)
             if final_hdr:
                 file = folder / f"{count}-4096-3.hdr"
                 if file.stat().st_size != 1280*720*8:
@@ -269,6 +354,12 @@ def compare(source, reference):
                         or (expected is not None and length != expected) or len(sha) != 64):
                     raise ValueError("场景中间结果与工作量不符")
             changed = [k for k in PLANES if row["planes"][k] != first["planes"][k]]
+        if ("checkpoints" in row) != ("checkpoints" in first):
+            raise ValueError("姿态探针模式不一致")
+        if "checkpoints" in row:
+            if row["checkpoints"]["interval"] != first["checkpoints"]["interval"]:
+                raise ValueError("姿态探针间隔不一致")
+            changed.extend(f"repeat-{tag}" for tag in checkpoint_changes(row))
         if "layers" in row:
             layers = row["layers"]
             if ("planes" not in row or set(layers) != set(LAYERS)
@@ -293,6 +384,7 @@ if __name__ == "__main__":
     p.add_argument("--key", help="采样分辨率和相位，如 512-0")
     p.add_argument("--layers", action="store_true", help="完成正式读回后重放各材质和光照分量")
     p.add_argument("--final-hdr", action="store_true", help="16 张画面全部呈现后仅读最后一张的场景 HDR")
+    p.add_argument("--checkpoint-interval", type=int, help="每隔指定帧数回到相同姿态，读取六个分量，禁止计时")
     p.add_argument("--runs", nargs="+", help="依次指定帧数和线程，如 100/8 6000/8")
     p.add_argument("--hdr-delta", nargs=2, type=Path, help="逐通道比较这两份 HDR 读回并打印差异")
     p.add_argument("--depth-coverage", type=Path, help="逐级统计指定原始深度回读的非清屏纹素")
@@ -305,7 +397,7 @@ if __name__ == "__main__":
         count = json.loads(args.reference.read_text().splitlines()[0])["bodies"]
         capture(src, args.exe, args.surface, count,
                 [tuple(map(int, trial.split("/"))) for trial in args.runs], args.key, args.layers,
-                args.final_hdr)
+                args.final_hdr, args.checkpoint_interval)
         src = src / "probe.jsonl"
     results = compare(src, args.reference)
     if args.srgb:

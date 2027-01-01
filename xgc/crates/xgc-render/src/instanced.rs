@@ -617,4 +617,6 @@ impl RenderCache {
 }
 
 #[cfg(test)]
+mod fresnel;
+#[cfg(test)]
 mod tests;

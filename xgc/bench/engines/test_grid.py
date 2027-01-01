@@ -822,6 +822,139 @@ class GridTests(unittest.TestCase):
             self.assertLessEqual(max(f["peak"] for f in result["frames"]), 16)
             self.assertEqual(result["frames"], groups[("repeat", *cell)]["frames"])
 
+    def test_schlick_gpu_and_dynamic_windows(self):
+        folder = "lighting-phases"
+        root = EVIDENCE / folder
+        records = list(map(json.loads, (root/"schlick.jsonl").read_text().splitlines()))
+        self.assertEqual([(r["program"], r["trial"]) for r in records],
+                         [(exe, i) for exe in ("ne", "nf") for i in range(2)])
+        self.assertEqual(len({r["sha256"] for r in records}), 2)
+        gpu = records[0]["result"]
+        for record in records:
+            self.assertEqual(record["result"], gpu)
+        self.assertEqual(gpu["count"], 65539)
+        self.assertLess(max(gpu["maximum"]), 1e-6)
+        self.assertEqual(gpu["nearest"][-1], gpu["count"])
+        self.check_phase_windows("nf", "grid-nf")
+
+    def test_coast_checkpoints_disabled_in_timing_processes(self):
+        self.check_phase_windows("control", "grid-ng")
+
+    def check_phase_windows(self, prefix, candidate):
+        folder = "lighting-phases"
+        root = EVIDENCE / folder
+        programs = None
+        for n in (24336, 32768):
+            name = f"{prefix}-{n}"
+            stem = f"{folder}/{name}"
+            path = root / f"{name}.jsonl"
+            header = json.loads(path.read_text().splitlines()[0])
+            if programs is None:
+                programs = header["binaries"]
+            self.assertEqual(header["layout"], "interleaved")
+            baseline = json.loads((root/f"ne-{n}.jsonl").read_text().splitlines()[0])
+            self.assertEqual(programs["grid-nb"], baseline["sha256"])
+            if candidate == "grid-ng":
+                probe = json.loads((root/f"ng-{n}.jsonl").read_text().splitlines()[0])
+                self.assertEqual(programs[candidate], probe["sha256"])
+            self.check_shadow_windows(stem, ["grid-nb", candidate], programs, n, 5,
+                                      "coast", surface_all=True)
+            self.check_shadow_windows(stem+"-long", [candidate], {candidate: programs[candidate]},
+                                      n, 1, "coast", frames=6000)
+            long_run = root / f"{name}-long.jsonl"
+            for source in (path, long_run):
+                regions = source.with_name(source.stem+"-regions.jsonl")
+                shadow_regions.verify(source, json.loads(regions.read_text()))
+            if n == 24336:
+                coast_trace.verify_replay(path, long_run)
+            else:
+                with self.assertRaisesRegex(ValueError, "3 张长测回读与短测不一致"):
+                    coast_trace.verify_replay(path, long_run)
+            delta = json.loads((root/f"{name}-delta.jsonl").read_text())
+            a, b = [shadow_regions.inputs(f)[1]["rgba_sha256"] for f in (path, long_run)]
+            keys = {k for k in a if a[k] != b[k]}
+            self.assertEqual(keys, set() if n == 24336 else {"512-0", "1024-0", "4096-0"})
+            self.assertEqual(delta["changes"], {k: dict(hashes=[a[k], b[k]], pixels=[
+                [1176, 455, "B", 39, 38], [974, 658, "B", 200, 201]]) for k in keys})
+
+    def test_coast_checkpoints_detect_in_process_changes(self):
+        from bisect import bisect_right
+        root = EVIDENCE / "lighting-phases"
+        table = EVIDENCE / "rigid-extents/lx-srgb.jsonl"
+        tables = list(map(json.loads, table.read_text().splitlines()))
+        levels = tables[0]["thresholds"]
+        self.assertEqual(levels, tables[1]["thresholds"])
+        for n, key, changed in (
+                (24336, "1024-3", [1083, 1203, 1323, 1443, 1563, 1683, 1803, 3243, 3483]),
+                (32768, "1024-0", [1440, 2280, 2400, 2520, 2640, 2760, 3120, 3360,
+                                   5280, 5400, 5520, 5640, 5760, 5880, 6000, 6024])):
+            ref = EVIDENCE/"surface-variants"/f"coast-{n}.jsonl"
+            prior = root / f"ne-{n}.jsonl"
+            self.assertEqual(coast_probe.compare(prior, ref), [(100, 8, [], []), (6000, 8, [], [])])
+            path = root / f"ng-{n}.jsonl"
+            short, long_run = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(short["key"], key)
+            self.assertEqual(short["sha256"], "b08954d7d3f427c9cba2b6108997e404bd0892f7f0d55ba1056f5f801db21e81")
+            self.assertEqual(coast_probe.checkpoint_changes(short), {})
+            self.assertEqual(coast_probe.checkpoint_changes(long_run), dict(hdr=changed, rgba=changed))
+            fields = ["repeat-hdr", "repeat-rgba", "lit", "restored"]
+            if n == 24336:
+                fields.extend(["lit-vs-game", "restored-vs-game"])
+                different = ["4096-3"]
+            else:
+                fields.insert(0, "hdr")
+                different = ["1024-0", "4096-0", "512-0"]
+            self.assertEqual(coast_probe.compare(path, ref),
+                             [(100, 8, [], []), (6000, 8, fields, different)])
+            for i, record in enumerate((short, long_run)):
+                points = record["checkpoints"]
+                self.assertEqual(points["interval"], 120)
+                self.assertEqual(len(points["samples"]), (3, 52)[i])
+                series = [(s["hashes"]["hdr"], s["hashes"]["rgba"]) for s in points["samples"]]
+                verify = root / f"ng-{n}-verify-{i}.jsonl"
+                checks = list(map(json.loads, verify.read_text().splitlines()))
+                self.assertEqual(len(checks), i+1)
+                for pair, check in zip(dict.fromkeys(series), checks, strict=True):
+                    result = check["transfer"]
+                    self.assertEqual((result["hdr"], result["rgba"]), pair)
+                    self.assertEqual(result["rebuilt"], pair[1])
+                    self.assertEqual(result["mismatches"], [0]*4)
+                    self.assertEqual(result["plan"], record["plan"])
+                    self.assertEqual(result["key"], key)
+                    self.assertEqual(check["hdr"]["hashes"], [series[0][0], pair[0]])
+                    self.assertEqual(check["rgba"]["hashes"], [series[0][1], pair[1]])
+                    self.assertEqual(result["transfer_sha256"], hashlib.sha256(table.read_bytes()).hexdigest())
+                    changes = check["hdr"]["pixels"]
+                    self.assertEqual(len(changes), 0 if pair == series[0] else {24336: 28, 32768: 26}[n])
+                    display = []
+                    for x, y, channel, bits, values in changes:
+                        self.assertEqual(abs(bits[0]-bits[1]), 1)
+                        self.assertEqual([struct.unpack("<e", struct.pack("<H", v))[0] for v in bits], values)
+                        codes = [bisect_right(levels, v)-1 for v in bits]
+                        if codes[0] != codes[1]:
+                            display.append([x, y, channel, *codes])
+                    self.assertEqual(display, check["rgba"]["pixels"])
+                    if changes and n == 24336:
+                        self.assertEqual(check["hdr"], json.loads(
+                            (EVIDENCE/"caster-endpoints/kp-hdr-delta.json").read_text()))
+                        self.assertEqual(display, [[719, 150, "B", 35, 34]])
+                    elif changes:
+                        self.assertEqual(display, [[1176, 455, "B", 39, 38], [974, 658, "B", 200, 201]])
+            points = long_run["checkpoints"]["samples"]
+            del points[1]["hashes"]["depth"]
+            with self.assertRaisesRegex(ValueError, "摘要格式"):
+                coast_probe.checkpoint_changes(long_run)
+            points.pop(1)
+            with self.assertRaisesRegex(ValueError, "遗漏"):
+                coast_probe.checkpoint_changes(long_run)
+            short["checkpoints"]["samples"][-1]["hashes"]["hdr"] = "0"*64
+            with self.assertRaisesRegex(ValueError, "末帧"):
+                coast_probe.checkpoint_changes(short)
+        with self.assertRaisesRegex(ValueError, "1024"):
+            coast_probe.capture(None, None, None, 24336, [(100, 8)], "512-0", checkpoint_interval=120)
+        with self.assertRaisesRegex(ValueError, "1024"):
+            coast_probe.capture(None, None, None, 24336, [(100, 8)], "1024-3", checkpoint_interval=121)
+
     def test_project_shader_variant_dynamic_controls(self):
         folder = "surface-variants"
         prior = EVIDENCE/"cascade-spans/mj-interleaved-32768.jsonl"

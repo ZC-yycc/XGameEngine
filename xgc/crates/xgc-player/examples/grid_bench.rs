@@ -21,6 +21,8 @@ use xgc_world::{
 #[path = "../../../tests/support/thread_time.rs"]
 mod thread_time;
 
+#[path = "grid_bench/checkpoints.rs"]
+mod checkpoints;
 #[path = "grid_bench/patrol.rs"]
 mod patrol;
 
@@ -388,6 +390,10 @@ fn main() {
                         .any(|size| *size != 0 && (0..4).any(|f| *key == format!("{size}-{f}")))
             );
         }
+        let mut checkpoints = std::env::var("XGC_GRID_CHECKPOINTS").ok().map(|raw| {
+            assert!(mixed && !trace && project.is_some() && !device_trace);
+            checkpoints::Checkpoints::new(&path, probe.as_deref(), raw.parse().unwrap())
+        });
         let extra = std::env::var_os("XGC_GRID_LAYERS").is_some();
         assert!(!extra || (probe.is_some() && project.is_some()));
         let mut submissions: Vec<(&'static str, Duration)> = Vec::new();
@@ -420,7 +426,16 @@ fn main() {
                 frame.saturating_sub(end)
             };
             let size = shots[offset / 4];
-            let f = if capture { offset % 4 } else { frame };
+            let pose = if capture {
+                None
+            } else {
+                checkpoints.as_ref().and_then(|check| check.pose(frame))
+            };
+            let f = if capture {
+                offset % 4
+            } else {
+                pose.unwrap_or(frame)
+            };
             if frame >= warm && frame <= end {
                 stamps.push(now);
             }
@@ -514,23 +529,30 @@ fn main() {
                     renderer.begin_cpu_markers();
                 }
             }
-            let stats = if capture
-                && probe
-                    .as_ref()
-                    .is_some_and(|key| *key == format!("{size}-{f}"))
+            let stats = if pose.is_some()
+                || (capture
+                    && probe
+                        .as_ref()
+                        .is_some_and(|key| *key == format!("{size}-{f}")))
             {
                 let (stats, planes) = renderer
                     .probe_rigid_game(&gpu, &target.texture, &world, &text)
                     .unwrap();
                 assert_eq!(planes.shadow_size, size);
-                for (name, bytes) in [
-                    ("frame", planes.frame),
-                    ("instances", planes.instances),
-                    ("casters", planes.casters),
-                    ("depth", planes.depth),
-                    ("hdr", planes.hdr),
-                ] {
-                    fs::write(dir.join(format!("{n}-{size}-{f}.{name}")), &bytes).unwrap();
+                if let Some(check) = &mut checkpoints {
+                    let rgba = gpu.read_texture_rgba8(&target.texture, W, H).unwrap();
+                    check.record(&dir, frame, &planes, &rgba);
+                }
+                if capture {
+                    for (name, bytes) in [
+                        ("frame", planes.frame),
+                        ("instances", planes.instances),
+                        ("casters", planes.casters),
+                        ("depth", planes.depth),
+                        ("hdr", planes.hdr),
+                    ] {
+                        fs::write(dir.join(format!("{n}-{size}-{f}.{name}")), &bytes).unwrap();
+                    }
                 }
                 stats
             } else {
@@ -610,7 +632,10 @@ fn main() {
                     for (pair, us) in stamps.windows(2).zip(&updates) {
                         writeln!(csv, "{},{}", (pair[1] - pair[0]).as_micros(), us).unwrap();
                     }
-                    fs::write(path.with_extension("csv"), csv).unwrap();
+                    // 插入固定姿态及同步读回的进程不产生可用于计时的文件。
+                    if checkpoints.is_none() {
+                        fs::write(path.with_extension("csv"), csv).unwrap();
+                    }
                     fs::write(
                         path.with_extension("workers"),
                         serde_json::to_vec(&workers).unwrap(),

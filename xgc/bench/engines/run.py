@@ -67,7 +67,7 @@ def cpu_times(handle):
     return system[1] + system[2], system[0], process[2] + process[3]
 
 
-def run(folder, engine, cases, timeout, threads=None, *, surface=None):
+def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None):
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
     folder = folder.resolve()
     folder.mkdir(parents=True)
@@ -86,6 +86,12 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None):
     begin = time.monotonic()
     print(folder.name, time.strftime("%H:%M:%S"), flush=True)
     env = dict(os.environ, GRID_DIR=str(folder))
+    # 只有显式姿态复核可改变运动序列。不可从父进程带入正式性能测试。
+    env.pop("XGC_GRID_CHECKPOINTS", None)
+    if checkpoint_interval is not None:
+        if engine != "xgc" or checkpoint_interval < 4 or "XGC_GRID_PROBE" not in env:
+            raise ValueError("姿态复核需要 XGC 分层探针和至少四帧间隔")
+        env["XGC_GRID_CHECKPOINTS"] = str(checkpoint_interval)
     if engine == "xgc":
         if threads is None:
             env.pop("XGC_THREADS", None)
@@ -126,6 +132,9 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None):
         raise ValueError(device)
     if engine == "xgc" and f"threads={threads or 1}" not in device.split():
         raise ValueError(f"播放器未确认请求的 {threads or 1} 线程配置")
+    if checkpoint_interval is not None:
+        print("读取固定姿态，排除计时", flush=True)
+        return {"device": device, "checkpoint_interval": checkpoint_interval}
     report = {"device": device, "peak_mib": peak / 2**20, "cases": {},
               "cpu_pct": 100 * active / total, "other_pct": 100 * (total - idle - active) / total}
     if intervals:

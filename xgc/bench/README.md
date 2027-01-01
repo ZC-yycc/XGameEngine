@@ -1538,6 +1538,31 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 在 Cpu 锁内对每一对 `samples.jsonl` 调用 [verify_replay](engines/coast_trace.py)。再按[分区统计命令](#检查四级投射范围的访问次数与同相位耗时)复核 `1-grid-nb`。对每张摘要不同的图，核对 `物体数-阴影尺寸-相位.rgba` 文件摘要后按 1280 像素行宽逐字节比较，保存从左上零起算的列、行、通道及两个字节值。[回归](engines/test_grid.py)要求原有严格校验能拒绝这些失败样本。
 
+## 海岸同姿态回读
+
+在仓库根使用[同机验证互斥](../../tools/README.md#同机验证互斥)。用 Cpu 构建 `cargo build --manifest-path xgc/Cargo.toml --release --locked -p xgc-player --example grid_bench`。将程序复制到本机新目录 `$run`，命名 `grid-ng.exe`。在 Window 下用 `cargo test --manifest-path xgc/Cargo.toml --release --locked -p xgc-render --lib schlick_reflectance_matches_double_precision -- --nocapture` 单独复验计算探针。检查输出含 `XGC_SCHLICK`，没有计算支持的设备会跳过。
+
+在 Measure 独占下分别运行以下两档。各开一个 100 帧和一个 6,000 帧进程，预热 24 帧。保持四层 1024² 投影，每隔 120 帧让相机与全部动态物体回到相位 0 或 3。每次只替换一帧，下一帧沿原时间线运动。诊断改变运动和同步行为，程序禁止写帧时 CSV。常规计时启动器会清掉继承到的 `XGC_GRID_CHECKPOINTS`。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$probe = 'xgc/bench/engines/coast_probe.py'
+$ref = 'xgc/bench/evidence/surface-variants'
+foreach ($n in 32768,24336) {
+    $phase = if ($n -eq 32768) { 0 } else { 3 }
+    python -B -X utf8 $probe "$run/phase-$n" "$ref/coast-$n.jsonl" --exe "$run/grid-ng.exe" --surface $surface --key "1024-$phase" --runs 100/8 6000/8 --layers --checkpoint-interval 120
+    "物体 $n，进程退出码 $LASTEXITCODE"
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+每档的 `probe.jsonl` 保存完整相位序列。子目录的 `物体数-3.checkpoints` 按帧号指向内容去重的原始文件。文件名用 BLAKE3，记录另按文件实算 SHA-256。五个场景分量与 RGBA 来自同一帧。末项是正常截图阶段的同姿态回读，须与其独立保存的五个分量和窗口图完全一致。附加的九次分层重画来自另外的绘制。
+
+在 Cpu 锁下执行 `python -B -X utf8 $probe "$run/phase-$n/probe.jsonl" "$ref/coast-$n.jsonl" --srgb xgc/bench/evidence/rigid-extents/lx-srgb.jsonl`。按设备和后端核对灰阶表，为每一对不同的 HDR 和窗口图列出帧号和重建错误。跨设备需要[独立测量本机转换表](../crates/xgc-render/src/renderer/hdr/transfer.rs)。用 [hdr_delta](engines/coast_probe.py) 比较首次和变化后的原始 HDR，RGBA 按 1280 像素行宽逐字节核对。首次和末次相同也要检查中途所有帧。
+
+若 `repeat-hdr`、`repeat-rgba` 或其他差异出现，采集与离线核对都返回非零。先检查文件完整性，再保留失败以及全部发生变化的帧号。正式计时复用[项目材质管线复用](#项目材质管线复用)的海岸步骤，独立核验长短测，[回归脚本](engines/test_grid.py)检查已知失败和负例。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
