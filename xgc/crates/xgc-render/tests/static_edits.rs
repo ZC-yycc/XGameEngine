@@ -236,3 +236,151 @@ fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
     assert_eq!(live.last_batch_rebuilds().0, 3);
     assert!(changed != rotated && changed == draw(&mut renderer(), &world, false));
 }
+
+// 2,047 项走完整投射。增加一份重合球体触发大批次，范围与像素应当不变。
+#[test]
+fn empty_cascades_are_cleared_and_repopulated_with_each_view() {
+    use xgc_world::{SceneEnvironment, SceneLight, WorldCell};
+    let gpu = GpuContext::headless().unwrap();
+    let target = gpu
+        .create_resource(&ResourceDesc::texture2d(
+            "cascade-switch",
+            "rgba8unorm-srgb",
+            160,
+            120,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap()
+        .into_texture()
+        .unwrap();
+    let text = xgc_asset::localization::GameText::default();
+    let (gpu, target, text) = (&gpu, &target, &text);
+    let fixture = |count: usize| {
+        let mut world = World::new();
+        let mut env = SceneEnvironment::default();
+        env.lights[0] = SceneLight {
+            casts_shadow: true,
+            shadow_resolution: 512,
+            ..SceneLight::directional("sun", [0.38, -0.26, -1.], [1.; 3], 2.)
+        };
+        world.set_environment(env);
+        let eye = world.spawn((
+            GlobalTransform {
+                position: [0., 0., 108.],
+                ..Default::default()
+            },
+            Camera {
+                fov_y_deg: 60.,
+                near: 0.25,
+                far: 4000.,
+                active: true,
+            },
+        ));
+        let mut keys = Vec::new();
+        for i in 0..count {
+            let index = if i == 2047 { 2045 } else { i };
+            let model = if index % 2 == 0 {
+                "builtin://cube"
+            } else {
+                "builtin://sphere"
+            };
+            keys.push(world.spawn((
+                GlobalTransform {
+                    position: [(index % 64) as f32 - 31.5, (index / 64) as f32 - 15.5, 0.],
+                    ..Default::default()
+                },
+                MeshRenderer {
+                    model: model.into(),
+                },
+                Material::default(),
+            )));
+        }
+        let mut renderer = Renderer::new(MeshCache::new("."));
+        renderer.set_sample_count(1);
+        renderer.set_shadow_settings(xgc_render::ShadowSettings {
+            softness: 0.,
+            cascade_blend: 0.1,
+        });
+        move |step: usize| {
+            match step {
+                1 => {
+                    for (&key, pos) in keys.iter().zip([
+                        [0., 0., 103.],
+                        [0., 2., 94.],
+                        [-2., -3., 78.],
+                        [-6., 0., 103.],
+                    ]) {
+                        world.get_mut::<GlobalTransform>(key).unwrap().position = pos;
+                    }
+                }
+                2 => {
+                    // 近处视锥外的投射体也可能落入方向光裁剪体。
+                    world.get_mut::<GlobalTransform>(keys[3]).unwrap().position[0] = -14.;
+                }
+                3 => {
+                    for &key in &keys[..4] {
+                        world.get_mut::<GlobalTransform>(key).unwrap().position[2] = 0.;
+                    }
+                }
+                4 => {
+                    world.rebase_coordinates(WorldCell { x: 1, z: -1 });
+                }
+                5 => {
+                    world.get_mut::<GlobalTransform>(eye).unwrap().position[2] -= 107.5;
+                }
+                6 => {
+                    world.get_mut::<GlobalTransform>(eye).unwrap().position[2] += 107.5;
+                }
+                _ => {}
+            }
+            renderer.begin_visibility_capture();
+            let (stats, frame) = renderer
+                .probe_rigid_game(gpu, target, &world, text)
+                .unwrap();
+            let captured = renderer.end_visibility_capture().unwrap().game.unwrap();
+            assert_eq!(stats.draws, count);
+            assert_eq!(stats.directional_shadow_passes, 4);
+            let skipped = stats.culled_shadow_instances / count;
+            assert_eq!(stats.directional_shadow_draw_calls, (4 - skipped) * 2);
+            assert_eq!(captured.shadow_culled, skipped * count);
+            assert!(captured
+                .instances
+                .iter()
+                .all(|t| t.shadow_culled == skipped));
+            if matches!(step, 5..=7) {
+                assert_eq!(renderer.last_batch_rebuilds().3, 0);
+            }
+            (skipped, frame)
+        }
+    };
+    let mut control = fixture(2047);
+    let mut grouped = fixture(2048);
+    let mut previous = Vec::new();
+    for step in 0..8 {
+        let (full, a) = control(step);
+        let (skipped, b) = grouped(step);
+        assert_eq!(full, 0);
+        assert!(
+            a.frame == b.frame && a.depth == b.depth && a.hdr == b.hdr,
+            "第 {step} 步输出与完整投射不同"
+        );
+        let clear: Vec<_> = b
+            .depth
+            .chunks_exact(512 * 512 * 4)
+            .map(|layer| layer.chunks_exact(4).all(|v| v == 1f32.to_le_bytes()))
+            .collect();
+        if matches!(step, 0 | 3 | 4 | 6 | 7) {
+            assert_eq!(clear, [true, true, true, false]);
+            assert_eq!(skipped, 3);
+        } else if matches!(step, 1 | 2) {
+            assert_eq!(clear, [false; 4]);
+            assert_eq!(skipped, 0);
+            if step == 2 {
+                assert!(previous != b.depth);
+            }
+        } else {
+            assert!(skipped < 3 && clear[..3].contains(&false));
+        }
+        previous = b.depth;
+    }
+}

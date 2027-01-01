@@ -168,6 +168,7 @@ struct StaticDrawCache {
     selected: Option<xgc_base::EntityId>,
     list: Arc<DrawList>,
     bounds: Option<crate::shot::Bounds>,
+    caster_chunks: Vec<crate::shot::Bounds>,
 }
 
 fn static_draw_world(world: &World) -> bool {
@@ -399,6 +400,7 @@ impl Renderer {
                 selected,
                 list: Arc::clone(&list),
                 bounds: None,
+                caster_chunks: Vec::new(),
             });
         }
         Ok(list)

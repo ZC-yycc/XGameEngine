@@ -514,13 +514,19 @@ fn main() {
             let layers = if mixed && size != 0 { 4 } else { 0 };
             assert_eq!(stats.directional_shadow_passes, layers);
             assert_eq!(stats.ui_draws, 0);
-            let skipped = stats.culled_shadow_instances / stats.draws;
-            assert_eq!(stats.culled_shadow_instances, skipped * stats.draws);
-            assert!(skipped == 0 || (!terraces && skipped < layers));
-            assert_eq!(
-                stats.directional_shadow_draw_calls,
-                (layers - skipped) * MODELS.len()
-            );
+            if terraces {
+                // 每级都必须出现三种模型。远层必须保留全部物体，近层可以裁掉各模型两端。
+                assert_eq!(stats.directional_shadow_draw_calls, layers * MODELS.len());
+                assert!(stats.culled_shadow_instances <= layers.saturating_sub(1) * stats.draws);
+            } else {
+                let skipped = stats.culled_shadow_instances / stats.draws;
+                assert_eq!(stats.culled_shadow_instances, skipped * stats.draws);
+                assert!(skipped == 0 || skipped < layers);
+                assert_eq!(
+                    stats.directional_shadow_draw_calls,
+                    (layers - skipped) * MODELS.len()
+                );
+            }
             if mixed {
                 shadow_work.push([
                     stats.directional_shadow_draw_calls,

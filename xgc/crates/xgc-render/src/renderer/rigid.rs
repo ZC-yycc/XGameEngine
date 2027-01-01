@@ -89,6 +89,7 @@ impl StaticDrawCache {
         }
         debug_assert_eq!(self.rows.len(), list.len());
         self.bounds = None;
+        self.caster_chunks.clear();
         self.versions.clear();
         self.versions
             .extend(world.archetype_versions::<MeshRenderer>());
@@ -206,8 +207,10 @@ impl crate::frame_color::FrameModels {
         list: &crate::draw::DrawList,
         stream: &mut Vec<u8>,
         casters: &mut Vec<u8>,
+        caster_chunks: &mut Vec<Bounds>,
         workers: &RenderWorkers,
     ) -> Option<Bounds> {
+        caster_chunks.clear();
         let groups = self.rigid.as_ref()?;
         let Some(local) = self
             .paths
@@ -241,7 +244,9 @@ impl crate::frame_color::FrameModels {
         }
         debug_assert!(dst.is_empty() && matrices.is_empty());
         type Chunk<'a> = (&'a [u32], &'a mut [u8], &'a mut [u8], &'a mut [u8], Bounds);
-        let fill = |(rows, positions, bases, depth, local): Chunk<'_>| {
+        // 任务与投射体矩阵按同一模型顺序分段。独立写入每段范围，避免之后重扫实体。
+        caster_chunks.resize(chunks.len(), Bounds::EMPTY);
+        let fill = |((rows, positions, bases, depth, local), output): (Chunk<'_>, &mut Bounds)| {
             let mut bounds = Bounds::EMPTY;
             for (((&row, position), record), matrix) in rows
                 .iter()
@@ -256,6 +261,7 @@ impl crate::frame_color::FrameModels {
                 pack_instance(position, record, item);
                 crate::shadow::write_caster(matrix, item);
             }
+            *output = bounds;
             Some(bounds)
         };
         let merge = |a: Option<Bounds>, b: Option<Bounds>| {
@@ -269,6 +275,7 @@ impl crate::frame_color::FrameModels {
             pool.install(|| {
                 chunks
                     .into_par_iter()
+                    .zip(caster_chunks.par_iter_mut())
                     .map(|chunk| {
                         workers.mark();
                         fill(chunk)
@@ -276,13 +283,18 @@ impl crate::frame_color::FrameModels {
                     .reduce_with(merge)
             })
         } else {
-            chunks.into_iter().map(fill).reduce(merge)
+            chunks
+                .into_iter()
+                .zip(caster_chunks.iter_mut())
+                .map(fill)
+                .reduce(merge)
         }
         .flatten();
         if total.is_none() {
             // 任一矩阵不适用仿射拟合时，两个通道都不能使用写了一部分的缓冲。
             stream.clear();
             casters.clear();
+            caster_chunks.clear();
         }
         total
     }

@@ -126,12 +126,14 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
         .unwrap();
     let mut packed = Vec::new();
     let mut casters = vec![0xff; 6 * 64];
+    let mut chunks = vec![crate::shot::Bounds::EMPTY; 7];
     assert_eq!(
         models.pack_and_bound(
             &meshes,
             &list,
             &mut packed,
             &mut casters,
+            &mut chunks,
             &Default::default()
         ),
         Some(full)
@@ -149,6 +151,18 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
         reference.extend(bases);
     }
     assert_eq!(packed, reference);
+    assert_eq!(chunks.len(), 2);
+    for (rows, chunk) in groups.iter().zip(&chunks) {
+        for &slot in rows {
+            let item = &list.items[slot as usize];
+            let local =
+                crate::shot::Bounds::from_mesh(meshes.resident(&item.model).unwrap()).unwrap();
+            let bounds = crate::visibility::instance_bounds(&local, item.transform).unwrap();
+            for axis in 0..3 {
+                assert!(chunk.min[axis] <= bounds.min[axis] && chunk.max[axis] >= bounds.max[axis]);
+            }
+        }
+    }
     let mut bytes = Vec::new();
     super::pack_casters(&mut Vec::new(), &list.items, &mut bytes, Some(groups));
     assert_eq!(casters, bytes);
@@ -160,10 +174,11 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
             &invalid,
             &mut packed,
             &mut casters,
+            &mut chunks,
             &Default::default()
         )
         .is_none());
-    assert!(packed.is_empty() && casters.is_empty());
+    assert!(packed.is_empty() && casters.is_empty() && chunks.is_empty());
     let expected: Vec<_> = [0, 2, 1, 3, 4]
         .into_iter()
         .flat_map(|i| list.items[i].transform)

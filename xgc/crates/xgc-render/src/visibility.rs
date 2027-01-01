@@ -13,6 +13,7 @@ mod capture;
 mod cascade;
 pub(crate) use capture::CameraSource;
 pub use capture::{InstanceVisibility, ViewVisibility, VisibilityCapture};
+pub(crate) use cascade::RigidCasters;
 
 // 对大批次按连续实例合并包围盒，机位变化时不再逐实例投影。
 // 空间相距很远的相邻行提前分组，避免一条横跨整个场景的盒子挡住剔除。
@@ -302,7 +303,8 @@ pub(super) struct Visibility {
     direct: Indices,
     main: Indices,
     sun: [Indices; SHADOW_CASCADES],
-    clear_only: [bool; SHADOW_CASCADES],
+    rigid_sun: [cascade::Layer; SHADOW_CASCADES],
+    captured_skips: Vec<usize>,
     scratch: Scratch,
 }
 
@@ -360,33 +362,38 @@ impl Visibility {
     }
 
     pub fn clear_only(&self, level: usize) -> bool {
-        self.clear_only[level]
+        self.rigid_sun[level].clear_only
     }
 
-    fn cleared_layers(&self, levels: usize) -> usize {
-        self.clear_only
-            .iter()
-            .take(levels)
-            .filter(|&&skip| skip)
-            .count()
+    pub fn caster_slots(&self, level: usize) -> &[Range<u32>] {
+        &self.rigid_sun[level].slots
     }
 
     pub fn shadows(
         &mut self,
         context: &GpuContext,
         cascades: &ShadowCascades,
-        rigid: Option<Bounds>,
+        rigid: Option<RigidCasters<'_>>,
     ) {
         // 每帧重新使用实际投影矩阵测试，不能沿用上一个机位的空层。
-        self.clear_only.fill(false);
+        self.rigid_sun.iter_mut().for_each(cascade::Layer::reset);
+        self.captured_skips.clear();
         if self.groups.is_empty() {
-            if let Some(bounds) = rigid {
-                for (empty, &matrix) in self
-                    .clear_only
+            if let Some(rigid) = rigid {
+                if self.capture.is_some() {
+                    self.captured_skips
+                        .resize(rigid.groups.iter().map(Vec::len).sum(), 0);
+                }
+                for (layer, &matrix) in self
+                    .rigid_sun
                     .iter_mut()
                     .zip(&cascades.view_proj[..cascades.count])
                 {
-                    *empty = cascade::separated(matrix, bounds);
+                    let capture = self
+                        .capture
+                        .is_some()
+                        .then_some(self.captured_skips.as_mut_slice());
+                    layer.prepare(matrix, &rigid, capture);
                 }
             }
             return;
@@ -423,7 +430,10 @@ impl Visibility {
 
     pub fn culled(&self, count: usize, levels: usize) -> (usize, usize) {
         if self.groups.is_empty() {
-            return (0, count * self.cleared_layers(levels));
+            return (
+                0,
+                self.rigid_sun.iter().take(levels).map(|l| l.culled).sum(),
+            );
         }
         (
             count - self.main.count as usize,

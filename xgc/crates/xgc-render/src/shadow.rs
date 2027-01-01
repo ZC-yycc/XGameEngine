@@ -444,6 +444,7 @@ impl ShadowTarget {
                     &mut pass,
                     frame_bind,
                     sources.visibility.shadow(Some(cascade)),
+                    sources.visibility.caster_slots(cascade),
                     gpu_meshes,
                 );
                 directional_draw_calls +=
@@ -477,6 +478,7 @@ impl ShadowTarget {
                         &mut pass,
                         frame_bind,
                         sources.visibility.shadow(None),
+                        &[],
                         gpu_meshes,
                     );
                     self.skin
@@ -508,6 +510,7 @@ impl ShadowTarget {
         pass: &mut wgpu::RenderPass<'_>,
         frame_bind: &wgpu::BindGroup,
         indices: &super::visibility::Indices,
+        visible: &[std::ops::Range<u32>],
         gpu_meshes: &GpuMeshCache,
     ) -> usize {
         pass.set_pipeline(&self.pipeline);
@@ -515,8 +518,16 @@ impl ShadowTarget {
         pass.set_bind_group(0, frame_bind, &[]);
         pass.set_bind_group(1, &self.instance_buffer.as_ref().unwrap().1, &[]);
         let mut draw_calls = 0;
-        for caster in self.batches.iter().filter(|batch| !batch.skins_here()) {
-            let slots = caster.slots.start..caster.slots.end.min(indices.count);
+        debug_assert!(visible.is_empty() || visible.len() == self.batches.len());
+        for (index, caster) in self
+            .batches
+            .iter()
+            .enumerate()
+            .filter(|(_, batch)| !batch.skins_here())
+        {
+            let span = visible.get(index).unwrap_or(&caster.slots);
+            debug_assert!(span.start >= caster.slots.start && span.end <= caster.slots.end);
+            let slots = span.start..span.end.min(indices.count);
             if slots.is_empty() {
                 continue;
             }

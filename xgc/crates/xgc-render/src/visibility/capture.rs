@@ -55,19 +55,23 @@ impl Visibility {
         stats: RenderStats,
         eye: [f32; 3],
     ) {
-        let empty_layers = self.cleared_layers(stats.directional_shadow_passes);
         let Some(capture) = self.capture.as_mut() else {
             return;
         };
         let mut instances: Vec<_> = list
             .items
             .iter()
-            .map(|item| InstanceVisibility {
+            .enumerate()
+            .map(|(row, item)| InstanceVisibility {
                 entity: item.entity,
                 position: [item.transform[12], item.transform[13], item.transform[14]],
                 group: None,
                 culled: false,
-                shadow_culled: empty_layers,
+                shadow_culled: if stats.directional_shadow_passes == 0 {
+                    0
+                } else {
+                    self.captured_skips.get(row).copied().unwrap_or(0)
+                },
             })
             .collect();
         if !self.groups.is_empty() {
