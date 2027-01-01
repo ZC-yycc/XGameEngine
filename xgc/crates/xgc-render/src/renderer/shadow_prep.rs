@@ -55,6 +55,7 @@ impl super::Renderer {
         camera_pos: [f32; 3],
         cascade_blend: f32,
     ) -> Result<PreparedShadows, GpuError> {
+        self.markers.mark_shadow("begin");
         let environment = world.environment();
         let sun = crate::lights::primary_shadow_light(environment);
         let point = point_shadow::pick_light(environment);
@@ -88,6 +89,7 @@ impl super::Renderer {
                     bounds
                 }
             };
+            self.markers.mark_shadow("bounds");
             if let Some(bounds) = bounds {
                 // 用相机相对坐标拟合，避免逆投影的远端切片随局部原点漂移。输出仍供邻域中的投射体使用。
                 let eye = camera_pos.map(f64::from);
@@ -117,6 +119,7 @@ impl super::Renderer {
                 }
             }
         }
+        self.markers.mark_shadow("fit");
         // 暂无投影时保留已分配的尺寸。首帧没有投影只需 1×1，占位即可满足固定绑定布局。
         let previous = self
             .shadow
@@ -141,11 +144,13 @@ impl super::Renderer {
             .shadow
             .get_or_insert_with(|| crate::shadow::ShadowTarget::new(context, sizes));
         target.ensure_sizes(context, sizes);
+        self.markers.mark_shadow("targets");
         if prepared.cascades.is_none() && prepared.point.is_none() {
             return Ok(prepared);
         }
         // 蒙皮投射体的 palette / model 并进阴影自己的竞技场，所以这里要可变的 target。
         let mut sources = crate::shadow_skin::CasterSources {
+            markers: &mut self.markers,
             visibility: &self.visibility,
             meshes: &mut self.meshes,
             gpu_meshes: &mut self.gpu_meshes,

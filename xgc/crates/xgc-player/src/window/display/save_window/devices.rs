@@ -27,6 +27,7 @@ pub(super) fn thread() -> [u64; 3] {
 
 pub(super) struct Trace {
     cpu: Vec<[u64; 3]>,
+    shadow: Vec<[u64; 8]>,
     sky: Vec<(usize, wgpu::TextureFormat, u32, u64)>,
     batches: Vec<(usize, usize, usize, usize)>,
     submits: Vec<(&'static str, Duration)>,
@@ -37,6 +38,7 @@ impl Trace {
     pub(super) fn new(frames: usize) -> Self {
         Self {
             cpu: Vec::with_capacity(frames),
+            shadow: Vec::with_capacity(frames),
             sky: Vec::with_capacity(2 * frames),
             batches: Vec::with_capacity(frames),
             submits: Vec::with_capacity(5 * frames),
@@ -49,6 +51,11 @@ impl Trace {
         self.cpu.push(std::array::from_fn(|i| end[i] - start[i]));
         let n = self.cpu.len();
         self.batches.push(renderer.last_batch_rebuilds());
+        let points = renderer.shadow_cpu_markers();
+        assert!(points.iter().map(|m| m.0).eq(SHADOW_STAGES));
+        self.shadow.push(std::array::from_fn(|i| {
+            (points[i + 1].1 - points[i].1).as_nanos() as u64
+        }));
         for &(format, samples, duration) in renderer.sky_pipeline_timings() {
             self.sky
                 .push((n - 1, format, samples, duration.as_nanos() as u64));
@@ -91,9 +98,14 @@ impl Trace {
             .map(|(frame, format, samples, ns)| (frame, format!("{format:?}"), samples, ns))
             .collect::<Vec<_>>();
         serde_json::json!({
+            "shadow_labels": &SHADOW_STAGES[1..], "shadow_ns": self.shadow,
             "sky_builds":sky,"batches":self.batches,
             "thread":self.cpu,"submit_labels":submit,"submit_ns":calls,"pass_labels":labels,
             "pass_ns":passes,"textures":self.textures, "period_ns":gpu.queue().get_timestamp_period()
         })
     }
 }
+
+const SHADOW_STAGES: [&str; 9] = [
+    "begin", "bounds", "fit", "targets", "casters", "pack", "upload", "encode", "submit",
+];

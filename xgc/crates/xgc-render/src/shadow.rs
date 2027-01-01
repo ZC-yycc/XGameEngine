@@ -347,6 +347,7 @@ impl ShadowTarget {
         // 蒙皮绑定每帧只传一次、只建一次（全部级联与六个面复用），不在 pass 里重建。
         let (skin_bindings, skin_uniform_buffers) =
             self.skin.bindings(context, &self.batches, items);
+        sources.markers.mark_shadow("casters");
         let skin_meshes = &*sources.skin_meshes;
         let gpu_meshes = &*sources.gpu_meshes;
         let device = context.device();
@@ -354,6 +355,7 @@ impl ShadowTarget {
             if !cache_hit {
                 pack_casters(&mut self.batches, items, &mut self.instance_bytes);
             }
+            sources.markers.mark_shadow("pack");
             let need = self.instance_bytes.len() as u64;
             let reusable = self
                 .instance_buffer
@@ -391,6 +393,7 @@ impl ShadowTarget {
             }
         }
 
+        sources.markers.mark_shadow("upload");
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("xgc-shadow-encoder"),
         });
@@ -460,9 +463,10 @@ impl ShadowTarget {
                 }
             }
         }
-        {
-            context.submit_pass("shadows", encoder.finish());
-        }
+        let commands = encoder.finish();
+        sources.markers.mark_shadow("encode");
+        context.submit_pass("shadows", commands);
+        sources.markers.mark_shadow("submit");
         Ok(ShadowStats {
             rebuilt_groups: if cache_hit { 0 } else { self.batches.len() },
             upload_bytes: if cache_hit {
