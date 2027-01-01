@@ -4,7 +4,7 @@ use crate::{
     fixtures::prefabs::{project, ASSET, MANIFEST, META, OTHER, SCENE},
     scene_ops::{
         draft::{Choice, Destination, Outcome, Review},
-        project::{Action, Identity, ProjectRequest},
+        project::{Identity, ProjectRequest},
     },
     scratch::Scratch,
 };
@@ -61,13 +61,11 @@ fn clean_project_cannot_replace_the_draft_owner() {
     let dir = static_project();
     let other = static_project();
     let mut state = EditorState::open(&dir.0).unwrap();
-    let request = ProjectRequest {
-        path: other.0.join(MANIFEST),
-        action: Action::Open {
-            replaced: None,
-            identity: Box::new(Identity::read(&other.0).unwrap()),
-        },
-    };
+    let request = ProjectRequest::open(
+        other.0.join(MANIFEST),
+        None,
+        Identity::read(&other.0).unwrap(),
+    );
     let _draft = pending(&mut state, id(13));
     assert!(
         request.open_clean(&mut state).is_err(),

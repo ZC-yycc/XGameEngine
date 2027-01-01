@@ -17,7 +17,7 @@ fn project_location_restored_source_keeps_its_pin_after_relocation() {
     form.mode(true, Some(old.clone()));
     form.drop_path(&moved.join("project.xgc"));
     form.refresh();
-    let request = form.submit(form.request().unwrap()).unwrap();
+    let request = form.submit(form.press().unwrap()).unwrap();
     let mut state = EditorState::default();
     request.open_clean(&mut state).unwrap();
     let before = fs::read(&file).unwrap();
@@ -308,7 +308,7 @@ fn project_location_history_retry_keeps_the_original_pin_and_consumes_replacemen
     form.mode(true, Some(old.clone()));
     form.drop_path(&moved);
     form.refresh();
-    let request = form.submit(form.request().unwrap()).unwrap();
+    let request = form.submit(form.press().unwrap()).unwrap();
     let mut state = EditorState::default();
     request.open_clean(&mut state).unwrap();
     let before = fs::read(&file).unwrap();

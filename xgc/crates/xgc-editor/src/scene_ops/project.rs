@@ -1,7 +1,10 @@
 //! 打开、重定位或创建工程时重新验证目标。仅在验证成功后保存原场景，最后整体替换会话。
 use super::draft::SaveTarget;
 use crate::EditorState;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 use xgc_base::GameId;
 use xgc_store::ProjectSession;
 use xgc_world::World;
@@ -58,13 +61,30 @@ impl Template {
         }
     }
 }
-#[derive(PartialEq, Eq)]
-pub struct ProjectRequest {
-    pub path: PathBuf,
-    pub(crate) action: Action,
+/// 按下时只记录预览身份。即使字段被改回原值，也不能重新授权旧操作。
+#[derive(Clone, Default)]
+pub struct Press(Arc<Mutex<bool>>);
+
+impl Press {
+    pub(super) fn matches(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    pub(super) fn retire(&self) {
+        if let Ok(mut retired) = self.0.lock() {
+            *retired = true;
+        }
+    }
 }
+
+pub struct ProjectRequest {
+    path: PathBuf,
+    action: Action,
+    press: Press,
+}
+
 #[derive(PartialEq, Eq)]
-pub enum Action {
+pub(super) enum Action {
     Open {
         replaced: Option<PathBuf>,
         identity: Box<Identity>,
@@ -152,6 +172,33 @@ impl Identity {
 }
 
 impl ProjectRequest {
+    pub(super) fn new(path: PathBuf, action: Action, press: Press) -> Self {
+        Self {
+            path,
+            action,
+            press,
+        }
+    }
+
+    pub(crate) fn open(path: PathBuf, replaced: Option<PathBuf>, identity: Identity) -> Self {
+        Self::new(
+            path,
+            Action::Open {
+                replaced,
+                identity: Box::new(identity),
+            },
+            Press::default(),
+        )
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn current(&self) -> bool {
+        self.press.0.try_lock().is_ok_and(|retired| !*retired)
+    }
+
     /// 独立场景先写文件，不能由它创建或占用接下来必须为空的新工程目录。
     pub(super) fn check_first_file(&self, scene: &Path) -> Result<(), &'static str> {
         if !matches!(self.action, Action::Create { .. }) {
@@ -195,6 +242,12 @@ impl ProjectRequest {
         state: &mut EditorState,
         save: Option<SaveTarget<'_>>,
     ) -> Result<(), String> {
+        // 离开复核和首次另存可能持有同一请求。失败仍可重试，成功只允许一次。
+        const STALE: &str = "Project request expired. Review the destination again.";
+        let mut retired = self.press.0.try_lock().map_err(|_| STALE)?;
+        if *retired {
+            return Err(STALE.into());
+        }
         state.ensure_can_leave()?;
         if state.is_playing() {
             return Err("Stop Play before switching projects".into());
@@ -245,8 +298,8 @@ impl ProjectRequest {
                 EditorState::open(project.manifest_path())?
             }
         };
+        *retired = true;
         *state = next;
-
         Ok(())
     }
 }

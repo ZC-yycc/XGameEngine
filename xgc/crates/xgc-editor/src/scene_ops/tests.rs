@@ -1,7 +1,7 @@
 //! 无需窗口检查编辑草稿、磁盘版本与离开意图，成功和失败都核对原件及历史。
 use super::{
     draft::{Choice, Destination, FileRequest, Outcome, Review},
-    project::{Action, Identity, ProjectRequest},
+    project::{Identity, ProjectRequest},
 };
 use crate::{fixtures::static_project, scratch::Scratch, EditorState};
 use std::{fs, path::Path};
@@ -26,13 +26,7 @@ fn draft() -> (Scratch, EditorState) {
 }
 
 fn open(path: &Path) -> ProjectRequest {
-    ProjectRequest {
-        path: path.to_owned(),
-        action: Action::Open {
-            replaced: None,
-            identity: Box::new(Identity::read(path).unwrap()),
-        },
-    }
+    ProjectRequest::open(path.to_owned(), None, Identity::read(path).unwrap())
 }
 
 #[test]

@@ -319,20 +319,18 @@ fn lua_create_selection_and_slot_changes_preserve_input_and_refuse_the_wrong_tar
 
 #[test]
 fn lua_create_project_and_copy_requests_cannot_leave_a_hidden_draft_behind() {
-    use crate::scene_ops::project::{Action, Identity, ProjectRequest};
+    use crate::scene_ops::project::{Identity, ProjectRequest};
     let tmp = script_project(&[START]);
     let other = script_project(&[END]);
     let scratch = Scratch::new();
     let mut state = open(&tmp, SPINNER);
     let target = scratch.0.join("Copy");
     let copy = state.review_project_copy(&target).unwrap();
-    let request = ProjectRequest {
-        path: other.0.join("project.xgc"),
-        action: Action::Open {
-            replaced: None,
-            identity: Box::new(Identity::read(&other.0).unwrap()),
-        },
-    };
+    let request = ProjectRequest::open(
+        other.0.join("project.xgc"),
+        None,
+        Identity::read(&other.0).unwrap(),
+    );
     let (picker, _) = begin(&mut state, "Guard", "return 42");
     picker.hide(&mut state).unwrap();
     let disk = snapshot(&tmp.0);

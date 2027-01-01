@@ -1,7 +1,7 @@
 //! 最近工程只读取清单。查询不改历史，只有明确操作才能更新固定项或发起打开。
 use super::{
     display_path,
-    project::{current_manifest, folder_label, Action, Identity, ProjectRequest},
+    project::{current_manifest, folder_label, Identity, ProjectRequest},
 };
 use crate::EditorState;
 use std::path::{Path, PathBuf};
@@ -110,13 +110,7 @@ impl List {
             .as_ref()
             .map_err(|_| "Locate the project first.")?
             .clone();
-        Ok(ProjectRequest {
-            action: Action::Open {
-                replaced: Some(path.clone()),
-                identity: Box::new(identity),
-            },
-            path,
-        })
+        Ok(ProjectRequest::open(path.clone(), Some(path), identity))
     }
 
     pub fn matching(&self, query: &str) -> impl Iterator<Item = &Recent> {

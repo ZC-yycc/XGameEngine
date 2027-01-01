@@ -168,6 +168,7 @@ impl Review {
 
     pub fn current(&self, state: &EditorState) -> bool {
         state.leave.accepts(&self.key)
+            && !matches!(&self.destination, Destination::Switch(request) if !request.current())
             && state.ensure_can_leave().is_ok()
             && self.draft.current(state)
     }
@@ -322,6 +323,9 @@ impl FileRequest {
         }
         match self.destination() {
             Destination::Switch(request) => {
+                if !request.current() {
+                    return Err(STALE);
+                }
                 request.check_first_file(&path)?;
                 request
                     .execute(state, Some(SaveTarget::New(&path)))

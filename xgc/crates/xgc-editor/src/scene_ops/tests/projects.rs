@@ -2,12 +2,13 @@
 use super::*;
 use crate::scene_ops::{
     catalog::{Edit, SceneList},
-    form::{Browser, ProjectForm},
+    form::ProjectForm,
     project::Template,
     recent::List,
 };
 use xgc_store::project::RecentProjects;
 
+mod creation;
 mod location;
 
 fn form(path: &Path) -> ProjectForm {
@@ -19,8 +20,9 @@ fn form(path: &Path) -> ProjectForm {
 
 fn create(root: &Path, template: Template) -> EditorState {
     let mut form = form(root);
-    form.template = template;
-    let request = form.submit(form.request().unwrap()).unwrap();
+    form.set_template(template);
+    form.refresh();
+    let request = form.submit(form.press().unwrap()).unwrap();
     let mut state = EditorState::default();
     request.open_clean(&mut state).unwrap();
     state
@@ -31,24 +33,25 @@ fn folder_and_template_changes_require_a_fresh_request() {
     let tmp = Scratch::new();
     let root = tmp.0.join("跨语言 日本語");
     let mut form = form(&tmp.0.join(""));
-    assert!(form.request().is_none());
+    assert!(form.press().is_none());
     form.set_name("../别处".into());
     form.refresh();
-    assert!(form.request().is_none());
+    assert!(form.press().is_none());
     form.set_name("跨语言 日本語".into());
-    form.first = "..".into();
+    form.set_first("..".into());
     form.refresh();
-    assert!(form.request().is_none());
-    form.first = "  第一关  ".into();
+    assert!(form.press().is_none());
+    form.set_first("  第一关  ".into());
     form.refresh();
-    let old = form.request().unwrap();
-    form.browse = Some(Browser::new(&root));
-    assert!(form.request().is_none());
-    form.browse = None;
-    form.template = Template::Demo;
+    let old = form.press().unwrap();
+    form.browse();
+    assert!(form.press().is_none());
+    form.cancel_browse();
+    form.set_template(Template::Demo);
+    form.refresh();
     assert!(form.submit(old).is_none());
     assert!(!root.exists());
-    let request = form.submit(form.request().unwrap()).unwrap();
+    let request = form.submit(form.press().unwrap()).unwrap();
     let mut state = EditorState::default();
     request.open_clean(&mut state).unwrap();
     assert_eq!(state.current_scene(), Some("scenes/第一关.json"));
@@ -69,7 +72,7 @@ fn occupied_folder_cannot_commit_a_draft_or_create_files() {
     let folder = tmp.0.join("工程");
     fs::create_dir(&folder).unwrap();
     let mut form = form(&folder);
-    let request = form.submit(form.request().unwrap()).unwrap();
+    let request = form.submit(form.press().unwrap()).unwrap();
     let mut review = Review::new(Destination::Switch(request), &mut state);
     fs::write(folder.join("用户.txt"), "保留").unwrap();
     assert!(review.decide(&mut state, Choice::Save).is_err());
@@ -128,7 +131,7 @@ fn filter_pin_relocate_and_reopen_only_the_selected_root() {
     form.mode(true, Some(old.clone()));
     form.drop_path(&moved.join("..").join("新址").join("project.xgc"));
     form.refresh();
-    let request = form.submit(form.request().unwrap()).unwrap();
+    let request = form.submit(form.press().unwrap()).unwrap();
     let mut state = EditorState::default();
     request.open_clean(&mut state).unwrap();
     state.remember_project(&mut history).unwrap();

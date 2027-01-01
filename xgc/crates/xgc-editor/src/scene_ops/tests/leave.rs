@@ -82,7 +82,7 @@ fn create_request(root: &Path) -> ProjectRequest {
     let mut form = crate::scene_ops::form::ProjectForm::default();
     form.drop_path(root);
     form.refresh();
-    form.submit(form.request().unwrap()).unwrap()
+    form.submit(form.press().unwrap()).unwrap()
 }
 
 #[test]

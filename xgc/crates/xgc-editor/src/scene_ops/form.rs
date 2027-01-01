@@ -1,38 +1,90 @@
 //! 创建和打开共用只读检查。路径输入、模板选择和浏览目录都不产生工程文件。
 use super::{
     display_path,
-    project::{creation_target, Action, Identity, Preview, ProjectRequest, Template},
+    project::{creation_target, Action, Identity, Press, ProjectRequest, Template},
     recent,
 };
 use std::path::{Path, PathBuf};
 use xgc_store::project::RecentProjects;
 
+#[derive(PartialEq, Eq)]
+pub struct Target {
+    path: PathBuf,
+    scene: String,
+    action: Action,
+}
+
+impl Target {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn scene(&self) -> &str {
+        &self.scene
+    }
+    pub fn identity(&self) -> Option<&Identity> {
+        match &self.action {
+            Action::Open { identity, .. } => Some(identity),
+            Action::Create { .. } => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct ProjectForm {
-    pub(crate) opening: bool,
-    pub(crate) path: String,
+    opening: bool,
+    path: String,
     other_path: String,
-    pub(crate) invalid_name: Option<String>,
-    pub(crate) browse: Option<Browser>,
-    pub(crate) preview: Option<Preview>,
-    pub(crate) focus: bool,
-    pub(crate) first: String,
-    pub(crate) template: Template,
-    pub(crate) replaced: Option<PathBuf>,
-    pub(crate) recent: recent::List,
-    pub(crate) opening_target: Option<Identity>,
-    pub(crate) error: Option<String>,
-    pub(crate) pressed: Option<ProjectRequest>,
+    invalid_name: Option<String>,
+    browse: Option<Browser>,
+    preview: Option<Result<Target, &'static str>>,
+    first: String,
+    template: Template,
+    replaced: Option<PathBuf>,
+    pub recent: recent::List,
+    key: Option<Press>,
 }
 
 impl ProjectForm {
     pub fn new(history: &RecentProjects) -> Self {
-        let mut form = Self {
-            focus: true,
-            ..Self::default()
-        };
+        let mut form = Self::default();
         form.recent.load(history);
         form
+    }
+
+    pub fn opening(&self) -> bool {
+        self.opening
+    }
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+    pub fn first(&self) -> &str {
+        &self.first
+    }
+    pub fn template(&self) -> Template {
+        self.template
+    }
+    pub fn name(&self) -> &str {
+        self.invalid_name
+            .as_deref()
+            .unwrap_or_else(|| &self.path[self.name_start()..])
+    }
+    pub fn preview(&self) -> Option<Result<&Target, &'static str>> {
+        self.preview
+            .as_ref()
+            .map(|v| v.as_ref().map_err(|err| *err))
+    }
+
+    /// 离开工作页只保留作者输入。延迟到达的释放、保存或放弃都不能再切换工程。
+    pub fn hide(&mut self) {
+        self.browse = None;
+        self.invalidate();
+    }
+
+    fn invalidate(&mut self) {
+        if let Some(key) = self.key.take() {
+            key.retire();
+        }
+        self.preview = None;
     }
 
     pub fn drop_path(&mut self, path: &Path) {
@@ -43,7 +95,10 @@ impl ProjectForm {
     }
 
     pub fn set_name(&mut self, name: String) {
-        self.preview = None;
+        if self.opening {
+            return;
+        }
+        self.hide();
         if name.contains(['/', '\\']) {
             self.invalid_name = Some(name);
         } else {
@@ -53,11 +108,22 @@ impl ProjectForm {
         }
     }
 
-    pub fn name_start(&self) -> usize {
+    fn name_start(&self) -> usize {
         self.path.rfind(['/', '\\']).map_or(0, |i| i + 1)
     }
 
+    pub fn set_first(&mut self, first: String) {
+        self.invalidate();
+        self.first = first;
+    }
+
+    pub fn set_template(&mut self, template: Template) {
+        self.invalidate();
+        self.template = template;
+    }
+
     pub fn mode(&mut self, opening: bool, replaced: Option<PathBuf>) {
+        self.hide();
         if opening != self.opening {
             std::mem::swap(&mut self.other_path, &mut self.path);
         }
@@ -66,11 +132,6 @@ impl ProjectForm {
         }
         self.opening = opening;
         self.replaced = replaced;
-        self.pressed = None;
-        self.browse = None;
-        self.error = None;
-        self.focus = true;
-        self.preview = None;
     }
 
     fn first_scene(&self) -> &str {
@@ -82,72 +143,122 @@ impl ProjectForm {
     }
 
     pub fn set_path(&mut self, path: String) {
+        self.hide();
         if !self.opening {
             self.invalid_name = None;
         }
         self.path = path;
-        self.pressed = None;
+    }
+
+    pub fn browse(&mut self) {
+        self.invalidate();
+        self.browse = Some(Browser::new(Path::new(&self.path)));
+    }
+
+    pub fn browser(&self) -> Option<&Browser> {
+        self.browse.as_ref()
+    }
+
+    pub fn read_folder(&mut self, folder: PathBuf) {
+        if let Some(browser) = &mut self.browse {
+            browser.read(folder);
+        }
+    }
+
+    pub fn cancel_browse(&mut self) {
         self.browse = None;
-        self.preview = None;
-        self.error = None;
+    }
+
+    pub fn use_folder(&mut self) -> Result<(), &'static str> {
+        let folder = self.selected_folder()?.to_owned();
+        self.set_path(display_path(&folder));
+        self.refresh();
+        Ok(())
+    }
+
+    pub fn new_here(&mut self) -> Result<(), &'static str> {
+        if self.opening {
+            return Err("Choose a project folder.");
+        }
+        let path = self.selected_folder()?.join("");
+        self.set_path(display_path(&path));
+        self.refresh();
+        Ok(())
+    }
+
+    fn selected_folder(&self) -> Result<&Path, &'static str> {
+        self.browser()
+            .filter(|b| !b.error && b.folder.is_dir())
+            .map(|b| b.folder.as_path())
+            .ok_or("Choose an existing folder.")
+    }
+
+    fn evaluate(&self) -> Result<Target, &'static str> {
+        let path = Path::new(&self.path);
+        if !self.opening && self.invalid_name.is_some() {
+            return Err("Use a single folder name.");
+        }
+        if !path.is_absolute() {
+            return Err("Enter an absolute path or choose Browse.");
+        }
+        if self.opening {
+            let identity = Identity::read(path).map_err(|err| match err {
+                "Missing" => "Choose a project folder or its project.xgc file.",
+                _ => "Cannot read the project manifest. Check the folder and file format.",
+            })?;
+            Ok(Target {
+                path: path.to_owned(),
+                scene: identity.entry.clone(),
+                action: Action::Open {
+                    replaced: self.replaced.clone(),
+                    identity: Box::new(identity),
+                },
+            })
+        } else {
+            let first = self.first_scene();
+            let (path, scene) = creation_target(path, first)?;
+            Ok(Target {
+                path,
+                scene,
+                action: Action::Create {
+                    first: first.to_owned(),
+                    template: self.template,
+                },
+            })
+        }
     }
 
     pub fn refresh(&mut self) {
-        let path = Path::new(&self.path);
-        self.error = None;
-        self.opening_target = None;
-        self.preview = Some(if !self.opening && self.invalid_name.is_some() {
-            Err("Use a single folder name.")
-        } else if !path.is_absolute() {
-            Err("Enter an absolute path or choose Browse.")
-        } else if self.opening {
-            match Identity::read(path) {
-                Ok(identity) => {
-                    self.opening_target = Some(identity);
-                    Ok((path.to_owned(), String::new()))
-                }
-                Err("Missing") => Err("Choose a project folder or its project.xgc file."),
-                Err(_) => {
-                    Err("Cannot read the project manifest. Check the folder and file format.")
-                }
+        self.invalidate();
+        if self.browse.is_none() {
+            let preview = self.evaluate();
+            if preview.is_ok() {
+                self.key = Some(Press::default());
             }
-        } else {
-            creation_target(path, self.first_scene())
-        });
+            self.preview = Some(preview);
+        }
     }
 
-    pub fn request(&self) -> Option<ProjectRequest> {
-        if self.browse.is_some() {
+    pub fn press(&self) -> Option<Press> {
+        self.preview.as_ref()?.as_ref().ok()?;
+        self.key.clone()
+    }
+
+    /// 释放时再读磁盘。移交后保留撤销能力，不再接受同次预览的第二次提交。
+    pub fn submit(&mut self, pressed: Press) -> Option<ProjectRequest> {
+        if !self.key.as_ref()?.matches(&pressed) {
             return None;
         }
-        let (path, _) = self.preview.as_ref()?.as_ref().ok()?;
-        let action = if self.opening {
-            Action::Open {
-                replaced: self.replaced.clone(),
-                identity: Box::new(self.opening_target.clone()?),
-            }
-        } else {
-            Action::Create {
-                first: self.first_scene().to_owned(),
-                template: self.template,
-            }
-        };
-        Some(ProjectRequest {
-            path: path.clone(),
-            action,
-        })
-    }
-
-    /// 只提交用户按下时看到的目标。释放前换目录、切模板或换源都要重新确认。
-    pub fn submit(&mut self, expected: ProjectRequest) -> Option<ProjectRequest> {
-        self.refresh();
-        let current = self.request()?;
-        if current == expected {
-            Some(current)
-        } else {
-            self.error = Some("Project changed. Review the destination and try again.".into());
-            None
+        let expected = self.preview.take()?.ok()?;
+        let current = self.evaluate();
+        if current.as_ref().ok() != Some(&expected) {
+            self.invalidate();
+            self.preview = Some(Err(current
+                .err()
+                .unwrap_or("Project changed. Review the destination and try again.")));
+            return None;
         }
+        Some(ProjectRequest::new(expected.path, expected.action, pressed))
     }
 }
 
