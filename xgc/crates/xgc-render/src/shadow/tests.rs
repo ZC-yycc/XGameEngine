@@ -1,3 +1,5 @@
+mod rigid_load;
+
 use super::fit_directional_shadow;
 use crate::shot::Bounds;
 use crate::transform_point;
@@ -224,7 +226,7 @@ fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
             let item = &list.items[slot as usize];
             let local =
                 crate::shot::Bounds::from_mesh(meshes.resident(&item.model).unwrap()).unwrap();
-            let bounds = crate::visibility::instance_bounds(&local, item.transform).unwrap();
+            let bounds = local.transformed(item.transform);
             for axis in 0..3 {
                 assert!(chunk.min[axis] <= bounds.min[axis] && chunk.max[axis] >= bounds.max[axis]);
             }

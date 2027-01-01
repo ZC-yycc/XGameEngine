@@ -4,7 +4,7 @@ use super::{MeshRenderer, StaticDrawCache, World};
 use crate::camera::model_matrix;
 use crate::instanced::stream::{pack_instance, BASIS_BYTES, INSTANCE_BYTES, POSITION_BYTES};
 use crate::shot::Bounds;
-use crate::visibility::{include_finite, instance_bounds, Visibility};
+use crate::visibility::{include_finite, InstanceBounds, Visibility};
 use crate::workers::{RenderWorkers, CHUNK};
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -129,6 +129,7 @@ impl StaticDrawCache {
             }
             return true;
         };
+        let project = InstanceBounds::new(local);
         self.shapes.resize(list.len(), Shape::default());
         self.boxes.resize(list.len(), None);
         self.instances.resize(list.len() * INSTANCE_BYTES, 0);
@@ -159,7 +160,7 @@ impl StaticDrawCache {
                     *shape = Shape {
                         rotation,
                         scale,
-                        origin: instance_bounds(&local, basis),
+                        origin: project.transform(basis),
                     };
                     pack_instance(position, record, item);
                     changed_basis = true;
@@ -302,6 +303,7 @@ impl crate::frame_color::FrameModels {
         let fill = |(rows, positions, bases, depth, local, output, task): Chunk<'_>| {
             let begin = elapsed();
             let before = clock.map(|read| read());
+            let project = InstanceBounds::new(local);
             let mut items = rows
                 .iter()
                 .zip(positions.chunks_exact_mut(POSITION_BYTES))
@@ -312,7 +314,7 @@ impl crate::frame_color::FrameModels {
                 let mut bounds = Bounds::EMPTY;
                 for (((&row, position), record), matrix) in items.by_ref().take(step) {
                     let item = &list.items[row as usize];
-                    include_finite(&mut bounds, &instance_bounds(&local, item.transform)?);
+                    include_finite(&mut bounds, &project.transform(item.transform)?);
                     pack_instance(position, record, item);
                     crate::shadow::write_caster(matrix, item);
                 }

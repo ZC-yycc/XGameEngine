@@ -74,18 +74,45 @@ pub(super) fn include_finite(total: &mut Bounds, part: &Bounds) {
     }
 }
 
-pub(super) fn instance_bounds(local: &Bounds, model: Mat4) -> Option<Bounds> {
-    if model[3] != 0.0 || model[7] != 0.0 || model[11] != 0.0 || model[15] != 1.0 {
-        return None;
+/// 一组实例共享同一局部包围盒。只在三轴都精确关于原点对称时折叠两端的乘加。
+pub(super) struct InstanceBounds {
+    local: Bounds,
+    symmetric: bool,
+}
+
+impl InstanceBounds {
+    pub(super) fn new(local: Bounds) -> Self {
+        Self {
+            symmetric: local.min == local.max.map(|x| -x),
+            local,
+        }
     }
-    // 每个剩余系数都参与端点乘加。非有限值与计算溢出统一在结果处拒绝。
-    let bounds = affine_bounds(local, model);
-    bounds
-        .min
-        .iter()
-        .chain(&bounds.max)
-        .all(|x| x.is_finite())
-        .then_some(bounds)
+
+    pub(super) fn transform(&self, model: Mat4) -> Option<Bounds> {
+        if model[3] != 0.0 || model[7] != 0.0 || model[11] != 0.0 || model[15] != 1.0 {
+            return None;
+        }
+        let bounds = if self.symmetric {
+            // 正负投影的舍入互为相反数。保持列顺序与末尾平移，零半径也从正零开始。
+            let [x, y, z] = self.local.max.map(f32::abs);
+            let mut bounds = Bounds::EMPTY;
+            for a in 0..3 {
+                let radius = model[a].abs() * x + model[4 + a].abs() * y + model[8 + a].abs() * z;
+                bounds.min[a] = (0.0 - radius) + model[12 + a];
+                bounds.max[a] = radius + model[12 + a];
+            }
+            bounds
+        } else {
+            affine_bounds(&self.local, model)
+        };
+        // 每个剩余系数都参与端点乘加。非有限值与计算溢出统一在结果处拒绝。
+        bounds
+            .min
+            .iter()
+            .chain(&bounds.max)
+            .all(|x| x.is_finite())
+            .then_some(bounds)
+    }
 }
 
 /// 齐次 w 恒为 1。按系数符号选取两端，沿用 transform_point 的加法次序。
@@ -329,11 +356,11 @@ impl Visibility {
                 mesh.morph.is_none() && mesh.positions.iter().flatten().all(|v| v.is_finite())
             })
             .and_then(Bounds::from_mesh);
-        let local = self.local;
+        let bounds = self.local.map(InstanceBounds::new);
         self.regroup(
             list.items
                 .iter()
-                .map(|item| instance_bounds(&local?, item.transform)),
+                .map(|item| bounds.as_ref()?.transform(item.transform)),
         );
     }
 
@@ -553,6 +580,47 @@ mod tests {
     }
 
     #[test]
+    fn shared_extents_preserve_endpoint_bits_and_guard_asymmetry() {
+        let mut state = 11u32;
+        let mut sample = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state as i32) as f32 / 16777216.
+        };
+        let tiny = f32::from_bits(1);
+        for max in [[0.5; 3], [7.25, 0., -0.], [tiny, 0.03125, 65535.5]] {
+            let mut local = Bounds {
+                min: max.map(|x| -x),
+                max,
+            };
+            let project = InstanceBounds::new(local);
+            assert!(project.symmetric);
+            for i in 0..2048 {
+                let mut m = std::array::from_fn(|_| sample());
+                for a in [3, 7, 11] {
+                    m[a] = 0.;
+                }
+                m[15] = 1.;
+                if i == 0 {
+                    m[..15].fill(-0.);
+                }
+                let b = project.transform(m).unwrap();
+                let expected = affine_bounds(&local, m);
+                assert_eq!(b.min.map(f32::to_bits), expected.min.map(f32::to_bits));
+                assert_eq!(b.max.map(f32::to_bits), expected.max.map(f32::to_bits));
+                assert_eq!(b, local.transformed(m));
+            }
+            for (a, extent) in max.into_iter().enumerate() {
+                local.min[a] = (-extent).next_down();
+                let offset = InstanceBounds::new(local);
+                assert!(!offset.symmetric);
+                let identity = crate::camera::model_matrix(&Default::default());
+                assert_eq!(offset.transform(identity), Some(local));
+                local.min[a] = -extent;
+            }
+        }
+    }
+
+    #[test]
     fn affine_endpoints_reject_invalid_coefficients_and_overflow() {
         let local = Bounds {
             min: [-2., 0., -0.],
@@ -561,20 +629,26 @@ mod tests {
         let shear = [
             3., -2., 1., 0., -1., -0.5, 0.25, 0., 0., -1., -0., 0., 7., -9., 11., 1.,
         ];
-        assert_eq!(
-            instance_bounds(&local, shear),
-            Some(local.transformed(shear))
-        );
-        for index in 0..16 {
-            for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-                let mut bad = shear;
-                bad[index] = value;
-                assert_eq!(instance_bounds(&local, bad), None);
+        for local in [
+            local,
+            Bounds {
+                min: [-5., -7., -0.],
+                max: local.max,
+            },
+        ] {
+            let project = InstanceBounds::new(local);
+            assert_eq!(project.transform(shear), Some(local.transformed(shear)));
+            for index in 0..16 {
+                for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                    let mut bad = shear;
+                    bad[index] = value;
+                    assert_eq!(project.transform(bad), None);
+                }
             }
+            let mut large = shear;
+            large[4] = f32::MAX;
+            assert_eq!(project.transform(large), None);
         }
-        let mut large = shear;
-        large[4] = f32::MAX;
-        assert_eq!(instance_bounds(&local, large), None);
     }
 
     #[test]

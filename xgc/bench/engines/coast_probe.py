@@ -104,6 +104,55 @@ def hdr_delta(left, right):
     return dict(hashes=[digest(left), digest(right)], pixels=pixels)
 
 
+def display_transfer(hdr, rgba, row, tables):
+    """在海岸实窗的单位曝光、无曲线设置下，按同一设备测得的阈值重建整张 RGBA。"""
+    from bisect import bisect_right
+
+    if ([t["format"] for t in tables] != ["Rgba8UnormSrgb", "Bgra8UnormSrgb"]
+            or any(t["gpu"] not in row["device"] or t["backend"] not in row["device"]
+                   or t["count"] < 0x3c01 for t in tables)):
+        raise ValueError("显示转换表与采集设备不符")
+    starts = tables[0]["thresholds"]
+    if (starts != tables[1]["thresholds"] or len(starts) != 256 or starts != sorted(set(starts))
+            or starts[0] != 0 or starts[-1] > 0x3c00):
+        raise ValueError("显示转换表不一致或缺少色阶")
+    if (len(hdr) != 1280*720*8 or len(rgba) != 1280*720*4
+            or hashlib.sha256(hdr).hexdigest() != row["planes"]["hdr"][1]
+            or hashlib.sha256(rgba).hexdigest() != row["rgba_sha256"][row["key"]]):
+        raise ValueError("HDR 或窗口图像不属于指定的同一帧")
+    # 只映射非负半精度数到 1。负数和超白在无符号目标处分别饱和为 0、255。
+    lut = bytes(bisect_right(starts, i)-1 for i in range(0x3c01))
+    expected = bytearray(b"\xff") * len(rgba)
+    clipped = [0, 0, 0]
+    for i, pixel in enumerate(struct.iter_unpack("<4H", hdr)):
+        for channel in range(3):
+            bits = pixel[channel]
+            if bits & 0x7fff >= 0x7c00:
+                raise ValueError("线性颜色出现非有限值")
+            if bits & 0x8000:
+                bits = 0
+            if bits > 0x3c00:
+                bits = 0x3c00
+                clipped[channel] += 1
+            expected[i*4+channel] = lut[bits]
+    errors = [sum(a != b for a, b in zip(rgba[i::4], expected[i::4])) for i in range(4)]
+    return dict(key=row["key"], plan=row["plan"], hdr=row["planes"]["hdr"][1],
+                rgba=row["rgba_sha256"][row["key"]], rebuilt=hashlib.sha256(expected).hexdigest(),
+                over_white=clipped, mismatches=errors)
+
+
+def check_transfers(source, table):
+    tables = list(map(json.loads, table.read_text(encoding="utf8").splitlines()))
+    for i, row in enumerate(map(json.loads, source.read_text(encoding="utf8").splitlines())):
+        count, *_, frames = row["plan"].split()
+        threads = int(row["device"].split("threads=")[-1])
+        name = f"{i}-{row['program']}-{frames}-{threads}"
+        base = source.parent / name / f"{count}-{row['key']}"
+        result = display_transfer(base.with_suffix(".hdr").read_bytes(), base.with_suffix(".rgba").read_bytes(),
+                                  row, tables)
+        yield {**result, "transfer_sha256": digest(table)}
+
+
 def capture(root, exe, surface, count, trials, key, layers=False, final_hdr=False):
     if final_hdr and (key or layers):
         raise ValueError("尾帧读回不能与中途探针或分层回放混用")
@@ -247,6 +296,7 @@ if __name__ == "__main__":
     p.add_argument("--runs", nargs="+", help="依次指定帧数和线程，如 100/8 6000/8")
     p.add_argument("--hdr-delta", nargs=2, type=Path, help="逐通道比较这两份 HDR 读回并打印差异")
     p.add_argument("--depth-coverage", type=Path, help="逐级统计指定原始深度回读的非清屏纹素")
+    p.add_argument("--srgb", type=Path, help="用本机灰阶记录及同目录原始帧核对整张显示转换")
     args = p.parse_args()
     src = args.path
     if args.exe:
@@ -258,6 +308,12 @@ if __name__ == "__main__":
                 args.final_hdr)
         src = src / "probe.jsonl"
     results = compare(src, args.reference)
+    if args.srgb:
+        transfers = list(check_transfers(src, args.srgb))
+        for sample in transfers:
+            print(json.dumps(sample, separators=(",", ":")))
+        if any(any(r["mismatches"]) for r in transfers):
+            raise SystemExit("实窗颜色与本机灰阶重建不符")
     if args.depth_coverage:
         records = list(map(json.loads, src.read_text(encoding="utf8").splitlines()))
         if "key" not in records[0]:
