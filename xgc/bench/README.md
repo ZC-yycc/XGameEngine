@@ -263,7 +263,7 @@ foreach ($case in 'default','mixed') {
 
 ### 项目 PBR 贴图实窗
 
-从上节三球测试导出[海岸样板](../crates/xgc-render/examples/coast)时，在进程环境设置 `XGC_PROJECT_MAP_CAPTURE` 指向新的绝对目录。需要和无贴图版本对照时，另将 `XGC_PROJECT_SHADER_CAPTURE` 指向不同的新目录。两个目录的父级必须存在，和测试临时目录同卷。关闭测试进程后恢复环境。用 `xgc export-game` 导出其中的 `SurfaceStudy`，用同次构建的 `xgc-player` 回放原始目录和导出包。参考[材质贴图契约](../docs/modules/渲染管线.md#项目-pbr-贴图)。
+从上节三球测试导出[海岸样板](../crates/xgc-render/examples/coast)时，在进程环境设置 `XGC_PROJECT_MAP_CAPTURE` 指向新的绝对目录。需要和无贴图版本对照时，另将 `XGC_PROJECT_SHADER_CAPTURE` 指向不同的新目录。将 `XGC_PROJECT_HELPER_CAPTURE` 另指向新目录，会保留两份 WGSL 各自定义 `shade` 的同画面工程。测试逐字节比对这两份海岸样板的原生、目录包和单文件包图像。所有输出目录的父级必须存在，并和测试临时目录同卷。关闭测试进程后恢复环境。用 `xgc export-game` 导出其中的 `SurfaceStudy`，用同次构建的 `xgc-player` 回放原始目录和导出包。参考[材质贴图契约](../docs/modules/渲染管线.md#项目-pbr-贴图)。
 
 在 `xgc/` 执行实窗测量，保留 `11783ed` 的基准程序 `tuned.exe` 和本轮 `mapped.exe`。先遵守[同机互斥](../../tools/README.md#同机验证互斥)，选择 Measure。每组使用新目录。前两组比较内置与既有 WGSL 的开销，第三组仅在新版启用三张[中性贴图](../crates/xgc-render/examples/neutral)。三组均要求跨版本的 16 张图逐字节相同。真实材质单独计时，要求同规模短测和长测图像相同。
 
