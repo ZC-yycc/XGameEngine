@@ -20,6 +20,7 @@ import run
 import save_phases
 import save_window
 import shadow_sweep
+import shadow_regions
 import stability
 import surface_report
 import town_window
@@ -2051,6 +2052,122 @@ class GridTests(unittest.TestCase):
                     [0, 2, 46, 47, 48], [1, 1, 19, 20, 21]):
             with self.assertRaises(ValueError):
                 rigid_packing.phases(dict(record, tasks=[tasks[0], bad, *tasks[2:]]), 88, 3072, 8)
+
+    def test_shadow_region_threshold_and_signed_motion(self):
+        from PIL import Image
+        ref = Image.new("RGB", (3, 1), "white")
+        off = Image.frombytes("RGB", (3, 1), bytes([255, 247, 255, 248, 255, 255, 255, 255, 255]))
+        region = shadow_regions.mask(ref, off)
+        self.assertEqual(region.tobytes(), bytes([255, 0, 0]))
+        black = Image.new("RGB", (3, 1))
+        previous, state = shadow_regions.measure(black, ref, region, None)
+        self.assertEqual(previous["shadow"]["rgb"][255], 3)
+        self.assertEqual(previous["rest"]["rgb"][255], 6)
+        moved = Image.frombytes("L", (3, 1), bytes([0, 255, 0]))
+        now, _ = shadow_regions.measure(ref, black, moved, state)
+        self.assertEqual(now["shadow"]["channels"], 6)
+        self.assertEqual(now["shadow"]["change"], 510 * 6)
+        self.assertEqual(now["rest"]["change"], 510 * 3)
+
+    def test_shadow_region_distributions_restore_global_errors(self):
+        root = EVIDENCE / "rigid-packing"
+        results = []
+        for scene in ("interleaved", "terraces", "coast"):
+            before = None
+            for tag in ("jb", "jc"):
+                stem = f"{tag}-{scene}"
+                pair = root / f"{stem}-pair.jsonl"
+                record = json.loads((root / f"{stem}-regions.json").read_text())
+                values = shadow_regions.verify(pair, record)
+                if before:
+                    self.assertEqual(before, record["records"])
+                before = record["records"]
+                for region in shadow_regions.REGIONS:
+                    a, b = (values[size, region] for size in (512, 1024))
+                    self.assertEqual(a["coverage"], b["coverage"])
+                    self.assertLess(b["mae"], a["mae"])
+                    self.assertLess(b["motion"], a["motion"])
+                sample = record["records"]["1024-1"]["shadow"]
+                with patch.dict(sample, change=sample["change"] + 1), self.assertRaises(ValueError):
+                    shadow_regions.verify(pair, record)
+            results.append(values)
+        self.assertEqual(results[0], results[1])
+        self.assertGreater(results[2][1024, "shadow"]["mae"], results[0][1024, "shadow"]["mae"])
+
+    def test_rigid_buffer_timings_work_and_depth(self):
+        folder = "rigid-packing"
+        root = EVIDENCE / folder
+        baseline = EVIDENCE / "caster-spans"
+        programs = {}
+
+        def check(stem, scene, names, frames=100):
+            path = root / f"{stem}.jsonl"
+            meta, *rows = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(list(meta["binaries"]), names)
+            self.assertEqual(meta["layout"], scene)
+            for name, sha in meta["binaries"].items():
+                self.assertEqual(programs.setdefault(name, sha), sha)
+            actual, _, errors = self.check_shadow_windows(
+                f"{folder}/{stem}", names, meta["binaries"], 24336, 5 if frames == 100 else 1,
+                "coast", frames=frames, surface_all=len(names) > 1)
+            control = baseline / f"im-{scene}-pair.jsonl"
+            head, *orig = map(json.loads, control.read_text().splitlines())
+            reference = next(r for r in orig if "errors" in r)
+            self.assertEqual(meta["surface_sha256"], head["surface_sha256"])
+            self.assertEqual(actual, reference["rgba_sha256"])
+            self.assertEqual(errors, reference["errors"])
+            first = next(r for r in orig if "round" in r)
+            for row in rows:
+                if "round" in row:
+                    self.assertEqual(row["device"], first["device"])
+                    cascade_views.work(row["shadow_work"], scene, 24336, frames, first["shadow_work"][0])
+            return path
+
+        for tag, names in (("ja", ["grid-ja"]), ("jb", ["grid-ja", "grid-jb"]),
+                           ("jc", ["grid-jb", "grid-jc"])):
+            path = check(tag + "-interleaved-pack", "interleaved", names)
+            coast_trace.analyze(path, shadows=True)
+            groups = list(rigid_packing.samples(path))
+            self.assertEqual(len(groups), len(names) * 5)
+            for side, _, frames, records, values in groups:
+                self.assertEqual([len(frames), len(records), len(values)], [100] * 3)
+                size = 0 if side == "grid-ja" else 24337 * 96
+                self.assertTrue(all(r["previous_bytes"] == size for r in records))
+                self.assertTrue(all(len(r["tasks"]) == 24 for r in records))
+
+        for scene in ("interleaved", "terraces", "coast"):
+            original = baseline / f"im-{scene}-view.jsonl"
+            for a, b in (("im", "jb"), ("jb", "jc")):
+                stem = f"{b}-{scene}"
+                names = ["grid-" + a, "grid-" + b]
+                pair = check(stem + "-pair", scene, names)
+                device = check(stem + "-device", scene, names)
+                cascade_views.compare(pair, device)
+                view = root / f"{stem}-view.jsonl"
+                cascade_views.verify(pair, [original, view])
+                original = view
+                if b == "jc":
+                    replay = check(stem + "-long", scene, ["grid-jc"], 6000)
+                    coast_trace.verify_replay(pair, replay)
+        self.assertEqual(len(set(programs.values())), 4)
+
+    def test_rigid_buffer_single_model_controls(self):
+        folder = "rigid-packing"
+        root = EVIDENCE / folder
+        sides = ["grid-im", "grid-jc"]
+        images = {}
+        for count, (long_pass, missed) in {
+            100000: (True, ()),
+            175000: (True, ()),
+            200000: (True, ()),
+        }.items():
+            header = self.check_dynamic(f"{folder}/jc-grid-{count}", sides,
+                                        1 if count == 100000 else 8, count, images, long_pass, missed)
+            self.assertEqual(header["default_threads"], count == 100000)
+            for tag, side in zip(("jb", "jc"), sides, strict=True):
+                path = root / f"{tag}-interleaved-pair.jsonl"
+                versions = json.loads(path.read_text().splitlines()[0])["binaries"]
+                self.assertEqual(header["binaries"][side], versions[side])
 
     def test_shadow_replay_checks_the_same_binary_and_every_phase(self):
         folder = EVIDENCE / "cell-town-rigid"

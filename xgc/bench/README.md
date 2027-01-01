@@ -1034,6 +1034,50 @@ $reverse = "$t-reverse1.jsonl","$t-reverse2.jsonl","$t-reverse3.jsonl","$t-rever
 python -B -X utf8 bench/engines/surface_report.py --balanced @forward @reverse
 ```
 
+### 混合刚体缓冲复用与定长写入
+
+沿用[方向光范围分层](#方向光范围分层和尾帧读回)的实窗互斥和构建条件。在 `xgc/` 执行，每批使用空目录。按 `93658ff`、`8f4199f`、`82baedd`、`dc546af` 分别构建并保留 `grid-im.exe`、`grid-ja.exe`、`grid-jb.exe`、`grid-jc.exe`。首份程序沿用上轮同一文件。程序和作者输入摘要见[原始数据](evidence/rigid-packing/)。仅在指定 `--packing` 时采集工作线程时钟，独立于正式测量和 GPU 分段。
+
+```powershell
+$surface = 'crates/xgc-render/examples/coast'
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 bench/engines/coast_trace.py "$work/ja-interleaved-pack" --programs "$work/grid-ja.exe" --packing --count 24336 --surface $surface
+foreach ($tag in 'jb','jc') {
+  $pre = if ($tag -eq 'jb') { 'ja' } else { 'jb' }
+  $old = if ($tag -eq 'jb') { 'im' } else { 'jb' }
+  $a = "$work/grid-$old.exe"
+  $b = "$work/grid-$tag.exe"
+  $env:XGC_GRID_LAYOUT = 'interleaved'
+  python -B -X utf8 bench/engines/coast_trace.py "$work/$tag-interleaved-pack" --programs "$work/grid-$pre.exe" $b --packing --count 24336 --surface $surface
+  foreach ($scene in 'interleaved','terraces','coast') {
+    $env:XGC_GRID_LAYOUT = $scene
+    $t = "$work/$tag-$scene"
+    python -B -X utf8 bench/engines/window_shadows.py "$t-pair" $a $b --identical --rounds 5 --surface-all --count 24336 --surface $surface
+    python -B -X utf8 bench/engines/coast_trace.py "$t-device" --programs $a $b --device --count 24336 --surface $surface
+    python -B -X utf8 bench/engines/cascade_views.py "$t-view" --exe $b --layout $scene --count 24336 --surface $surface
+    python -B -X utf8 bench/engines/shadow_regions.py "$t-pair/samples.jsonl" "$t-regions.json" --frames "$t-pair/1-grid-$tag"
+    python -B -X utf8 bench/engines/cascade_views.py "$t-pair/samples.jsonl" --compare "$t-device/profile.jsonl"
+    python -B -X utf8 bench/engines/cascade_views.py "$t-pair/samples.jsonl" --verify "$work/$old-$scene-view/depth.jsonl" "$t-view/depth.jsonl"
+  }
+}
+foreach ($scene in 'interleaved','terraces','coast') {
+  $env:XGC_GRID_LAYOUT = $scene
+  $t = "$work/jc-$scene"
+  python -B -X utf8 bench/engines/window_shadows.py "$t-long" $b --identical --long --count 24336 --surface $surface
+  python -B -X utf8 bench/engines/coast_trace.py "$t-long/samples.jsonl" --reference "$t-pair/samples.jsonl"
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+foreach ($count in 100000,175000,200000) {
+  $threads = @()
+  if ($count -ne 100000) { $threads = @('--threads','8') }
+  python -B -X utf8 bench/engines/stability.py "$work/jc-grid-$count" "$work/grid-im.exe" $b --count $count @threads
+}
+```
+
+每步检查退出状态，任何不一致单独保留。首个 `--verify` 的基线可用 `bench/evidence/caster-spans/im-<布局>-view.jsonl`。各组 `samples.jsonl`、`profile.jsonl` 和 `depth.jsonl` 按所在目录名归档。复查执行 `python -B -X utf8 bench/engines/test_grid.py`。对归档的 `*-pack.jsonl` 执行 `coast_trace.py <路径> --packing`，按整帧时间从每进程抽最慢五帧，五个区间依次是初始化主缓冲、准备投射体缓冲与分组任务、派发到首任务、全部任务跨度和末任务到返回。首任务前、末任务后的两个区间包含调度和合并成本。并发任务单独汇总，不加入墙钟。
+
+`shadow_regions.py` 对候选进程的 16 张 RGBA 先核对正式摘要，再按同相位 4096 档与关投影图的 RGB 最大通道差 ≥ 8 划区。每相位分别存区内外通道绝对差的完整直方图，按相邻两相位的区域并集和补集分拆帧差。两区合并须逐项还原全图计数、绝对差、平方差和相邻相位残差。省略 `--frames` 时从配对记录和保存的直方图重算结果。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

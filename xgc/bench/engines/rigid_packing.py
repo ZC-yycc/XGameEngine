@@ -49,9 +49,20 @@ def samples(source):
 def report(source):
     print("主缓冲初始化、任务准备、派发到首任务、任务跨度、末任务到返回、"
           "并行写入与求盒总和、合并总和的中位 ms，参与线程中位数")
+    grouped = {}
     for side, trial, frames, records, rows in samples(source):
         if len(frames) != len(rows):
             raise ValueError("帧数与任务记录不匹配")
         values = [median(xs) for xs in zip(*rows, strict=True)]
         print(side, trial, [round(t / 1e6, 4) for t in values[:-1]], values[-1],
               "需初始化帧数", sum(r["previous_bytes"] == 0 for r in records))
+        # 按该进程整帧时间选最慢五帧，保持任务与整帧一一对应。合计先逐帧相加再取中位数。
+        timed = [(us, *v[:5], sum(v[:5])) for us, v in zip(frames, rows, strict=True)]
+        all_rows, slow = grouped.setdefault(side, ([], []))
+        all_rows.extend(timed)
+        slow.extend(sorted(timed, key=lambda row: row[0])[-5:])
+    for side, (all_rows, slow) in grouped.items():
+        for label, block in (("全部", all_rows), ("各轮最慢五帧", slow)):
+            frame, *parts = zip(*block, strict=True)
+            print(side, label, len(block), "整帧、五段和合计中位 ms", median(frame) / 1e3,
+                  [round(median(v) / 1e6, 5) for v in parts])
