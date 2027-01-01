@@ -313,5 +313,11 @@ fn instance_denials_preserve_nested_values_and_dispatch_nothing() {
         Value::F64(0.5)
     );
     assert_eq!(calls.get(), 1);
-    assert_eq!(tree.take_updates(), [id]);
+    assert_eq!(
+        tree.take_updates(),
+        [crate::layout::Update {
+            widget: id,
+            damage: crate::layout::Damage::TEXT
+        }]
+    );
 }

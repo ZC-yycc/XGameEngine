@@ -110,6 +110,22 @@ pub struct Frame<'a> {
     pub encoder: &'a mut wgpu::CommandEncoder,
 }
 
+impl Frame<'_> {
+    /// 取当前表面的实际尺寸和窗口比例，避免各个调用方重复换算。
+    pub fn layout(
+        &mut self,
+        theme: crate::layout::Theme,
+        text: &mut dyn FnMut(&str, f64) -> [f64; 2],
+    ) -> Result<crate::layout::LayoutStats, String> {
+        self.tree.layout(
+            [self.info.size.width, self.info.size.height],
+            self.info.scale_factor,
+            theme,
+            text,
+        )
+    }
+}
+
 fn configure(
     surface: &wgpu::Surface<'_>,
     gpu: &Graphics,

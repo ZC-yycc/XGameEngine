@@ -245,7 +245,7 @@ impl Application for Probe {
         Ok(())
     }
 
-    fn draw(&mut self, frame: Frame<'_>) -> Result<(), String> {
+    fn draw(&mut self, mut frame: Frame<'_>) -> Result<(), String> {
         let i = self.keys.iter().position(|k| *k == frame.key).unwrap();
         let scene = self.scene.as_ref().unwrap();
         assert!(std::ptr::eq(scene.device(), frame.gpu.device().as_ref()));
@@ -255,6 +255,19 @@ impl Application for Probe {
         assert!(frame.target.format().is_srgb());
         let size = PhysicalSize::new(frame.target.width(), frame.target.height());
         assert_eq!(size, frame.info.size);
+        let stats = frame.layout(Default::default(), &mut |_, _| {
+            unreachable!("空窗口没有文字")
+        })?;
+        assert_eq!(
+            frame.tree.geometry(self.roots[i]).unwrap().visible.size(),
+            [size.width, size.height]
+        );
+        if self.drawn[i] != Some(size) {
+            println!(
+                "layout window={i} size={size:?} scale={} stats={stats:?}",
+                frame.info.scale_factor
+            );
+        }
         self.drawn[i] = Some(size);
         let view = frame.target.create_view(&Default::default());
         let color = [

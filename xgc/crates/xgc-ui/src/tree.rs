@@ -7,6 +7,9 @@ use xgc_reflect::{FieldPath, FieldSchema, MethodSchema, Value};
 #[cfg(test)]
 mod tests;
 
+pub mod layout;
+use layout::{Damage, Measure, Update};
+
 /// 树的编号隔离不同窗口或文档，槽位换代阻止已销毁控件的旧引用命中新实例。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct WidgetId {
@@ -29,6 +32,9 @@ type Behavior = Box<dyn FnMut(WidgetId, Change<'_>)>;
 // 异构节点只擦除类型，不复制字段表或维护第二份实例值。
 trait Properties {
     fn data(&self) -> &dyn Any;
+    fn measure(&self, measure: &mut Measure<'_>) -> [f64; 2];
+    fn damage(&self, change: Change<'_>) -> Damage;
+    fn interactive(&self) -> bool;
     fn accepts_children(&self) -> bool;
     fn schema(&self) -> &FieldSchema;
     fn methods(&self) -> Vec<&MethodSchema>;
@@ -38,6 +44,15 @@ trait Properties {
 }
 
 impl<T: Control> Properties for T {
+    fn measure(&self, measure: &mut Measure<'_>) -> [f64; 2] {
+        Control::measure(self, measure)
+    }
+    fn damage(&self, change: Change<'_>) -> Damage {
+        Control::damage(self, change)
+    }
+    fn interactive(&self) -> bool {
+        Control::interactive(self)
+    }
     fn data(&self) -> &dyn Any {
         self
     }
@@ -66,6 +81,7 @@ struct Node {
     children: Vec<WidgetId>,
     properties: Box<dyn Properties>,
     behaviors: Vec<Behavior>,
+    layout: layout::Cache,
 }
 
 impl Node {
@@ -75,6 +91,7 @@ impl Node {
             children: Vec::new(),
             properties: Box::new(properties),
             behaviors: Vec::new(),
+            layout: layout::Cache::default(),
         }
     }
 }
@@ -83,7 +100,7 @@ impl Node {
 struct Slot {
     generation: u32,
     node: Option<Node>,
-    queued: bool,
+    damage: Option<Damage>,
 }
 
 pub struct WidgetTree {
@@ -91,6 +108,7 @@ pub struct WidgetTree {
     slots: Vec<Slot>,
     free: Vec<u32>,
     pending: Vec<u32>,
+    layout: layout::State,
 }
 
 impl Default for WidgetTree {
@@ -115,11 +133,12 @@ impl WidgetTree {
             root,
             slots: vec![Slot {
                 node: Some(Node::new(None, Container::default())),
-                queued: true,
+                damage: Some(Damage::TEXT),
                 generation: 0,
             }],
             free: Vec::new(),
             pending: vec![0],
+            layout: layout::State::default(),
         }
     }
 
@@ -177,7 +196,10 @@ impl WidgetTree {
         parent: WidgetId,
         properties: T,
     ) -> Result<WidgetId, String> {
-        self.container(parent)?;
+        let target = self.container(parent)?;
+        if !target.layout.has_room(target.children.len()) {
+            return Err("A split accepts at most two children.".into());
+        }
         T::control_type().validate_instance(&properties)?;
         let slot = if let Some(index) = self.free.pop() {
             index
@@ -194,7 +216,7 @@ impl WidgetTree {
         };
         entry.node = Some(Node::new(Some(parent), properties));
         self.node_mut(parent)?.children.push(id);
-        self.queue(id);
+        self.queue(id, Damage::TEXT);
         self.notify(parent, Change::Children);
         Ok(id)
     }
@@ -217,7 +239,11 @@ impl WidgetTree {
         index: usize,
     ) -> Result<bool, String> {
         let (previous, old) = self.position(id)?;
-        let end = self.container(parent)?.children.len() - usize::from(parent == previous);
+        let target = self.container(parent)?;
+        let end = target.children.len() - usize::from(parent == previous);
+        if !target.layout.has_room(end) {
+            return Err("A split accepts at most two children.".into());
+        }
         if index > end {
             return Err("Child index out of bounds".into());
         }
@@ -303,32 +329,35 @@ impl WidgetTree {
     }
 
     fn notify(&mut self, id: WidgetId, change: Change<'_>) {
-        self.queue(id);
+        self.changed(id, change);
         for behavior in &mut self.node_mut(id).expect("通知只发往存活控件").behaviors {
             behavior(id, change);
         }
     }
 
-    fn queue(&mut self, id: WidgetId) {
+    fn queue(&mut self, id: WidgetId, damage: Damage) {
         let slot = &mut self.slots[id.slot as usize];
-        if !slot.queued {
+        if let Some(pending) = &mut slot.damage {
+            pending.merge(damage);
+        } else {
             self.pending.push(id.slot);
-            slot.queued = true;
+            slot.damage = Some(damage);
         }
     }
 
-    /// 更新按槽去重。销毁后不再送出旧 ID，复用槽位时只报告新挂载的实例。
-    pub fn take_updates(&mut self) -> Vec<WidgetId> {
+    /// 每槽合并变化原因，复用时只报告新的活实例。取出通知不会清除未完成的布局工作。
+    pub fn take_updates(&mut self) -> Vec<Update> {
         let mut updates = Vec::with_capacity(self.pending.len());
         for index in self.pending.drain(..) {
             let slot = &mut self.slots[index as usize];
-            slot.queued = false;
+            let damage = slot.damage.take().expect("每个排队槽都有变化");
             if slot.node.is_some() {
-                updates.push(WidgetId {
+                let widget = WidgetId {
                     tree: self.root.tree,
                     slot: index,
                     generation: slot.generation,
-                });
+                };
+                updates.push(Update { widget, damage });
             }
         }
         updates

@@ -8,4 +8,5 @@ mod tree;
 
 pub use control_properties::ControlType;
 pub use controls::{Button, Container, Control, NumberBox};
+pub use tree::layout;
 pub use tree::{Change, WidgetId, WidgetTree};

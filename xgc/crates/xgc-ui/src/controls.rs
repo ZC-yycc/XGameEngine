@@ -1,11 +1,24 @@
 use std::sync::OnceLock;
 
-use crate::ControlType;
+use crate::{
+    layout::{Damage, Measure},
+    Change, ControlType,
+};
 use xgc_reflect::{reflect_methods, ReflectValue};
 
-/// 控件类型只描述属性和容器能力。实例行为由树单独挂载。
+/// 控件类型描述属性、测量和交互能力。实例行为由树单独挂载。
 pub trait Control: ReflectValue + Default + 'static {
     const ACCEPTS_CHILDREN: bool = false;
+    /// 新控件默认保守失效，可按字段和方法缩小更新范围。
+    fn damage(&self, _: Change<'_>) -> Damage {
+        Damage::TEXT
+    }
+    fn interactive(&self) -> bool {
+        true
+    }
+    fn measure(&self, input: &mut Measure<'_>) -> [f64; 2] {
+        [input.theme.control_height; 2]
+    }
     fn control_type() -> &'static ControlType<Self>;
 }
 
@@ -39,6 +52,30 @@ impl Button {
 }
 
 impl Control for Button {
+    fn damage(&self, change: Change<'_>) -> Damage {
+        match change {
+            Change::Method("set_enabled") => Damage::HIT,
+            Change::Property(path)
+                if path
+                    .schema(Self::control_type().schema())
+                    .is_ok_and(|f| f.name == "enabled") =>
+            {
+                Damage::HIT
+            }
+            _ => Damage::TEXT,
+        }
+    }
+    fn interactive(&self) -> bool {
+        self.enabled
+    }
+    fn measure(&self, input: &mut Measure<'_>) -> [f64; 2] {
+        let [width, height] = input.text(&self.label);
+        [
+            width + 2. * input.theme.text_padding,
+            height.max(input.theme.control_height),
+        ]
+    }
+
     fn control_type() -> &'static ControlType<Self> {
         static TYPE: OnceLock<ControlType<Button>> = OnceLock::new();
         TYPE.get_or_init(|| {
@@ -82,6 +119,16 @@ impl NumberBox {
 }
 
 impl Control for NumberBox {
+    fn measure(&self, input: &mut Measure<'_>) -> [f64; 2] {
+        [input.theme.number_width, input.theme.control_height]
+    }
+    fn damage(&self, _: Change<'_>) -> Damage {
+        Damage {
+            text: true,
+            ..Damage::PAINT
+        }
+    }
+
     fn control_type() -> &'static ControlType<Self> {
         static TYPE: OnceLock<ControlType<NumberBox>> = OnceLock::new();
         TYPE.get_or_init(|| {
@@ -111,6 +158,10 @@ pub struct Container {
 }
 
 impl Control for Container {
+    fn damage(&self, _: Change<'_>) -> Damage {
+        Damage::LAYOUT
+    }
+
     const ACCEPTS_CHILDREN: bool = true;
 
     fn control_type() -> &'static ControlType<Self> {

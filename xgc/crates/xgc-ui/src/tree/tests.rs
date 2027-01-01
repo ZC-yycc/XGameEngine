@@ -3,6 +3,13 @@ use crate::{Button, NumberBox};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+fn updated_ids(tree: &mut WidgetTree) -> Vec<WidgetId> {
+    tree.take_updates()
+        .into_iter()
+        .map(|update| update.widget)
+        .collect()
+}
+
 fn path(name: &str) -> FieldPath {
     FieldPath::parse(name).unwrap()
 }
@@ -12,7 +19,7 @@ fn typed_instances_share_descriptions_and_keep_values_separate() {
     let mut tree = WidgetTree::new();
     let root = tree.root();
     assert_eq!(tree.parent(root).unwrap(), None);
-    assert_eq!(tree.take_updates(), [root]);
+    assert_eq!(updated_ids(&mut tree), [root]);
     let a = tree.mount(root, Button::new("Save")).unwrap();
     let b = tree.mount(root, Button::new("Open")).unwrap();
     assert_eq!(tree.children(root).unwrap(), [a, b]);
@@ -31,11 +38,11 @@ fn typed_instances_share_descriptions_and_keep_values_separate() {
         .unwrap());
     assert_eq!(tree.read(a, &label).unwrap(), Value::String("Apply".into()));
     assert_eq!(tree.get::<Button>(b).unwrap(), &Button::new("Open"));
-    assert_eq!(tree.take_updates(), [a]);
+    assert_eq!(updated_ids(&mut tree), [a]);
     let gap = path("container.gap");
     assert!(tree.write(root, &gap, Value::F64(6.)).unwrap());
     assert_eq!(tree.get::<Container>(root).unwrap().gap, 6.);
-    assert_eq!(tree.take_updates(), [root]);
+    assert_eq!(updated_ids(&mut tree), [root]);
     assert!(tree.write(root, &gap, Value::F64(-1.)).is_err());
     assert!(tree.write(a, &gap, Value::F64(1.)).is_err());
     assert_eq!(tree.read(root, &gap).unwrap(), Value::F64(6.));
@@ -88,11 +95,11 @@ fn behaviors_follow_the_instance_and_only_updates_are_coalesced() {
             (2, "enabled")
         ]
     );
-    assert_eq!(tree.take_updates(), [root, panel, id]);
+    assert_eq!(updated_ids(&mut tree), [root, panel, id]);
     assert!(tree.take_updates().is_empty());
     tree.destroy(panel).unwrap();
     assert_eq!(Rc::strong_count(&events), 1);
-    assert_eq!(tree.take_updates(), [root]);
+    assert_eq!(updated_ids(&mut tree), [root]);
 }
 
 #[test]
@@ -147,7 +154,7 @@ fn rejected_number_changes_are_atomic_and_silent() {
         tree.invoke(id, "increment", &[]).unwrap(),
         Some(Value::F64(1.))
     );
-    assert_eq!(tree.take_updates(), [id]);
+    assert_eq!(updated_ids(&mut tree), [id]);
     assert!(tree.invoke(id, "increment", &[]).is_err());
     assert_eq!(tree.get::<NumberBox>(id).unwrap().value, 1.);
     assert_eq!(changes.get(), 2);
@@ -183,7 +190,7 @@ fn reorder_and_reparent_keep_the_subtree_and_notify_both_parents() {
     assert_eq!(tree.children(a).unwrap(), [child]);
     assert_eq!(tree.get::<Button>(child), Some(&Button::new("Open")));
     assert_eq!(*parents.borrow(), [root, root, b]);
-    assert_eq!(tree.take_updates(), [root, a, b]);
+    assert_eq!(updated_ids(&mut tree), [root, a, b]);
 }
 
 #[test]
@@ -225,7 +232,7 @@ fn recycled_and_foreign_handles_cannot_access_the_new_occupant() {
     let live = tree.mount(root, Button::new("New")).unwrap();
     assert_eq!(old.slot, live.slot);
     assert_ne!(old.generation, live.generation);
-    assert_eq!(tree.take_updates(), [root, live]);
+    assert_eq!(updated_ids(&mut tree), [root, live]);
     let mut other = WidgetTree::new();
     let foreign = other.mount(other.root(), Container::default()).unwrap();
     assert_eq!(
@@ -267,7 +274,7 @@ fn an_exhausted_slot_never_wraps() {
     assert_ne!(live.slot, first.slot);
     assert!(tree.schema(first).is_err());
     assert!(tree.schema(last).is_err());
-    assert_eq!(tree.take_updates(), [root, live]);
+    assert_eq!(updated_ids(&mut tree), [root, live]);
 }
 
 #[test]
@@ -282,5 +289,5 @@ fn deep_destruction_discards_pending_descendants() {
     tree.destroy(top).unwrap();
     assert!(tree.children(root).unwrap().is_empty());
     assert!(tree.parent(bottom).is_err());
-    assert_eq!(tree.take_updates(), [root]);
+    assert_eq!(updated_ids(&mut tree), [root]);
 }
