@@ -284,6 +284,23 @@ class GridTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "画面变化"):
                 town_reuse.check_pictures(root, frames, package)
 
+    def test_town_slow_redraws_match_other_runs_at_the_same_step(self):
+        def read(name):
+            return json.loads((EVIDENCE / name).read_text(encoding="utf8"))["trials"]
+        events = read("cell-packages.json")[0]["events"]
+        self.assertEqual(sorted(town_cadence.route_crossings()), [x[0]+1 for x in events])
+        trials = read("cell-town-cadence.json")
+        stats = town_cadence.matched_tail(trials)
+        self.assertEqual((stats["total"], stats["paired"], stats["missing"], stats["three"]),
+                         (6242, 65, 0, 1))
+        self.assertEqual((stats["crossing"], stats["following"], stats["unique"]), (27, 14, 62))
+        self.assertEqual(stats["repeated"], [25, 729, 777])
+        self.assertEqual(stats["slower"], [65, 43, 65, 65, 65, 59, 63, 13])
+        self.assertEqual(stats["tail_ms"][4], 10.3134)
+        self.assertEqual(stats["control_ms"][4], 2.2991)
+        with self.assertRaisesRegex(ValueError, "五轮"):
+            town_cadence.matched_tail(trials[:-4])
+
     def test_town_fixed_step_deadlines_follow_acquisition(self):
         template = json.loads((EVIDENCE / "cell-town-real.json").read_text(encoding="utf8"))
         data = json.loads((EVIDENCE / "cell-town-cadence.json").read_text(encoding="utf8"))
