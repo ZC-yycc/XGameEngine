@@ -342,3 +342,151 @@ fn precise_coordinates_and_surface_snap_preserve_one_placement_transaction() {
     assert_eq!(reopened.world().len(), count + 3);
     assert_eq!(fs::read(dir.0.join(ASSET)).unwrap(), before[0].0);
 }
+
+#[test]
+fn links_prefab_rechecks_a_cached_guid_after_a_move_and_disappearance() {
+    let (dir, state) = project();
+    let mut cache = Instances::default();
+    assert_eq!(cache.resolve_source(&state, TOP).unwrap(), ASSET);
+    let moved = "Prefabs/Renamed.prefab.json";
+    let root = &dir.0;
+    fs::rename(root.join(ASSET), root.join(moved)).unwrap();
+    fs::rename(root.join(META), root.join(format!("{moved}.meta"))).unwrap();
+    fs::copy(root.join(moved), root.join(ASSET)).unwrap();
+    assert_eq!(cache.resolve_source(&state, TOP).unwrap(), moved);
+    fs::remove_file(root.join(moved)).unwrap();
+    assert!(cache.resolve_source(&state, TOP).is_err());
+    assert!(!state.can_undo() && !state.is_dirty());
+}
+
+#[test]
+fn links_prefab_locate_preserves_the_browser_and_prepared_placement() {
+    use crate::{assets_ops::browser::Browser, properties::Draft, AssetKind};
+    let (dir, mut state) = project();
+    let other = "Prefabs/other/Pillar.prefab.json";
+    fs::create_dir(dir.0.join("Prefabs/other")).unwrap();
+    fs::copy(dir.0.join(ASSET), dir.0.join(other)).unwrap();
+    let ready = Prepared::new(&state, ASSET.into(), None).unwrap();
+    let mut instances = Instances::default();
+    let mut browser = Browser::open(&state).unwrap();
+    let world = state.world().world_data();
+    let disk = snapshot(&dir.0);
+    let filter = std::collections::BTreeSet::from([AssetKind::Prefab]);
+    browser.filter("other", filter.clone());
+    browser
+        .select(&browser.hit(browser.position(other).unwrap()).unwrap())
+        .unwrap();
+    let locate = |browser: &mut Browser, instances: &mut Instances| {
+        browser.reveal_prefab(&state, instances, Draft::new(&state, TOP))
+    };
+    locate(&mut browser, &mut instances).unwrap();
+    assert_eq!(browser.selected().unwrap().path, ASSET);
+    assert_eq!(browser.count(), 1);
+    browser.leave_source();
+    assert_eq!(browser.selected().unwrap().path, other);
+    assert_eq!(browser.query(), "other");
+    assert_eq!(browser.kinds(), &filter);
+    locate(&mut browser, &mut instances).unwrap();
+    let extra = dir.0.join(format!("{other}.meta"));
+    fs::copy(dir.0.join(META), &extra).unwrap();
+    assert!(locate(&mut browser, &mut instances).is_err());
+    assert_eq!(browser.selected().unwrap().path, other);
+    assert!(instances
+        .describe(&state, TOP, state.prefab_instance(TOP).unwrap())
+        .error
+        .is_some());
+    fs::remove_file(extra).unwrap();
+    locate(&mut browser, &mut instances).unwrap();
+    assert_eq!(browser.selected().unwrap().path, ASSET);
+    assert_eq!(state.selected(), Some(ROOT));
+    let delayed = Draft::new(&state, TOP);
+    state.select(Some(MIDDLE));
+    assert!(browser
+        .reveal_prefab(&state, &mut instances, delayed)
+        .is_err());
+    assert_eq!(
+        browser.selected().unwrap().path,
+        ASSET,
+        "Stale menu dismissed the current result"
+    );
+    browser.leave_source();
+    assert_eq!(browser.selected().unwrap().path, other);
+    assert_eq!(state.world().world_data(), world);
+    assert!(!state.is_dirty() && !state.can_undo());
+    assert!(snapshot(&dir.0) == disk);
+    let point = [8., 3., 7.];
+    let id = ready.place(&mut state, point).unwrap();
+    assert_eq!(state.entity_position(id), Some(point));
+    assert!(state.undo().unwrap() && !state.can_undo());
+}
+
+#[test]
+fn links_prefab_revert_after_a_guid_move_affects_only_the_selected_instance() {
+    let (dir, mut state) = project();
+    let second = state
+        .instantiate_prefab_file(Path::new(ASSET), Some([7., 8., 9.]))
+        .unwrap();
+    let source = state.prefab_instance(MIDDLE).unwrap().clone();
+    assert!(source.source.starts_with("guid://"));
+    let peer = state
+        .world()
+        .entity_keys()
+        .find_map(|(id, _)| {
+            let link = state.prefab_instance(id)?;
+            (link.source_id == source.source_id
+                && state.world().prefab_root(id).ok() == Some(second))
+            .then_some(id)
+        })
+        .unwrap();
+    assert_eq!(state.prefab_instance(peer).unwrap().source, source.source);
+    rename(&mut state, "First");
+    state
+        .edit_field(peer, Name::ID.0, "value", Value::String("Second".into()))
+        .unwrap();
+    state.save().unwrap();
+    let mut state = EditorState::open(&dir.0).unwrap();
+    let moved = "Prefabs/Renamed.prefab.json";
+    fs::rename(dir.0.join(ASSET), dir.0.join(moved)).unwrap();
+    fs::rename(dir.0.join(META), dir.0.join(format!("{moved}.meta"))).unwrap();
+    // 故意让旧路径仍有一份未改名的同名预制体。只有按身份读新路径才能得到修改后的名字。
+    fs::copy(dir.0.join(moved), dir.0.join(ASSET)).unwrap();
+    let asset = dir.0.join(moved);
+    let mut world = xgc_store::load_prefab(&asset).unwrap().into_flat().unwrap();
+    let member = world
+        .entities
+        .iter_mut()
+        .find(|e| e.id.raw() == source.source_id)
+        .unwrap();
+    let field = member
+        .components
+        .iter_mut()
+        .find(|c| c.component == Name::ID)
+        .unwrap()
+        .fields
+        .iter_mut()
+        .find(|(key, _)| key == "value")
+        .unwrap();
+    field.1 = Value::String("Revised member".into());
+    xgc_store::save_prefab(&asset, &xgc_store::PrefabDefinition::Flat { world }).unwrap();
+    let name = |state: &EditorState, id: EntityId| {
+        state
+            .world()
+            .get::<Name>(state.world().key(id).unwrap())
+            .unwrap()
+            .value
+            .clone()
+    };
+    let before = state.world().world_data();
+    state.select(Some(peer));
+    state.revert_selected_prefab().unwrap();
+    assert_eq!(name(&state, MIDDLE), "First");
+    let restored = name(&state, peer);
+    assert_eq!(restored, "Revised member");
+    assert_eq!(state.entity_position(second), Some([7., 8., 9.]));
+    assert!(state.is_dirty());
+    assert!(state.undo().unwrap() && !state.can_undo());
+    assert_eq!(state.world().world_data(), before);
+    assert!(state.redo().unwrap());
+    assert_eq!(name(&state, peer), restored);
+    assert_eq!(name(&state, MIDDLE), "First");
+}

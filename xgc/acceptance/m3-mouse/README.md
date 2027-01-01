@@ -255,7 +255,9 @@ Set-Location ..
 
 审核操作跟随层级选择，不受检查器固定对象影响。换选后选回、重开相同文件、试玩再停止、撤销再重做都要重新预览。按下后换实例或换审核计划，松开不能还原或提交。重开后必须重读来源，损坏的来源不能继续显示旧卡片。
 
-准备好 XGame 后在仓库根目录运行层级实例回归。普通用例在临时工程中验证写回及来源失效，GPU 用例只在内存中修改原工程的草稿。
+`cb3b168` 中来源移动后仍能命中旧缓存。现在运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- links_prefab_` 复核 3 项。移动预制体和元数据后在旧路径保留同名副本，定位应跟随原 GUID。失效或重复的 GUID 不得沿用旧结果。切换目标后旧菜单不能关闭当前结果。另验原放置草稿、选中实例还原、另一实例的修改以及撤销重做。
+
+以下待实窗接入后执行。准备好 XGame 后在仓库根目录运行层级实例回归。普通用例在临时工程中验证写回及来源失效，GPU 用例只在内存中修改原工程的草稿。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -725,7 +727,17 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_picker.py --bin xgc/tar
 
 ## 文件依赖检查
 
-沿用[资源目录与缩略图](#资源目录与缩略图)的环境及三档截图路径。运行下列测试，核对 `context`、`fox`、`buffer`、`narrow`、`owners`。右键 Fox.gltf，确认来自展示关 #25 的模型字段及 Fox.bin、Texture.png 两项外链。点缓冲反查模型，返回后停靠右侧，打开引用窗口。另测同名右键目标、Lua 缺项与修复、注释与动态路径、越界外链、移除后重扫、报告复制和窗口关闭找回。
+当前[依赖回归](../../crates/xgc-editor/src/assets_ops/browser/dependencies/tests.rs)含 8 项临时工程检查。另设 `XGC_SAVE_PROJECT` 指向本树已准备的 XGame 副本，验证 #25 Fox 的两个外链、反向查找、引用定位和返回。只跑临时工程时去掉 `--include-ignored`。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored assets_ops::browser::dependencies::tests::
+```
+
+- 查看 glTF 时复用打包器路径规则，越界整份拒绝，内嵌数据不列入文件。重复引用只列一次。删除缓冲后重扫仍能反查模型，返回显示缺失。隐藏或不在索引中的输入不能跳转。
+- Lua 只列静态字面量，注明动态路径未知。重扫要复核音频搜索顺序，失败时旧报告不能复制或跳转。切到试玩、重开场景或更改编辑上下文后拒绝旧操作。结果不能作为可安全删除的证明。
+
+以下待 UI19 实窗接入后执行。须核对实际执行的窗口用例和新截图，不能用同名的无窗口用例计数。沿用[资源目录与缩略图](#资源目录与缩略图)的环境及三档截图路径。运行下列测试，核对 `context`、`fox`、`buffer`、`narrow`、`owners`。右键 Fox.gltf，确认来自展示关 #25 的模型字段及 Fox.bin、Texture.png 两项外链。点缓冲反查模型，返回后停靠右侧，打开引用窗口。另测同名右键目标、Lua 缺项与修复、注释与动态路径、越界外链、移除后重扫、报告复制和窗口关闭找回。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored links_fox links_model links_script asset_browser_context_actions

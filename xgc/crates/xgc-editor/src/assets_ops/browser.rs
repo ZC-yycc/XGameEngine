@@ -12,6 +12,7 @@ use crate::{
 };
 use std::{collections::BTreeSet, sync::Arc};
 
+pub mod dependencies;
 mod favorites;
 #[cfg(test)]
 mod tests;
@@ -347,13 +348,37 @@ impl Browser {
         Ok(Scroll::Reveal(row))
     }
 
-    /// 定位前重读清单和文件，短路径与 GUID 共用绑定时的解析规则。
-    /// 定位失败时退出上次的临时结果，保留原选择、目录、查询与滚动记录。
-    pub fn reveal_source(&mut self, state: &EditorState, source: Source<'_>) -> Result<(), String> {
+    // 合法的定位命令先退出上次结果，失败时仍保留原选择、目录、查询与滚动记录。
+    fn prepare_source(&mut self, state: &EditorState) -> Result<(), String> {
         self.check(state)?;
         self.leave_source();
         state.asset_project()?;
-        self.refresh(state)?;
+        self.refresh(state)
+    }
+
+    /// 菜单打开时捕获具体成员，旧菜单不能影响当前正在查看的资源。
+    pub fn reveal_prefab(
+        &mut self,
+        state: &EditorState,
+        instances: &mut crate::prefab_ops::instances::Instances,
+        target: crate::properties::Draft<xgc_base::EntityId>,
+    ) -> Result<(), String> {
+        let id = target
+            .take(state)
+            .ok_or("Object changed. Reopen the prefab menu.")?;
+        self.prepare_source(state)?;
+        let path = instances
+            .resolve_source(state, id)
+            .map_err(|_| "Prefab source unavailable. Check the file and its metadata.")?;
+        if AssetKind::from_path(&path) != AssetKind::Prefab {
+            return Err("Choose a prefab source.".into());
+        }
+        self.show_source(path)
+    }
+
+    /// 短路径与 GUID 共用绑定时的解析规则。
+    pub fn reveal_source(&mut self, state: &EditorState, source: Source<'_>) -> Result<(), String> {
+        self.prepare_source(state)?;
         let path = match source {
             Source::File(path) => path,
             Source::Field(slot, reference) => {
@@ -365,10 +390,14 @@ impl Browser {
                 path
             }
         };
-        if self.index.find(path).is_none() {
+        self.show_source(path.to_owned())
+    }
+
+    fn show_source(&mut self, path: String) -> Result<(), String> {
+        if self.index.find(&path).is_none() {
             return Err(format!("Source unavailable: {path}"));
         }
-        self.source = Some(path.to_owned());
+        self.source = Some(path);
         self.rebuild();
         Ok(())
     }

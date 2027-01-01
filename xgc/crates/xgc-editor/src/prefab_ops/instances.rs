@@ -163,6 +163,7 @@ pub struct Description<'a> {
 impl Instances {
     /// 右键命令提交时重新验证 GUID，后续绘制复用这次核对过的快照。
     pub fn resolve_source(&mut self, state: &EditorState, id: EntityId) -> Result<String, String> {
+        *self = Self::default();
         self.refresh(state, false);
         let world = state.world();
         let link = world
