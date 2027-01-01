@@ -4,7 +4,7 @@ use super::{MeshRenderer, StaticDrawCache, World};
 use crate::camera::model_matrix;
 use crate::instanced::stream::{pack_instance, BASIS_BYTES, INSTANCE_BYTES, POSITION_BYTES};
 use crate::shot::Bounds;
-use crate::visibility::{instance_bounds, Visibility};
+use crate::visibility::{include_finite, instance_bounds, Visibility};
 use crate::workers::{RenderWorkers, CHUNK};
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -293,26 +293,27 @@ impl crate::frame_color::FrameModels {
         );
         let fill = |(rows, positions, bases, depth, local, output, task): Chunk<'_>| {
             let begin = elapsed();
-            for (i, (((&row, position), record), matrix)) in rows
+            let mut items = rows
                 .iter()
                 .zip(positions.chunks_exact_mut(POSITION_BYTES))
                 .zip(bases.chunks_exact_mut(BASIS_BYTES))
-                .zip(depth.chunks_exact_mut(64))
-                .enumerate()
-            {
-                let item = &list.items[row as usize];
-                let placed = instance_bounds(&local, item.transform)?;
-                let bounds = &mut output[i / step];
-                bounds.union_point(placed.min);
-                bounds.union_point(placed.max);
-                pack_instance(position, record, item);
-                crate::shadow::write_caster(matrix, item);
+                .zip(depth.chunks_exact_mut(64));
+            // 分组在任务内连续，累积完才写回。模型尾组可以短于 step。
+            for part in output.iter_mut() {
+                let mut bounds = Bounds::EMPTY;
+                for (((&row, position), record), matrix) in items.by_ref().take(step) {
+                    let item = &list.items[row as usize];
+                    include_finite(&mut bounds, &instance_bounds(&local, item.transform)?);
+                    pack_instance(position, record, item);
+                    crate::shadow::write_caster(matrix, item);
+                }
+                *part = bounds;
             }
+            debug_assert_eq!(items.len(), 0);
             let written = elapsed();
             let mut bounds = Bounds::EMPTY;
             for part in output {
-                bounds.union_point(part.min);
-                bounds.union_point(part.max);
+                include_finite(&mut bounds, part);
             }
             if let Some(task) = task {
                 let finish = elapsed();
@@ -329,8 +330,7 @@ impl crate::frame_color::FrameModels {
         let merge = |a: Option<Bounds>, b: Option<Bounds>| {
             let mut scene = a?;
             let bounds = b?;
-            scene.union_point(bounds.min);
-            scene.union_point(bounds.max);
+            include_finite(&mut scene, &bounds);
             Some(scene)
         };
         let dispatch = elapsed();

@@ -43,15 +43,7 @@ impl Cluster {
                             && bounds.max[a] >= last.bounds.min[a] - padding
                     })
                 {
-                    // 两个区间都已检查有限性、上下界有序。只需各比较同侧端点一次。
-                    for a in 0..3 {
-                        if bounds.min[a] < last.bounds.min[a] {
-                            last.bounds.min[a] = bounds.min[a];
-                        }
-                        if bounds.max[a] > last.bounds.max[a] {
-                            last.bounds.max[a] = bounds.max[a];
-                        }
-                    }
+                    include_finite(&mut last.bounds, &bounds);
                     last.slots.end += 1;
                     continue;
                 }
@@ -70,15 +62,23 @@ impl Cluster {
     }
 }
 
+/// 合并已验证有序且有限的盒子，累积值也可以从 EMPTY 开始。
+pub(super) fn include_finite(total: &mut Bounds, part: &Bounds) {
+    for a in 0..3 {
+        if part.min[a] < total.min[a] {
+            total.min[a] = part.min[a];
+        }
+        if part.max[a] > total.max[a] {
+            total.max[a] = part.max[a];
+        }
+    }
+}
+
 pub(super) fn instance_bounds(local: &Bounds, model: Mat4) -> Option<Bounds> {
-    if !model.iter().all(|x| x.is_finite())
-        || model[3] != 0.0
-        || model[7] != 0.0
-        || model[11] != 0.0
-        || model[15] != 1.0
-    {
+    if model[3] != 0.0 || model[7] != 0.0 || model[11] != 0.0 || model[15] != 1.0 {
         return None;
     }
+    // 每个剩余系数都参与端点乘加。非有限值与计算溢出统一在结果处拒绝。
     let bounds = affine_bounds(local, model);
     bounds
         .min
@@ -88,8 +88,8 @@ pub(super) fn instance_bounds(local: &Bounds, model: Mat4) -> Option<Bounds> {
         .then_some(bounds)
 }
 
-/// 通过有限、仿射检查后，齐次 w 恒为 1。每个输出轴独立选择各项
-/// 的最小和最大乘积，沿用 transform_point 的加法次序，避免中心法的舍入漂移。
+/// 齐次 w 恒为 1。按系数符号选取两端，沿用 transform_point 的加法次序。
+/// 不用 min/max 忽略 NaN，保留错误值供调用方拒绝。
 fn affine_bounds(local: &Bounds, model: Mat4) -> Bounds {
     let mut result = Bounds::EMPTY;
     for axis in 0..3 {
@@ -97,10 +97,13 @@ fn affine_bounds(local: &Bounds, model: Mat4) -> Bounds {
         let mut hi = 0.0;
         for column in 0..3 {
             let factor = model[column * 4 + axis];
-            let a = factor * local.min[column];
-            let b = factor * local.max[column];
-            lo += a.min(b);
-            hi += a.max(b);
+            let (a, b) = if factor < 0.0 {
+                (local.max[column], local.min[column])
+            } else {
+                (local.min[column], local.max[column])
+            };
+            lo += factor * a;
+            hi += factor * b;
         }
         result.min[axis] = lo + model[12 + axis];
         result.max[axis] = hi + model[12 + axis];
@@ -513,6 +516,31 @@ mod tests {
             });
             assert_eq!(affine_bounds(&local, model), local.transformed(model));
         }
+    }
+
+    #[test]
+    fn affine_endpoints_reject_invalid_coefficients_and_overflow() {
+        let local = Bounds {
+            min: [-2., 0., -0.],
+            max: [5., 7., 0.],
+        };
+        let shear = [
+            3., -2., 1., 0., -1., -0.5, 0.25, 0., 0., -1., -0., 0., 7., -9., 11., 1.,
+        ];
+        assert_eq!(
+            instance_bounds(&local, shear),
+            Some(local.transformed(shear))
+        );
+        for index in 0..16 {
+            for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                let mut bad = shear;
+                bad[index] = value;
+                assert_eq!(instance_bounds(&local, bad), None);
+            }
+        }
+        let mut large = shear;
+        large[4] = f32::MAX;
+        assert_eq!(instance_bounds(&local, large), None);
     }
 
     #[test]

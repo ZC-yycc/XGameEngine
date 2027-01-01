@@ -21,8 +21,7 @@ const _: () = assert!(crate::workers::CHUNK % (SPAN * CASTER_GROUP) == 0 && SPAN
 fn enclose(children: &[Bounds]) -> Bounds {
     let mut bounds = children[0];
     for part in &children[1..] {
-        bounds.union_point(part.min);
-        bounds.union_point(part.max);
+        super::include_finite(&mut bounds, part);
     }
     bounds
 }
@@ -180,10 +179,13 @@ impl Volume {
             let mut min = axis.base;
             let mut max = axis.base;
             for (j, c) in axis.coeff.into_iter().enumerate() {
-                let a = f64::from(bounds.min[j]) * c;
-                let b = f64::from(bounds.max[j]) * c;
-                min += a.min(b);
-                max += a.max(b);
+                let (a, b) = if c < 0.0 {
+                    (bounds.max[j], bounds.min[j])
+                } else {
+                    (bounds.min[j], bounds.max[j])
+                };
+                min += f64::from(a) * c;
+                max += f64::from(b) * c;
             }
             if max < axis.lo || min > axis.hi {
                 return Coverage::Outside;

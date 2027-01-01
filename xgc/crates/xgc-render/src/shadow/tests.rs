@@ -95,6 +95,63 @@ fn caster_matrices_follow_batch_order_even_with_a_missing_mesh() {
 }
 
 #[test]
+fn caster_groups_preserve_model_and_task_boundaries_when_reused() {
+    use crate::{draw::build_draw_list, frame_color::compose_colors, MeshCache};
+    use xgc_world::{GlobalTransform, MeshRenderer, World};
+
+    let mut world = World::new();
+    for model in ["builtin://cube", "builtin://cylinder"] {
+        world.spawn((
+            GlobalTransform::default(),
+            MeshRenderer {
+                model: model.into(),
+            },
+        ));
+    }
+    let mut meshes = MeshCache::new(".");
+    let mut list = build_draw_list(&world);
+    list.items = list.items.iter().cycle().take(2051).cloned().collect();
+    let models = compose_colors(&mut meshes, &mut list, None, true).unwrap();
+    let groups = models.rigid.as_ref().unwrap();
+    assert_eq!((groups[0].len(), groups[1].len()), (1026, 1025));
+    let mut packed = Vec::new();
+    let mut casters = Vec::new();
+    let mut chunks = Vec::new();
+    for scale in [1024., -0.25] {
+        for (i, item) in list.items.iter_mut().enumerate() {
+            item.transform[0] = scale;
+            item.transform[12] = i as f32 * scale;
+            item.transform[13] = (i as f32).sin();
+        }
+        let mut expected = Vec::new();
+        let mut scene = crate::shot::Bounds::EMPTY;
+        for rows in groups {
+            for part in rows.chunks(crate::visibility::CASTER_GROUP) {
+                let mut chunk = crate::shot::Bounds::EMPTY;
+                for &index in part {
+                    let item = &list.items[index as usize];
+                    let mesh = meshes.resident(&item.model).unwrap();
+                    let local = crate::shot::Bounds::from_mesh(mesh).unwrap();
+                    chunk.union(&local.transformed(item.transform));
+                }
+                expected.push(chunk);
+                scene.union(&chunk);
+            }
+        }
+        let result = models.pack_and_bound(
+            &meshes,
+            &list,
+            (&mut packed, &mut casters),
+            &mut chunks,
+            &Default::default(),
+            None,
+        );
+        assert_eq!(chunks, expected);
+        assert_eq!(result, Some(scene));
+    }
+}
+
+#[test]
 fn mixed_rigid_groups_keep_transformed_bounds_and_matrix_order() {
     use crate::{draw::build_draw_list, frame_color::compose_colors, mesh::Mesh, MeshCache};
     use xgc_world::{GlobalTransform, MeshRenderer, World};

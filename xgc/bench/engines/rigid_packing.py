@@ -33,6 +33,31 @@ def phases(record, outer_ns, count, threads):
             fill, busy-fill, sum(t > dispatch for t in previous))
 
 
+def task_coverage(tasks, threads):
+    """在首任务开始到末任务结束内，每个线程上的五段墙钟总和。输入已由 phases 核验。"""
+    first = min(t[2] for t in tasks)
+    last = max(t[4] for t in tasks)
+    lanes = [[] for _ in range(threads)]
+    for worker, _, start, written, end in tasks:
+        lanes[worker].append((start, written, end))
+    lead = fill = merge = gaps = tail = 0
+    for lane in lanes:
+        if not lane:
+            # 本轮没有收到任务，整段都在首次开始之前。
+            lead += last - first
+            continue
+        lane.sort()
+        previous = lane[0][0]
+        lead += previous - first
+        for start, written, end in lane:
+            gaps += start - previous
+            fill += written - start
+            merge += end - written
+            previous = end
+        tail += last - previous
+    return lead, fill, merge, gaps, tail
+
+
 def samples(source):
     head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
     for row in rows:
@@ -59,12 +84,15 @@ def report(source):
         print(side, trial, [round(t / 1e6, 4) for t in values[:-1]], values[-1],
               "需初始化帧数", sum(r["previous_bytes"] == 0 for r in records))
         # 按该进程整帧时间选最慢五帧，保持任务与整帧一一对应。合计先逐帧相加再取中位数。
-        timed = [(us, *v[:5], sum(v[:5])) for us, v in zip(frames, rows, strict=True)]
+        timed = [(us, *v[:5], sum(v[:5]), task_coverage(record["tasks"], 8))
+                 for us, v, record in zip(frames, rows, records, strict=True)]
         all_rows, slow = grouped.setdefault(side, ([], []))
         all_rows.extend(timed)
         slow.extend(sorted(timed, key=lambda row: row[0])[-5:])
     for side, (all_rows, slow) in grouped.items():
         for label, block in (("全部", all_rows), ("各轮最慢五帧", slow)):
-            frame, *parts = zip(*block, strict=True)
+            frame, *parts, coverage = zip(*block, strict=True)
             print(side, label, len(block), "整帧、五段和合计中位 ms", median(frame) / 1e3,
                   [round(median(v) / 1e6, 5) for v in parts])
+            print("任务跨度内按八线程均摊的中位 ms，首任务前、写入求盒、合并、任务间、末任务后",
+                  [round(median(v) / 8e6, 5) for v in zip(*coverage, strict=True)])

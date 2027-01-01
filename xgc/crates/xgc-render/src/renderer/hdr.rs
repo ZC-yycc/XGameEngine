@@ -555,6 +555,9 @@ impl super::Renderer {
 }
 
 #[cfg(test)]
+mod transfer;
+
+#[cfg(test)]
 mod tests {
     use xgc_world::World;
 
