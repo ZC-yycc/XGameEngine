@@ -13,70 +13,74 @@ pub fn skin_positions_with_base(
     base_positions: &[[f32; 3]],
     pose: &[[f32; 16]],
 ) -> Vec<[f32; 3]> {
-    let Some(skin) = &mesh.skin else {
-        return base_positions.to_vec();
-    };
-    if skin.inverse_bind.is_empty() || pose.is_empty() {
-        return base_positions.to_vec();
+    let mut positions = base_positions.to_vec();
+    skin_in_place(mesh, &mut positions, None, pose);
+    positions
+}
+
+/// 与 GPU 共用关节矩阵和权重规则，位置、法线在同一组有效影响上累加。
+/// 直接覆盖当前姿态的副本，不给拾取、包围盒等只读位置的使用方生成法线。
+pub(crate) fn skin_in_place(
+    mesh: &Mesh,
+    positions: &mut [[f32; 3]],
+    mut normals: Option<&mut [[f32; 3]]>,
+    pose: &[[f32; 16]],
+) {
+    let Some(skin) = &mesh.skin else { return };
+    if skin.inverse_bind.is_empty() || pose.is_empty() || positions.is_empty() {
+        return;
     }
-    let mut positions = Vec::with_capacity(base_positions.len());
-    for (index, position) in base_positions.iter().enumerate() {
-        let Some(joints) = skin.joints.get(index) else {
-            positions.push(*position);
-            continue;
-        };
-        let Some(weights) = skin.weights.get(index) else {
-            positions.push(*position);
-            continue;
-        };
+    // CPU 也处理超过 GPU 调色板容量的骨架。关节下标是 u16。
+    let palette: Vec<_> = pose
+        .iter()
+        .zip(&skin.inverse_bind)
+        .take(usize::from(u16::MAX) + 1)
+        .map(|(&joint, &inverse)| super::camera::mul(joint, inverse))
+        .collect();
+    for (index, ((position, joints), weights)) in positions
+        .iter_mut()
+        .zip(&skin.joints)
+        .zip(&skin.weights)
+        .enumerate()
+    {
+        let normal = normals
+            .as_deref_mut()
+            .and_then(|values| values.get_mut(index));
         let mut out = [0.0_f32; 3];
+        let mut direction = [0.0_f32; 3];
         let mut total = 0.0_f32;
         for slot in 0..4 {
             let weight = weights[slot];
             if weight <= 0.0 {
                 continue;
             }
-            let joint = joints[slot] as usize;
-            let (Some(inverse), Some(pose)) = (skin.inverse_bind.get(joint), pose.get(joint))
-            else {
+            let Some(matrix) = palette.get(joints[slot] as usize) else {
                 continue;
             };
-            let matrix = mul(*pose, *inverse);
-            let point = transform_point(matrix, *position);
-            out[0] += point[0] * weight;
-            out[1] += point[1] * weight;
-            out[2] += point[2] * weight;
+            let point = transform_direction(matrix, *position);
+            for axis in 0..3 {
+                out[axis] += (point[axis] + matrix[12 + axis]) * weight;
+            }
+            if let Some(n) = normal.as_deref() {
+                let v = transform_direction(matrix, *n);
+                for axis in 0..3 {
+                    direction[axis] += v[axis] * weight;
+                }
+            }
             total += weight;
         }
         if total > 0.0 {
-            positions.push([out[0] / total, out[1] / total, out[2] / total]);
-        } else {
-            positions.push(*position);
-        }
-    }
-    positions
-}
-
-fn transform_point(matrix: [f32; 16], point: [f32; 3]) -> [f32; 3] {
-    [
-        matrix[0] * point[0] + matrix[4] * point[1] + matrix[8] * point[2] + matrix[12],
-        matrix[1] * point[0] + matrix[5] * point[1] + matrix[9] * point[2] + matrix[13],
-        matrix[2] * point[0] + matrix[6] * point[1] + matrix[10] * point[2] + matrix[14],
-    ]
-}
-
-fn mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
-    let mut out = [0.0; 16];
-    for column in 0..4 {
-        for row in 0..4 {
-            let mut sum = 0.0;
-            for k in 0..4 {
-                sum += a[k * 4 + row] * b[column * 4 + k];
+            *position = out.map(|v| v / total);
+            if let Some(n) = normal {
+                // 与 skin_deformed_normal 一致，混合后的单位化留给片元。
+                *n = direction.map(|v| v / total);
             }
-            out[column * 4 + row] = sum;
         }
     }
-    out
+}
+
+fn transform_direction(matrix: &[f32; 16], v: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|i| matrix[i] * v[0] + matrix[4 + i] * v[1] + matrix[8 + i] * v[2])
 }
 
 /// 单位矩阵，测试 / 默认姿态共用。

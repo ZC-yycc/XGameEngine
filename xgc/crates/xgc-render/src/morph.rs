@@ -99,7 +99,7 @@ impl Mesh {
         if pose.is_none() && !has_displacement(weights) {
             std::borrow::Cow::Borrowed(&self.positions)
         } else {
-            std::borrow::Cow::Owned(deform_geometry(self, weights, pose).0)
+            std::borrow::Cow::Owned(deform::<false>(self, weights, pose).0)
         }
     }
 }
@@ -108,89 +108,83 @@ pub(crate) fn has_displacement(weights: Option<&[f32]>) -> bool {
     weights.is_some_and(|weights| weights.iter().any(|weight| *weight > 0.0))
 }
 
-/// 形变后的顶点位置与法线。返回 `None` 法线表示调用方保持原有法线。
+/// 形变后的顶点位置与法线。缺少有效法线时由片元重建方向。
 pub(crate) fn deform_geometry(
     mesh: &Mesh,
     weights: Option<&[f32]>,
     pose: Option<&[[f32; 16]]>,
 ) -> (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>) {
-    let active = weights.filter(|weights| weights.iter().any(|weight| *weight > 0.0));
-    let Some(targets) = mesh.morph.as_ref().filter(|_| active.is_some()) else {
-        let positions = match pose {
-            Some(pose) => super::skinning::skin_positions(mesh, pose),
-            None => mesh.positions.clone(),
-        };
-        return (positions, None);
-    };
-    let weights = active.unwrap_or(&[]);
+    deform::<true>(mesh, weights, pose)
+}
+
+fn deform<const WITH_NORMALS: bool>(
+    mesh: &Mesh,
+    weights: Option<&[f32]>,
+    pose: Option<&[[f32; 16]]>,
+) -> (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>) {
+    let active = mesh
+        .morph
+        .as_ref()
+        .zip(weights)
+        .filter(|(_, weights)| has_displacement(Some(weights)));
+    let with_normals = WITH_NORMALS
+        && (active.is_some() || pose.is_some())
+        && !mesh.normals.is_empty()
+        && mesh.normals.len() == mesh.positions.len();
     #[cfg(test)]
     let mut timer = crate::gpu_mesh::trace::Timer::start();
     let mut positions = mesh.positions.clone();
-    let mut normals = if targets.normals.is_empty() {
-        Vec::new()
-    } else {
-        mesh.normals.clone()
-    };
-    for (target_index, weight) in weights.iter().enumerate() {
-        let Some(weight) = Some(weight).filter(|weight| **weight > 0.0) else {
-            continue;
-        };
-        let Some(target_positions) = targets.positions.get(target_index) else {
-            continue;
-        };
-        let count = positions.len().min(target_positions.len());
-        for vertex in 0..count {
-            let delta = target_positions[vertex];
-            for axis in 0..3 {
-                positions[vertex][axis] += delta[axis] * weight;
+    let mut normals = with_normals.then(|| mesh.normals.clone());
+    if let Some((targets, weights)) = active {
+        for (target_index, weight) in weights.iter().enumerate() {
+            let Some(weight) = Some(weight).filter(|weight| **weight > 0.0) else {
+                continue;
+            };
+            let Some(target_positions) = targets.positions.get(target_index) else {
+                continue;
+            };
+            let count = positions.len().min(target_positions.len());
+            for vertex in 0..count {
+                let delta = target_positions[vertex];
+                for axis in 0..3 {
+                    positions[vertex][axis] += delta[axis] * weight;
+                }
             }
-        }
-        if !targets.normals.is_empty() {
-            if let Some(target_normals) = targets.normals.get(target_index) {
-                let count = normals.len().min(target_normals.len());
-                for vertex in 0..count {
-                    let delta = target_normals[vertex];
-                    for axis in 0..3 {
-                        normals[vertex][axis] += delta[axis] * weight;
+            if let Some(normals) = &mut normals {
+                if let Some(target_normals) = targets.normals.get(target_index) {
+                    let count = normals.len().min(target_normals.len());
+                    for vertex in 0..count {
+                        let delta = target_normals[vertex];
+                        for axis in 0..3 {
+                            normals[vertex][axis] += delta[axis] * weight;
+                        }
                     }
                 }
             }
         }
-    }
-    #[cfg(test)]
-    timer.mark(|r, t| r.evaluate += t);
-    if !targets.normals.is_empty() {
-        for (normal, base) in normals.iter_mut().zip(mesh.normals.iter()) {
-            let length_squared =
-                normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
-            if length_squared.is_finite() && length_squared > 1e-12 {
-                let inverse = length_squared.sqrt().recip();
-                for component in normal.iter_mut() {
-                    *component *= inverse;
+        #[cfg(test)]
+        timer.mark(|r, t| r.evaluate += t);
+        if let Some(normals) = normals.as_mut().filter(|_| !targets.normals.is_empty()) {
+            for (normal, base) in normals.iter_mut().zip(mesh.normals.iter()) {
+                let length_squared =
+                    normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
+                if length_squared.is_finite() && length_squared > 1e-12 {
+                    let inverse = length_squared.sqrt().recip();
+                    for component in normal.iter_mut() {
+                        *component *= inverse;
+                    }
+                } else {
+                    *normal = *base;
                 }
-            } else {
-                *normal = *base;
             }
         }
+        #[cfg(test)]
+        timer.mark(|r, t| r.normalize += t);
     }
-    #[cfg(test)]
-    timer.mark(|r, t| r.normalize += t);
-    match pose {
-        Some(pose) => {
-            // CPU 蒙皮回退只重算位置。绑定姿态法线没有随关节旋转，
-            // 需清空法线，让片元通过几何导数重建。
-            let positions = super::skinning::skin_positions_with_base(mesh, &positions, pose);
-            (positions, None)
-        }
-        None => {
-            let normals = if targets.normals.is_empty() {
-                (!mesh.normals.is_empty()).then(|| mesh.normals.clone())
-            } else {
-                Some(normals)
-            };
-            (positions, normals)
-        }
+    if let Some(pose) = pose {
+        super::skinning::skin_in_place(mesh, &mut positions, normals.as_deref_mut(), pose);
     }
+    (positions, normals)
 }
 
 /// 所有目标位移的保守局部包围盒（权重视为 0..1 任意取值）。
@@ -228,6 +222,61 @@ pub(crate) fn conservative_bounds(mesh: &Mesh) -> Option<([f32; 3], [f32; 3])> {
 mod tests {
     use super::*;
     use xgc_world::{GlobalTransform, Material, MeshRenderer, Morph, World};
+
+    #[test]
+    fn combined_skin_rotates_authored_normals_after_morph_without_translation() {
+        use crate::{identity, translation, SkinData};
+
+        let mut mesh = Mesh::new(vec![[1.0, 0.0, 0.0]; 4], vec![]);
+        mesh.normals = vec![[1.0, 0.0, 0.0]; 4];
+        mesh.morph = Some(MorphTargets {
+            positions: vec![vec![[0.0, 2.0, 0.0]; 4]],
+            normals: vec![vec![[-2.0, 2.0, 0.0]; 4]],
+            ..Default::default()
+        });
+        mesh.skin = Some(SkinData {
+            joints: vec![[0, 1, 3, 0]; 3],
+            weights: vec![[0.5, 0.0, 0.5, 0.0], [0.25, 0.25, 0.0, 0.0], [0.0; 4]],
+            joint_nodes: vec![0, 1],
+            inverse_bind: vec![translation(-1.0, 0.0, 0.0), identity()],
+        });
+        // 左转 90°，再平移。第二个顶点等量混合两根骨骼，末两点无有效影响。
+        let mut turn = translation(4.0, 3.0, 2.0);
+        turn[..6].copy_from_slice(&[0.0, 1.0, 0.0, 0.0, -1.0, 0.0]);
+        let pose = [turn, identity()];
+        let (positions, normals) = deform_geometry(&mesh, Some(&[0.5]), Some(&pose));
+        assert_eq!(
+            positions,
+            [
+                [3.0, 3.0, 2.0],
+                [2.0, 2.0, 1.0],
+                [1.0, 1.0, 0.0],
+                [1.0, 1.0, 0.0]
+            ]
+        );
+        assert_eq!(
+            positions,
+            *mesh.deformed_positions(Some(&[0.5]), Some(&pose))
+        );
+        assert_eq!(
+            normals.expect("混合形变丢失了逐顶点法线"),
+            [
+                [-1.0, 0.0, 0.0],
+                [-0.5, 0.5, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0]
+            ]
+        );
+        mesh.morph.as_mut().unwrap().normals.clear();
+        for weights in [None, Some([0.5].as_slice())] {
+            let (_, normals) = deform_geometry(&mesh, weights, Some(&pose));
+            assert_eq!(normals.unwrap()[0], [0.0, 1.0, 0.0]);
+        }
+        mesh.normals.clear();
+        assert!(deform_geometry(&mesh, Some(&[0.5]), Some(&pose))
+            .1
+            .is_none());
+    }
 
     #[test]
     fn sanitize_weight_clamps_and_rejects_non_finite() {

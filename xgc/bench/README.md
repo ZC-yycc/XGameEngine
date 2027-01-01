@@ -1345,6 +1345,18 @@ python -B -X utf8 bench/engines/patrol_window.py "$out/patrol64" --actors 64 --p
 
 [角色生成器](engines/patrol_asset.py)写出两份 GLB。两套巡检服分别有 3,916 和 4,252 个顶点，7,660 和 8,316 个三角形，均有 15 个关节、逆绑定、法线、基色贴图、观察和示意两段旋转剪辑、一个服装形变目标。通过模型缓存读入。独立相位与播放速度驱动每个角色的 `Animator`，按 0、1/4、全部三档比例叠加形变权重。[实窗](../crates/xgc-player/examples/grid_bench/patrol.rs)沿用原选卡和交换链，固定单线程、1280 × 720、Vulkan 立即呈现、单采样 TAA、四级 1024² 实时阴影，另加接影地面。预热 24 帧，记录更新、取帧、绘制、呈现和事件泵后的累计时刻，采样后再取连续四帧的显示与线性颜色。此处不含脚本、物理或 AI。每行时间从该帧更新前到事件泵结束，超期按精确的 1/60 秒判定。
 
+法线诊断与等价优化分开运行。下例用 `$b` 表示修复前程序、`$c` 表示修复后程序。普通模式严格比较相同帧号的两版交换链和线性颜色。`--neutral` 将两套 GLB 的目标位置与法线增量清零，保留有效权重和 CPU 路径。每帧以同程序纯 GPU 蒙皮为参考，记录 RGB 不同像素数、绝对误差总和与最大通道差。`--shading` 仅用于有意改变着色的成对测试，仍要求纯蒙皮跨版本一致、每种服装同版五轮一致，实际服装三档可区分。
+
+```powershell
+python -B -X utf8 bench/engines/patrol_window.py "$out/before" --neutral --actors 16 --programs $b
+python -B -X utf8 bench/engines/patrol_window.py "$out/after" --neutral --actors 16 --programs $c
+python -B -X utf8 bench/engines/patrol_window.py "$out/actors64" --shading --actors 64 --programs $b $c
+python -B -X utf8 bench/engines/patrol_window.py "$out/actors16" --shading --actors 16 --programs $c $b
+python -B -X utf8 bench/engines/patrol_window.py "$out/steady" --actors 64 --frames 600 --programs $c
+```
+
+核验[留存记录](evidence/patrol/)只需 Cpu 锁。将对应的 JSONL 作为脚本唯一参数即可重算每轮数据，也可运行 `python -B -X utf8 bench/engines/test_grid.py` 核对版本和参考画面。每个进程的显示与线性颜色只在采样结束后读回四帧。两套巡检服采用上身骨骼动画，未覆盖人脸、动态布料和完整角色行为。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

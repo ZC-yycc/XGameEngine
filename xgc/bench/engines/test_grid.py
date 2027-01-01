@@ -3038,6 +3038,92 @@ class GridTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     patrol_window.verify(path)
 
+    def test_patrol_cpu_normals_match_identical_geometry(self):
+        root = EVIDENCE / "patrol"
+
+        def read(tag):
+            path = root / f"{tag}-neutral.jsonl"
+            self.assertEqual(len(patrol_window.verify(path)), 3)
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            self.assertTrue(head["neutral"])
+            self.assertEqual(head["actors"], 16)
+            return head, rows
+
+        old, refs = read("lp")
+        new, rows = read("lq")
+        self.assertEqual(old["models"], new["models"])
+        for field in ("hdr", "rgba", "work", "device", "captures"):
+            self.assertEqual(refs[0][field], rows[0][field])
+        for ref, row in zip(refs[1:], rows[1:], strict=True):
+            for a, b in zip(ref["error"], row["error"], strict=True):
+                self.assertGreater(a[0], 90000)
+                self.assertLess(b[1] * 100, a[1])
+                self.assertLessEqual(b[0], 128)
+                self.assertLessEqual(b[2], 24)
+        for n in (16, 64):
+            path = root / f"lq-{n}.jsonl"
+            results = patrol_window.verify(path)
+            head, *frames = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(head["actors"], n)
+            self.assertTrue(head["shading"])
+            self.assertFalse(head.get("neutral"))
+            self.assertEqual(head["binaries"], {**old["binaries"], **new["binaries"]})
+            prior, *baseline = map(json.loads, (root / f"lp-{n}.jsonl").read_text().splitlines())
+            self.assertEqual(head["models"], prior["models"])
+            self.assertNotEqual(head["models"], old["models"])
+            for frame in frames:
+                ref = next(v for v in baseline if v["kind"] == frame["kind"])
+                for field in ("hdr", "rgba"):
+                    if frame["side"] == "grid-lp" or frame["kind"] == "skin":
+                        self.assertEqual(frame[field], ref[field])
+                    else:
+                        self.assertNotEqual(frame[field], ref[field])
+            for kind in patrol_window.KINDS:
+                after = results["grid-lq", kind]
+                self.assertEqual(len(after), 5)
+                self.assertTrue(all(r[2]*60 <= 1000 for r in after))
+
+    def test_patrol_final_program_and_motion(self):
+        root = EVIDENCE / "patrol"
+        long = root / "lq-long.jsonl"
+        header = json.loads(long.read_text().splitlines()[0])
+        pair = json.loads((root / "lq-64.jsonl").read_text().splitlines()[0])
+        self.assertEqual(header["binaries"]["grid-lq"], pair["binaries"]["grid-lq"])
+        self.assertEqual(header["models"], pair["models"])
+        self.assertEqual((header["actors"], header["frames"]), (64, 600))
+        self.assertEqual(len(patrol_window.verify(long)), 3)
+        path = root / "lq-total.jsonl"
+        self.assertEqual(len(actor_motion.verify(path)), 4)
+        head, *rows = map(json.loads, path.read_text().splitlines())
+        orig, *controls = map(json.loads, (root / "lo-before.jsonl").read_text().splitlines())
+        self.assertEqual(head["binaries"]["shape-lo"], orig["binaries"]["shape-lo"])
+        for row in rows:
+            ref = next(r for r in controls if r["kind"] == row["kind"])
+            for key in ("work", "device", "hdr", "rgba"):
+                self.assertEqual(row[key], ref[key])
+        control = morph_motion.verify(EVIDENCE / "skin-history/lk-morph.jsonl")
+        for group in ("skin", "morph", "combined"):
+            self.assertEqual(control, morph_motion.verify(root / f"lq-{group}.jsonl"))
+
+    def test_patrol_shading_mode_cannot_hide_gpu_changes_or_fabricated_errors(self):
+        root = EVIDENCE / "patrol"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            for mode in ("neutral", "skin", "shading"):
+                src = "lq-neutral" if mode == "neutral" else "lq-64"
+                head, *rows = map(json.loads, (root / f"{src}.jsonl").read_text().splitlines())
+                if mode == "neutral":
+                    rows[2]["error"][0] = [0, 0, 0]
+                elif mode == "skin":
+                    for row in rows:
+                        if row["side"] == "grid-lq" and row["kind"] == "skin":
+                            row["hdr"][0] = "ff" * 32
+                else:
+                    del head["shading"]
+                path.write_text("\n".join(map(json.dumps, [head, *rows])), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    patrol_window.verify(path)
+
     def test_transform_round_dynamic_windows(self):
         root = EVIDENCE / "transform-depth"
         probe = root / "ko-175-trace.jsonl"

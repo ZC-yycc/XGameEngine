@@ -16,7 +16,18 @@ MODELS = ("Scout.glb", "Ranger.glb")
 WORK = [[3916, 7660, 15], [4252, 8316, 15]]
 
 
-def capture(root, programs, actors, frames):
+def difference(folder, reference, i):
+    # 读回已在计时区之外。只比较 RGB，避免不透明表面未用的 alpha 影响颜色统计。
+    import numpy as np
+
+    def rgb(base):
+        return np.fromfile(base/f"frame-{i}.rgba", dtype=np.uint8).reshape(-1, 4)[:, :3]
+
+    diff = np.abs(rgb(folder).astype(np.int16) - rgb(reference))
+    return [int(np.count_nonzero(diff.any(axis=1))), int(diff.sum()), int(diff.max())]
+
+
+def capture(root, programs, actors, frames, neutral=False, shading=False):
     files = {p.stem: p.resolve(strict=True) for p in programs}
     if len(files) != len(programs) or len(files) not in (1, 2):
         raise ValueError("需要一个单测程序或两个名称不同的程序")
@@ -24,11 +35,16 @@ def capture(root, programs, actors, frames):
     binaries = {side: digest(p) for side, p in files.items()}
     models = []
     for i, name in enumerate(MODELS):
-        if Suit(bool(i)).write(root/name) != WORK[i]:
+        if Suit(bool(i)).write(root/name, neutral=neutral) != WORK[i]:
             raise ValueError("模型工作量变化")
         models.append(digest(root/name))
     with (root/"samples.jsonl").open("x", encoding="utf8", newline="\n") as out:
-        print(json.dumps(dict(binaries=binaries, models=models, actors=actors, frames=frames)), file=out)
+        head = dict(binaries=binaries, models=models, actors=actors, frames=frames)
+        if neutral:
+            head["neutral"] = True
+        if shading:
+            head["shading"] = True
+        print(json.dumps(head), file=out)
         for trial, side in order(list(files)):
             for kind in KINDS:
                 folder = root/f"{trial}-{side}-{kind}"
@@ -48,6 +64,9 @@ def capture(root, programs, actors, frames):
                     if any(p.stat().st_size != 1280*720*stride for p in paths):
                         raise ValueError("实窗或线性颜色读回不完整")
                     record[field] = list(map(digest, paths))
+                if neutral:
+                    reference = root/f"{trial}-{side}-skin"
+                    record["error"] = [difference(folder, reference, i) for i in range(4)]
                 row = dict(trial=trial, side=side, config=config, **record)
                 print(json.dumps(row, separators=(",", ":")), file=out, flush=True)
 
@@ -61,7 +80,8 @@ def verify(path):
             or any(len(bytes.fromhex(h)) != 32 for h in [*head["models"], *files.values()])):
         raise ValueError("程序或模型摘要和场景规模不符")
     plan = [(r, side, kind) for r, side in order(list(files)) for kind in KINDS]
-    images, results = {}, {}
+    neutral, shading = head.get("neutral", False), head.get("shading", False)
+    images, results, errors = {}, {}, {}
     for (trial, side, kind), row in zip(plan, rows, strict=True):
         if ((trial, side, kind) != (row["trial"], row["side"], row["kind"])
                 or (row["device"], row["config"]) != (rows[0]["device"], rows[0]["config"])
@@ -74,8 +94,20 @@ def verify(path):
         for field in ("hdr", "rgba"):
             seq = row[field]
             if (len(seq) != 4 or len(set(seq)) != 4 or any(len(bytes.fromhex(h)) != 32 for h in seq)
-                    or images.setdefault((kind, field), seq) != seq):
+                    or images.setdefault((side, kind, field), seq) != seq
+                    or ((kind == "skin" or not shading) and images[next(iter(files)), kind, field] != seq)):
                 raise ValueError(f"动作停滞或等价版本画面不符 {trial} {side} {kind} {field}")
+        if neutral != ("error" in row):
+            raise ValueError("缺失或意外出现等几何法线对照")
+        if neutral:
+            error = row["error"]
+            if len(error) != 4 or errors.setdefault((side, kind), error) != error:
+                raise ValueError("同一程序的等几何画面差异不稳定")
+            for i, (count, total, peak) in enumerate(error):
+                if (not 0 <= count <= 1280*720 or not 0 <= peak <= 255
+                        or not max(peak, count) <= total <= 3*count*peak
+                        or (count == 0) != (row["rgba"][i] == images[side, "skin", "rgba"][i])):
+                    raise ValueError("画面差异与等几何基准不符")
         samples = row["samples"]
         if (len(samples) != frames or any(len(v) != 5 or v[0] <= 0 or v != sorted(v) for v in samples)):
             raise ValueError("采样或帧内顺序错误")
@@ -84,9 +116,10 @@ def verify(path):
             frames*1e9/sum(times), median(times)/1e6, times[(frames*99-1)//100]/1e6,
             max(times)/1e6, sum(t*60 > 10**9 for t in times),
         ])
-    for field in ("hdr", "rgba"):
-        for i in range(4):
-            if len({images[kind, field][i] for kind in KINDS}) != 3:
+    for side in files:
+        for field in ("hdr", "rgba"):
+            if not neutral and any(len({images[side, kind, field][i] for kind in KINDS}) != 3
+                                   for i in range(4)):
                 raise ValueError("三档衣物在画面中未产生区别")
     return results
 
@@ -97,9 +130,11 @@ if __name__ == "__main__":
     p.add_argument("--programs", type=Path, nargs="+")
     p.add_argument("--actors", type=int, choices=[16, 64], default=64)
     p.add_argument("--frames", type=int, default=100)
+    p.add_argument("--neutral", action="store_true", help="保留活动权重并清零位移，对照 GPU 蒙皮")
+    p.add_argument("--shading", action="store_true", help="仅用于预期改变服装光照的比较，纯蒙皮仍须逐帧相同")
     args = p.parse_args()
     if args.programs:
-        capture(args.path, args.programs, args.actors, args.frames)
+        capture(args.path, args.programs, args.actors, args.frames, args.neutral, args.shading)
         args.path = args.path/"samples.jsonl"
     for key, rows in verify(args.path).items():
         print(*key, "FPS 与整帧中位、P99、最大耗时 ms、超期数",

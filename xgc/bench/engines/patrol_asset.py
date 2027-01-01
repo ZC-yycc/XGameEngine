@@ -169,8 +169,12 @@ class Suit:
             samplers.append(dict(input=times, output=self.stream(samples, "VEC4"), interpolation="LINEAR"))
         return dict(name="Signal" if signal else "Watch", samplers=samplers, channels=channels)
 
-    def write(self, path):
+    def write(self, path, neutral=False):
         self.assemble()
+        if neutral:
+            # 动作、骨骼和非零权重不变，隔离 CPU 与 GPU 使用不同法线引起的着色差异。
+            self.delta = [[0., 0., 0.] for _ in self.delta]
+            self.norm_delta = [[0., 0., 0.] for _ in self.norm_delta]
         colors = [(231, 111, 43), (58, 76, 88), (216, 230, 221), (35, 46, 55),
                   (255, 213, 87), (33, 96, 121), (85, 103, 114), (244, 169, 51)]
         if self.heavy:
