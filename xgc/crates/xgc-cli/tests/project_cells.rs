@@ -309,6 +309,18 @@ fn project_and_relocated_packages_follow_the_same_anchor() {
         assert!(!Path::new(&root).exists());
         make_project(Path::new(&root));
     }
+    // 只改本次临时工程。跨分区的两份材质各自拥有同名辅助函数。
+    for (name, expression) in [("Wet", "k * k"), ("Rock", "sqrt(k)")] {
+        let path = source.join(format!("Shaders/{name}.wgsl"));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("s.strength"));
+        let body = text.replace("s.strength", "amount(s.strength)");
+        fs::write(
+            path,
+            format!("fn amount(k: f32) -> f32 {{ return {expression}; }}\n{body}"),
+        )
+        .unwrap();
+    }
     drive(&tmp.0.join("native"), || native(&source));
     let build = |ok: bool| {
         for verb in ["check", "pack"] {
@@ -329,7 +341,13 @@ fn project_and_relocated_packages_follow_the_same_anchor() {
     };
     build(true);
     let published = fs::read(out.join("cook.json")).unwrap();
-    for file in [INDEX, "Cells/2.json", "Wet.mat", "Shaders/Wet.wgsl"] {
+    for file in [
+        INDEX,
+        "Cells/2.json",
+        "Wet.mat",
+        "Shaders/Wet.wgsl",
+        "Shaders/Rock.wgsl",
+    ] {
         assert_eq!(
             fs::read(out.join(file)).unwrap(),
             fs::read(source.join(file)).unwrap()

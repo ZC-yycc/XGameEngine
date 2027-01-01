@@ -6,6 +6,8 @@ use wgpu::naga::{
     valid::{Capabilities, ValidationFlags, Validator},
 };
 
+mod functions;
+
 const TYPES: &str = include_str!("surface_types.wgsl");
 const DEFAULT: &str = include_str!("surface_default.wgsl");
 const SELECT: &str = include_str!("surface_select.wgsl");
@@ -27,24 +29,12 @@ fn parse(label: &str, text: &str) -> Result<naga::Module, String> {
     Ok(module)
 }
 
-// Naga 的一致性分析允许无条件结束整个调用组，不能据此判定作者是否写了 discard。
-// 直接查解析后的语句，包括辅助函数与嵌套控制流，避免把注释也当成代码。
-fn discard(block: &naga::Block) -> Option<naga::Span> {
-    use naga::Statement as S;
-    block.span_iter().find_map(|(stmt, span)| match stmt {
-        S::Kill => Some(*span),
-        S::Block(body) => discard(body),
-        S::If { accept, reject, .. } => discard(accept).or_else(|| discard(reject)),
-        S::Switch { cases, .. } => cases.iter().find_map(|case| discard(&case.body)),
-        S::Loop {
-            body, continuing, ..
-        } => discard(body).or_else(|| discard(continuing)),
-        _ => None,
-    })
-}
-
 impl SurfaceProgram {
-    fn check_function(label: &str, source: &str) -> Result<(), String> {
+    fn check_function(
+        label: &str,
+        source: &str,
+        project: Option<(usize, &mut String)>,
+    ) -> Result<(), String> {
         let unit = format!("{source}\n{TYPES}");
         let module = parse(label, &unit)?;
         if !module.entry_points.is_empty()
@@ -72,18 +62,28 @@ impl SurfaceProgram {
         {
             return Err(format!("{at} 需要 {signature}"));
         }
-        if let Some(span) = module.functions.iter().find_map(|(_, f)| discard(&f.body)) {
+        let mut functions = functions::Functions::default();
+        if let Some(span) = module
+            .functions
+            .iter()
+            .find_map(|(_, f)| functions.inspect(&f.body))
+        {
             let loc = span.location(&unit);
             return Err(format!(
                 "{label}:{}:{} 不透明表面不能 discard，深度和阴影必须一致",
                 loc.line_number, loc.line_position
             ));
         }
+        if let Some((slot, output)) = project {
+            functions
+                .append(output, source, &module, slot)
+                .map_err(|e| format!("{label}：{e}"))?;
+        }
         Ok(())
     }
 
     pub(crate) fn compile(label: &str, source: &str) -> Result<Self, String> {
-        Self::check_function(label, source)?;
+        Self::check_function(label, source, None)?;
         Self::compose(label, source, SELECT, false)
     }
 
@@ -93,23 +93,9 @@ impl SurfaceProgram {
         let mut selector = String::from("fn xgc_select_surface(s: XgcSurface, slot: f32) -> XgcMaterial {\nswitch (u32(slot) & 65535u) {\n");
         let mut files = Vec::new();
         for (index, (label, text)) in sources.iter().enumerate() {
-            Self::check_function(label, text)?;
             let id = index + 1;
             let name = format!("xgc_project_surface_{id}");
-            // 只重命名完整的入口标识符，保留 xgc_surface_noise 等作者辅助函数。
-            // 独立校验后再组合，文件之间不能隐式引用彼此的全局声明。
-            for token in text.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_') {
-                if let Some(tail) = token.strip_prefix("xgc_surface").filter(|tail| {
-                    tail.chars()
-                        .next()
-                        .is_none_or(|c| !c.is_alphanumeric() && c != '_')
-                }) {
-                    functions.push_str(&name);
-                    functions.push_str(tail);
-                } else {
-                    functions.push_str(token);
-                }
-            }
+            Self::check_function(label, text, Some((id, &mut functions)))?;
             functions.push('\n');
             writeln!(selector, "case {id}u: {{ return {name}(s); }}").unwrap();
             files.push(label.as_str());

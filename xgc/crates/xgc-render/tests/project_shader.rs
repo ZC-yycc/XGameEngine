@@ -131,6 +131,8 @@ fn png_file(root: &Path, n: u32, rgba: [u8; 4], side: u32) {
         .unwrap();
 }
 
+#[path = "project_shader/helpers.rs"]
+mod helpers;
 #[path = "project_shader/plan.rs"]
 mod plan;
 

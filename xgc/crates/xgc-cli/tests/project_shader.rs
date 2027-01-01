@@ -153,8 +153,10 @@ fn make_project(source: &Path, kit: &str) {
 
 #[test]
 fn native_cooked_and_single_archive_use_identical_project_surfaces() {
-    let original = compare("materials", "XGC_PROJECT_SHADER_CAPTURE");
-    let mapped = compare("coast", "XGC_PROJECT_MAP_CAPTURE");
+    let original = compare("materials", "XGC_PROJECT_SHADER_CAPTURE", false);
+    let mapped = compare("coast", "XGC_PROJECT_MAP_CAPTURE", false);
+    let helpers = compare("coast", "XGC_PROJECT_HELPER_CAPTURE", true);
+    assert!(mapped == helpers, "同名辅助函数改变了项目材质画面");
     let changed = original
         .chunks_exact(4)
         .zip(mapped.chunks_exact(4))
@@ -164,13 +166,23 @@ fn native_cooked_and_single_archive_use_identical_project_surfaces() {
     assert!(changed > 65000);
 }
 
-fn compare(kit: &str, capture: &str) -> Vec<u8> {
+fn compare(kit: &str, capture: &str, helpers: bool) -> Vec<u8> {
     let path = std::env::temp_dir().join(format!("xgc-lit-materials-{}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let tmp = Temp(path);
     let source = tmp.0.join("SurfaceStudy");
     let out = tmp.0.join("cooked");
     make_project(&source, kit);
+    if helpers {
+        for stem in ["Wet", "Rock"] {
+            let path = source.join(format!("Shaders/{stem}.wgsl"));
+            let text = fs::read_to_string(&path).unwrap();
+            let mut local = text.replace("fn xgc_surface(", "fn shade(");
+            assert_ne!(local, text);
+            local.push_str("\nfn xgc_surface(s: XgcSurface) -> XgcMaterial { return shade(s); }\n");
+            fs::write(path, local).unwrap();
+        }
+    }
     let gpu = GpuContext::headless().expect("需要 GPU");
     let project = ProjectSession::open(&source).unwrap();
     let mut world = World::new();
