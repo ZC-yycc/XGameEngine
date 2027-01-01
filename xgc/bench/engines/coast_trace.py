@@ -59,6 +59,14 @@ def verify_replay(short, long_run):
             or [r["round"] for r in trials] != list(range(1, ref["rounds"] + 1))
             or any(len(r["frame_us"]) != 100 or r["device"] != data[0]["device"] for r in trials)):
         raise ValueError("长短测设备或采样帧不符")
+    if "layout" in ref:
+        # 开头的预热和 100 帧相同。计时结束后重放固定四相位，不依赖采了多少帧。
+        steps = data[0]["shadow_work"]
+        window_shadows.check_cascades(meta["layout"], steps, count, 6000)
+        shots = len(window_shadows.SIZES) * len(window_shadows.PHASES)
+        overlap = steps[:frame_phases.WARM+100] + steps[-shots:]
+        if any(r["shadow_work"] != overlap for r in trials):
+            raise ValueError("长短测相同帧的投影绘制或剔除量不符")
     before, after = captures[side], replay[side]
     keys = {f"{size}-{f}" for size in window_shadows.SIZES for f in window_shadows.PHASES}
     a, b = before["rgba_sha256"], after["rgba_sha256"]

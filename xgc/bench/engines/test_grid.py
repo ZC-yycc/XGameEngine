@@ -31,6 +31,7 @@ import town_shadow
 import coast_trace
 import coast_probe
 import cascade_views
+import caster_counts
 import town_reuse
 import surface_updates
 import window_shadows
@@ -1649,6 +1650,222 @@ class GridTests(unittest.TestCase):
             coast_trace.analyze(folder, device=True)
         with self.assertRaisesRegex(ValueError, "1024"):
             coast_trace.capture(None, [None], True, 24336, device=True, long_run=True)
+
+    def test_interleaved_shadow_geometry_and_complete_frames(self):
+        folder = "interleaved-casters"
+        root = EVIDENCE / folder
+        versions = {}
+        refs = {}
+        platform = {f"{size}-3": [[719, 150, "B", 35, 34]] for size in (512, 1024, 4096)}
+        failures = dict.fromkeys(("ij", "ik", "ik-terraces"), platform)
+        failures["ik-coast"] = {"512-0": [[653, 167, "G", 142, 141]]}
+        stats = {"ij": (16181, 25), "ik": (16138, 28), "ik-terraces": (16014, 18),
+                 "ik-coast": (15218, 3)}
+
+        def check(stem, scene, programs, frames=100):
+            path = root / f"{stem}.jsonl"
+            head, *rows = map(json.loads, path.read_text().splitlines())
+            self.assertEqual(head["layout"], scene)
+            self.assertEqual(list(head["binaries"]), programs)
+            for name, digest in head["binaries"].items():
+                self.assertEqual(versions.setdefault(name, digest), digest)
+            for row in rows:
+                if "round" not in row:
+                    continue
+                baseline = row["side"] == "grid-ix"
+                calls = {"interleaved": [12, 12049 if baseline else 67795],
+                         "terraces": [12, 63795 if baseline else 72339],
+                         "coast": [3, 73011]}[scene]
+                cascade_views.work(row["shadow_work"], scene, 24336, frames, calls)
+            return self.check_shadow_windows(f"{folder}/{stem}", programs, head["binaries"],
+                                             24336, 1 if frames == 6000 else 5, "coast",
+                                             frames=frames, surface_all=len(programs) > 1)
+
+        control = root.parent / "coast-cascades"
+        for scene in ("coast", "terraces"):
+            path = control / f"ec-{scene}-24336-views.jsonl"
+            refs[scene] = list(map(json.loads, path.read_text().splitlines()))
+        original = check("ix-before", "interleaved", ["grid-ix"])
+        self.assertEqual(original[0], refs["terraces"][0]["rgba_sha256"])
+        coast_trace.analyze(root / "ix-before.jsonl", device=True)
+        for stem, scene in (("ij", "interleaved"), ("ik", "interleaved"),
+                            ("ik-terraces", "terraces"), ("ik-coast", "coast")):
+            version = stem[:2]
+            names = ["grid-ix", f"grid-{version}"]
+            pair, timed = stem + "-pair", stem + "-device"
+            expected = check(pair, scene, names)
+            self.assertEqual(check(timed, scene, names), expected)
+            short = root / f"{pair}.jsonl"
+            values = cascade_views.compare(short, root / f"{timed}.jsonl")
+            views = [root / f"{v}-view.jsonl" for v in ("ix" + stem[2:], stem)]
+            cascade_views.verify(short, views)
+            reference = refs["coast" if scene == "coast" else "terraces"]
+            self.assertEqual(expected[0], reference[0]["rgba_sha256"])
+            if scene == "interleaved":
+                self.assertEqual(expected, original)
+                for name, path in zip(names, views, strict=True):
+                    order = root / f"{name[-2:]}-order.jsonl"
+                    for pose, proof, ref in zip(map(json.loads, path.read_text().splitlines()),
+                                                map(json.loads, order.read_text().splitlines()),
+                                                reference, strict=True):
+                        self.assertEqual(proof["key"], ref["key"])
+                        self.assertEqual(proof["program"], versions[name])
+                        self.assertEqual(proof["source"], pose["planes"])
+                        full = [[8113, 1], [8112, 1], [8112, 1]]
+                        mid = [[760, 95], [760, 95], [752, 94]]
+                        if name == "grid-ix":
+                            self.assertEqual(proof["group_size"], 1024)
+                            self.assertEqual(proof["layers"], [[[4096, 1]]*3, full, full, full])
+                        else:
+                            self.assertEqual(proof["group_size"], 8)
+                            self.assertEqual(proof["layers"], [[[224, 28]]*3, mid, mid, full])
+                        self.assertEqual(proof["restored"], ref["planes"])
+                        for k in ("instances", "casters"):
+                            self.assertNotEqual(proof["source"][k], proof["restored"][k])
+                        for k in ("frame", "depth", "hdr"):
+                            self.assertEqual(proof["source"][k], proof["restored"][k])
+                        self.assertEqual(pose.get("layers"), ref.get("layers"))
+                        self.assertEqual(pose["coverage"], ref["coverage"])
+                for field in ("p99_us", "cascades_ns"):
+                    a, b = (values[name][field] for name in names)
+                    self.assertLess(median(b), median(a))
+                self.assertEqual(check("ix-long", scene, names[:1], 6000), expected)
+                self.assertEqual(coast_trace.verify_replay(short, root / "ix-long.jsonl"),
+                                 [44, 63, 54, 64, 65, 71])
+            else:
+                for i in range(2, 5):
+                    self.assertEqual(check(f"{stem}-repeat{i}", scene, names), expected)
+                for pose, ref in zip(map(json.loads, views[1].read_text().splitlines()),
+                                     reference, strict=True):
+                    self.assertEqual(pose["planes"], ref["planes"])
+            replay = check(stem + "-long", scene, names[1:], 6000)
+            long = root / f"{stem}-long.jsonl"
+            with self.assertRaisesRegex(ValueError, "长测回读与短测不一致"):
+                coast_trace.verify_replay(short, long)
+            delta = json.loads((root / f"{stem}-long-delta.json").read_text())
+            changed = {k: [h, replay[0][k]] for k, h in expected[0].items() if h != replay[0][k]}
+            self.assertEqual(changed, {k: v["hashes"] for k, v in delta.items()})
+            self.assertEqual({k: v["pixels"] for k, v in delta.items()}, failures[stem])
+            if scene == "coast":
+                self.assertEqual(delta, json.loads((control / "ec-delta.json").read_text()))
+            else:
+                self.assertEqual(delta, json.loads((root / "ij-long-delta.json").read_text()))
+            data = json.loads(long.read_text().splitlines()[-1])
+            self.assertEqual((data["p99_us"], data["late"]), stats[stem])
+        self.assertEqual(len(set(versions.values())), 3)
+
+    def test_interleaving_restores_material_and_matrix_bytes(self):
+        n = 24336
+        cols, rows = window_shadows.GRIDS[n]
+        permutation = [slot%rows*cols + slot//rows for slot in range(n)]
+        self.assertEqual(sorted(permutation), list(range(n)))
+
+        def sequence(order, strides):
+            out = bytearray()
+            for model in range(3):
+                group = ([-1] if model == 0 else []) + [i for i in order if i%3 == model]
+                for size in strides:
+                    for i in group:
+                        out.extend(struct.pack("<ii", i, size) * (size//8))
+            return out
+
+        for name, strides in [("instances", (16,80)), ("casters", (64,))]:
+            raw = sequence(permutation, strides)
+            self.assertEqual(cascade_views.row_major(raw, name, n), sequence(range(n), strides))
+            with self.assertRaisesRegex(ValueError, "缺少"):
+                cascade_views.row_major(raw[:-4], name, n)
+        root = EVIDENCE / "interleaved-casters"
+        pair = root / "ik-pair.jsonl"
+        rows = list(map(json.loads, (root / "ik-long.jsonl").read_text().splitlines()))
+        rows[-1]["shadow_work"][24][1] -= 8
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wrong.jsonl"
+            path.write_text("\n".join(map(json.dumps, rows)))
+            with self.assertRaisesRegex(ValueError, "相同帧"):
+                coast_trace.verify_replay(pair, path)
+
+    def test_offline_caster_projections_and_non_contiguous_groups(self):
+        # X 轴半径恰好接触右裁剪面仍保留。分离的中段和末段不能算进小组范围。
+        def transform(x):
+            return struct.pack("<16f", 1,0,0,0, 0,1,0,0, 0,0,1,0, x,0,0,1)
+        frame = bytes(256) + transform(0)*4 + bytes(496)
+        first = transform(1.5)*8 + transform(3)*8 + transform(0)*8 + transform(3)
+        raw = first + transform(0)*24 + transform(5)*24
+        result = caster_counts.predict(frame, raw, 72, 8)
+        self.assertEqual(result, [[[16, 2], [24, 1], [0, 0]]]*4)
+        self.assertEqual(caster_counts.predict(frame, raw, 72, 1024),
+                         [[[25, 1], [24, 1], [0, 0]]]*4)
+        # 第一组穿过右边界，第二组穿过近面，第三组在外。前三组共 10 个小组。
+        counts = caster_counts.sweep(frame, raw, 72)
+        self.assertEqual(counts["groups"], 40)
+        self.assertEqual(counts["spans"]["32"], [12, 28])
+        planes = caster_counts.projection_planes(struct.unpack("<16f", transform(0)))
+        for x, state in ((0., 1), (.75, 0), (1.25, 0), (1.26, -1)):
+            self.assertEqual(caster_counts.classify((8, [x, 0, .5], [.25]*3), planes), state)
+        with self.assertRaisesRegex(ValueError, "不可逆|正交"):
+            caster_counts.predict(bytes(1008), raw, 72, 8)
+        with self.assertRaisesRegex(ValueError, "仿射"):
+            caster_counts.predict(frame, transform(float("nan")) + raw[64:], 72, 8)
+
+    def test_interleaved_probe_agrees_across_durations_and_programs(self):
+        root = EVIDENCE / "interleaved-casters"
+        short = root / "ij-pair.jsonl"
+        programs = json.loads(short.read_text().splitlines()[0])["binaries"]
+        layers = json.loads((root / "ix-issue.jsonl").read_text().splitlines()[0])["layers"]
+        for version, culled in (("ix", 12049), ("ij", 67795)):
+            probe = root / f"{version}-issue.jsonl"
+            view = json.loads((root / f"{version}-view.jsonl").read_text().splitlines()[3])
+            self.assertEqual(coast_probe.compare(probe, short), [(100, 8, [], []), (6000, 8, [], [])])
+            for frames, line in zip((100, 6000), probe.read_text().splitlines(), strict=True):
+                row = json.loads(line)
+                self.assertEqual(row["key"], "1024-3")
+                self.assertEqual(row["program"], f"grid-{version}")
+                self.assertEqual(row["sha256"], programs[row["program"]])
+                self.assertEqual(row["planes"], view["planes"])
+                self.assertEqual(row["layers"], layers)
+                cascade_views.work(row["shadow_work"], "interleaved", 24336, frames, [12, culled])
+
+    def test_caster_span_counts_match_raw_sources(self):
+        root = EVIDENCE / "interleaved-casters"
+        records = list(map(json.loads, (root / "ik-sweep.jsonl").read_text().splitlines()))
+        self.assertEqual(len(records), 12)
+        totals = {
+            "interleaved": (12172, "32", [6572, 6572, 6568, 6568]),
+            "terraces": (12172, "256", [768]*4),
+            "coast": (3043, "512", [112]*4),
+        }
+        for i, (layout, (groups, best, expected)) in enumerate(totals.items()):
+            prefix = "ik" if layout == "interleaved" else f"ik-{layout}"
+            views = (root / f"{prefix}-view.jsonl").read_text().splitlines()
+            block = records[4*i:4*i+4]
+            for row, view, value in zip(block, map(json.loads, views), expected, strict=True):
+                self.assertEqual((row["program"], row["key"], row["layout"]),
+                                 (view["sha256"], view["key"], layout))
+                self.assertEqual(row["source"], {k: view["planes"][k] for k in ("frame", "casters")})
+                self.assertEqual(row["groups"], groups)
+                self.assertEqual(list(map(int, row["spans"])), list(caster_counts.SPANS))
+                sizes = {k: sum(v) for k, v in row["spans"].items()}
+                self.assertEqual(min(sizes, key=sizes.get), best)
+                self.assertEqual(sizes[best], value)
+
+    def test_interleaved_probe_after_eleven_normal_captures(self):
+        root = EVIDENCE / "interleaved-casters"
+        short = root / "ik-pair.jsonl"
+        data = root / "ik-late.jsonl"
+        binary = json.loads(short.read_text().splitlines()[0])["binaries"]["grid-ik"]
+        rows = list(map(json.loads, data.read_text().splitlines()))
+        for frames, row in zip((100, 6000), rows, strict=True):
+            self.assertEqual((row["program"], row["sha256"], row["key"]), ("grid-ik", binary, "512-3"))
+            self.assertNotIn("layers", row)
+            cascade_views.work(row["shadow_work"], "interleaved", 24336, frames, [12, 67795])
+        self.assertEqual(coast_probe.compare(data, short), [(100, 8, [], []), (6000, 8, [], [])])
+        normal = json.loads((root / "ik-view.jsonl").read_text().splitlines()[3])
+        delta = json.loads((root / "ik-long-delta.json").read_text())
+        for row in rows:
+            for key in ("instances", "casters"):
+                self.assertEqual(row["planes"][key], normal["planes"][key])
+            for key, failure in delta.items():
+                self.assertEqual(row["rgba_sha256"][key], failure["hashes"][0])
 
     def test_shadow_replay_checks_the_same_binary_and_every_phase(self):
         folder = EVIDENCE / "cell-town-rigid"

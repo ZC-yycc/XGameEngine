@@ -916,6 +916,64 @@ foreach ($n in 20736,24336) {
 
 在仓库根运行 `python -B -X utf8 xgc/bench/engines/test_grid.py` 复验原始证据和失败判据。运行 `cargo test --release --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib --test static_edits` 检查边界、投射体原始序号、相机改变与空层重新出现。
 
+### 近远交错与方向光索引
+
+在 `xgc/` 执行，沿用[方向光空级联与分段投射](#方向光空级联与分段投射)的 Release 构建和独占要求。用 `8190160` 的 `grid_bench` 作为 `grid-ix.exe`，`a3e6143` 作为 `grid-ik.exe`。脚本用本节对应版本。预先测量的 `grid-ij.exe` 与后者的运行时代码一致，编译期整除检查从 `is_multiple_of` 改成取余，以满足工作区最低 Rust 版本，另更新注释和测试。两次构建的摘要与结果分开核验。
+
+先测交错基线，再分别测交错、连续平台和海岸。每档 24,336 个独立运动物体，固定三个模型、八个材质和一面接影墙。交错场景仅把分配持久 ID 的顺序从行优先改成列优先。相同逻辑格号使用相同位置、模型、材质和运动。改变排列后不能直接比较整块矩阵缓冲，`--order` 会按模型恢复接影墙、平移、基向量与外观、投射体顺序，同时检查原始记录和恢复后的摘要。以下用空目录采集。每次调用分别检查退出码。
+
+```powershell
+$surface = 'crates/xgc-render/examples/coast'
+$a = "$work/grid-ix.exe"
+$b = "$work/grid-ik.exe"
+$old = "bench/evidence/coast-cascades/ec-terraces-24336-views.jsonl"
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 bench/engines/coast_trace.py "$work/ix-before" --programs $a --count 24336 --surface $surface --device
+python -B -X utf8 bench/engines/window_shadows.py "$work/ix-long" $a --count 24336 --identical --long --surface $surface
+foreach ($scene in 'interleaved','terraces','coast') {
+  $env:XGC_GRID_LAYOUT = $scene
+  $suffix = if ($scene -eq 'interleaved') { '' } else { "-$scene" }
+  $t = "$work/ik$suffix"
+  $v = "$work/ix$suffix-view"
+  python -B -X utf8 bench/engines/cascade_views.py $v --exe $a --count 24336 --surface $surface --layout $scene
+  python -B -X utf8 bench/engines/cascade_views.py "$t-view" --exe $b --count 24336 --surface $surface --layout $scene
+  python -B -X utf8 bench/engines/window_shadows.py "$t-pair" $a $b --count 24336 --surface $surface --surface-all --identical --rounds 5
+  python -B -X utf8 bench/engines/coast_trace.py "$t-device" --programs $a $b --count 24336 --surface $surface --device
+  python -B -X utf8 bench/engines/window_shadows.py "$t-long" $b --count 24336 --surface $surface --identical --long
+  $ref = "$t-pair/samples.jsonl"
+  python -B -X utf8 bench/engines/cascade_views.py $ref --verify "$v/depth.jsonl" "$t-view/depth.jsonl"
+  python -B -X utf8 bench/engines/cascade_views.py $ref --compare "$t-device/profile.jsonl"
+  python -B -X utf8 bench/engines/coast_trace.py "$t-long/samples.jsonl" --reference $ref
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+foreach ($tag in 'ix','ik') {
+  $size = if ($tag -eq 'ix') { 1024 } else { 8 }
+  python -B -X utf8 bench/engines/cascade_views.py "$work/$tag-view/order.jsonl" --order "$work/$tag-view" $old --group-size $size
+}
+python -B -X utf8 bench/engines/cascade_views.py "$work/ik-sweep.jsonl" --sweep "$work/ik-view" "$work/ik-terraces-view" "$work/ik-coast-view"
+```
+
+[`--sweep` 离线试算](engines/caster_counts.py)先核对各姿态的帧参数和投射矩阵摘要。`groups` 为跳过全空级联后逐组判断的次数，`spans` 各档分别记录粗判段数和仍需逐组判断的次数。这里对整段判定的结果额外逐组核验，未改变运行时。
+
+用同一命令在第一次候选上只测交错布局，`ij-pair` 与 `ik-pair` 共用同一份基线和四相位对照。`ix-long` 与两次交错短测分别核对。长短测不同时保留失败，按[分层定位](#海岸阴影回读的分层定位)用 `--layers --key 1024-3 --runs 100/8 6000/8` 在同一布局复跑两端。原始差异按像素坐标和通道导出。归档见[交错实测](evidence/interleaved-casters/)，运行 `python -B -X utf8 bench/engines/test_grid.py` 复验。
+
+正式候选将诊断移至第 12 张。按实窗顺序先取 1024 和关闭阴影各四相位，再取 512 的前三个相位。保留前 11 张常规读回，检查 512 第 3 相位的五项中间结果，不追加分层重画。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 bench/engines/coast_probe.py "$work/ik-late" "$work/ik-pair/samples.jsonl" --exe $b --surface $surface --key 512-3 --runs 100/8 6000/8
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+复测两档原布局时在相同设置下各另跑 3 组五对正式短测。把各组 `samples.jsonl` 分别保存为 `ik-<布局>-repeat2.jsonl` 至 `repeat4.jsonl`，保留首批。复算首批和各次重复的配对变化与重采样区间。
+
+```powershell
+foreach ($scene in 'terraces','coast') {
+  $r = "bench/evidence/interleaved-casters/ik-$scene"
+  python -B -X utf8 bench/engines/surface_report.py --combine "$r-pair.jsonl" "$r-repeat2.jsonl" "$r-repeat3.jsonl" "$r-repeat4.jsonl"
+}
+```
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

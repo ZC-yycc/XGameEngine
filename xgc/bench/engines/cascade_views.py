@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
+import caster_counts
 import coast_probe as probe
 import coast_trace
 from stability import frame_stats
@@ -96,6 +97,84 @@ def verify(pair, paths):
     return [tuple(layer["covered"] for layer in coverage["layers"]) for _, _, coverage in reference.values()]
 
 
+def row_major(data, name, n):
+    """按逻辑行号恢复原平台的主实例与投影矩阵，包含第一个模型的接影墙。"""
+    cols, rows = shots.GRIDS[n]
+    if name not in ("instances", "casters") or len(data) != (n+1) * (96 if name == "instances" else 64):
+        raise ValueError("缺少模型、主实例或投射体")
+    groups = [[0], [], []]
+    for slot in range(n):
+        i = slot % rows * cols + slot // rows
+        groups[i % 3].append(i // 3 + int(i % 3 == 0))
+    result = bytearray(len(data))
+    offset = 0
+    for group in groups:
+        for stride in ((16, 80) if name == "instances" else (64,)):
+            for src, dst in enumerate(group):
+                a = offset + src * stride
+                b = offset + dst * stride
+                result[b:b+stride] = data[a:a+stride]
+            offset += len(group) * stride
+    return result
+
+
+def check_order(folder, reference, group_size):
+    """用完整投射平台的原始摘要交叉检查列优先探针，归档时保留重排前后的摘要。"""
+    baseline = list(map(json.loads, reference.read_text().splitlines()))
+    views = list(map(json.loads, (folder / "depth.jsonl").read_text().splitlines()))
+    result = []
+    for key, old, row in zip(KEYS, baseline, views, strict=True):
+        count = int(row["plan"].split()[0])
+        if (old["layout"] != "terraces" or row["layout"] != "interleaved"
+                or row["key"] != key or row["plan"] != shots.plan(count)
+                or any(old[k] != row[k] for k in ("plan", "device", "key", "surface_sha256",
+                                                  "coverage", "rgba_sha256"))
+                or old.get("layers") != row.get("layers")):
+            raise ValueError("交错前后的场景、图像或运动相位不同")
+        planes = dict(row["planes"])
+        base = folder / key / f"0-{row['program']}-100-8"
+        frame = (base / f"{count}-{key}.frame").read_bytes()
+        if [len(frame), hashlib.sha256(frame).hexdigest()] != planes["frame"]:
+            raise ValueError("原始光照参数与采集记录不一致")
+        for name in ("instances", "casters"):
+            raw = (base / f"{count}-{key}.{name}").read_bytes()
+            if [len(raw), hashlib.sha256(raw).hexdigest()] != planes[name]:
+                raise ValueError("交错回读字节与本次采集不匹配")
+            planes[name] = [len(raw), hashlib.sha256(row_major(raw, name, count)).hexdigest()]
+            if name == "casters":
+                layers = caster_counts.predict(frame, raw, count, group_size)
+                submitted = sum(n for layer in layers for n, _ in layer)
+                calls = sum(n > 0 for layer in layers for n, _ in layer)
+                work(row["shadow_work"], row["layout"], count, 100, [calls, 4*(count+1)-submitted])
+        if old["planes"] != planes:
+            raise ValueError("按行恢复后的投射体、实例或渲染目标不同")
+        result.append(dict(key=key, program=row["sha256"], source=row["planes"], restored=planes,
+                           group_size=group_size, layers=layers))
+    return result
+
+
+def sweep(folder):
+    """核对同次正式探针记录后再离线试算，防止混入别的布局或程序。"""
+    views = list(map(json.loads, (folder / "depth.jsonl").read_text().splitlines()))
+    first = views[0]
+    for key, row in zip(KEYS, views, strict=True):
+        n = int(row["plan"].split()[0])
+        if (key != row["key"] or row["plan"] != shots.plan(n)
+                or any(row[k] != first[k] for k in ("program", "sha256", "surface_sha256",
+                                                    "layout", "plan", "device"))):
+            raise ValueError("分段试算必须使用同一场景的四相位记录")
+        base = folder / key / f"0-{row['program']}-100-8"
+        raw = {}
+        for name in ("frame", "casters"):
+            data = (base / f"{n}-{key}.{name}").read_bytes()
+            if [len(data), hashlib.sha256(data).hexdigest()] != row["planes"][name]:
+                raise ValueError("试算数据与回读摘要不同")
+            raw[name] = data
+        counts = caster_counts.sweep(raw["frame"], raw["casters"], n)
+        yield dict(layout=row["layout"], program=row["sha256"], key=key,
+                   source={k: row["planes"][k] for k in raw}, **counts)
+
+
 def compare(pair, device):
     """用原始帧时比较五轮，另用同配置的设备探针拆出窗口等待与阴影。"""
     header, *runs = map(json.loads, pair.read_text().splitlines())
@@ -137,6 +216,9 @@ if __name__ == "__main__":
     mode.add_argument("--exe", type=Path)
     mode.add_argument("--verify", type=Path, nargs=2, help="按基线、候选传入两份 depth.jsonl")
     mode.add_argument("--compare", type=Path, help="传入同一配对的 profile.jsonl")
+    mode.add_argument("--order", type=Path, nargs=2, help="交错采集目录与原平台分层文件，输出摘要到 path")
+    mode.add_argument("--sweep", type=Path, nargs="+", help="在各采集目录按六档分段试算判定次数")
+    p.add_argument("--group-size", type=int, choices=[8, 1024], help="交错夹具离线验算的组大小")
     p.add_argument("--surface", type=Path)
     p.add_argument("--layout", choices=["coast", "terraces", "interleaved"])
     p.add_argument("--count", type=int, choices=[20736, 24336])
@@ -145,6 +227,16 @@ if __name__ == "__main__":
         if not all((args.surface, args.layout, args.count)):
             p.error("采集需要材质、布局和数量")
         capture(args.path, args.exe, args.surface, args.layout, args.count)
+    elif args.order or args.sweep:
+        if args.order:
+            if not args.group_size:
+                p.error("--order 需要明确提供 --group-size")
+            records = check_order(*args.order, args.group_size)
+        else:
+            records = [r for folder in args.sweep for r in sweep(folder)]
+        with args.path.open("x", encoding="utf8", newline="\n") as output:
+            for record in records:
+                print(json.dumps(record, separators=(",", ":")), file=output)
     elif args.compare:
         a, b = compare(args.path, args.compare).values()
         for k in ("p99_us", "acquire_ns", "gpu_ns", "cascades_ns"):
