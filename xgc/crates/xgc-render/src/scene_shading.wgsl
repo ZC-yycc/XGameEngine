@@ -110,13 +110,13 @@ fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
 
 // --- 方向光阴影 ---
 //
-// 3×3 帐篷核 PCF，中心权重大于边缘，保留小投影轮廓。
+// 硬阴影采用硬件双线性比较，保留细小投影的边缘。
 //
 // 用 `textureSampleCompareLevel` 而不是 `textureSampleCompare`：后者要走隐式导数，
 // 而它在片元主路径里，深度图没有 mip，本来也只需要 level 0。
 //
 // 软阴影（PCSS，`shadow_soft.x > 0`）与级间混合（`shadow_soft.y > 0`）都是**默认关**：
-// 关着时走下面的 3×3 PCF 与硬级间切换。
+// 关着时走下面的双线性 PCF 与硬级间切换。
 //
 // 半影估计与软化 PCF 用固定采样盘（poisson）。常量表 ⇒ 跨帧逐位确定 —— 截图
 // 确定性是硬要求（无头截图要能逐字节复现），所以这里不用任何随机数。
@@ -218,22 +218,9 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
         return vec2<f32>(sum / f32(SOFT_PCF_TAPS), 1.0);
     }
 
-    // 线性比较采样器本身有半纹素过渡。每轴使用中心更集中的 1:6:1 核，
-    // 平移小数 f 后四点权重是 (1-f, 6-5f, 1+5f, f)，两两合并后仍为四次比较采样。
-    let grid = uv * f32(textureDimensions(shadow_tex).x) - 0.5;
-    let f = fract(grid);
-    let center = floor(grid) + 0.5;
-    let a = vec2<f32>(7.0) - 6.0 * f;
-    let b = vec2<f32>(1.0) + 6.0 * f;
-    let lo = (center - (vec2<f32>(1.0) - f) / a) * texel;
-    let hi = (center + 1.0 + f / b) * texel;
-    let z = depth - bias;
-    let layer = i32(cascade);
-    let top = a.x * textureSampleCompareLevel(shadow_tex, shadow_smp, lo, layer, z)
-            + b.x * textureSampleCompareLevel(shadow_tex, shadow_smp, vec2<f32>(hi.x, lo.y), layer, z);
-    let bottom = a.x * textureSampleCompareLevel(shadow_tex, shadow_smp, vec2<f32>(lo.x, hi.y), layer, z)
-               + b.x * textureSampleCompareLevel(shadow_tex, shadow_smp, hi, layer, z);
-    return vec2<f32>((a.y * top + b.y * bottom) / 64.0, 1.0);
+    // 单次比较采样已经在相邻四个深度测试结果之间插值。额外的外圈会把窄投影摊到远处。
+    let visibility = textureSampleCompareLevel(shadow_tex, shadow_smp, uv, i32(cascade), depth - bias);
+    return vec2<f32>(visibility, 1.0);
 }
 
 // 点光阴影按主轴深度与立方体深度图比较。

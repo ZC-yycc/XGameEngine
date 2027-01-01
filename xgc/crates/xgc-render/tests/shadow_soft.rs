@@ -2,7 +2,7 @@
 //!
 //! 判据用"开 / 关两帧逐像素比较"：不手算投影，也不依赖具体机位。
 //! 软阴影的**半影**用"变暗幅度介于全亮与全暗之间"的像素数来量：硬阴影只有
-//! 一条 3×3 PCF 的窄过渡，PCSS 的过渡带明显更宽。
+//! 一条双线性 PCF 的窄过渡，PCSS 的过渡带明显更宽。
 
 use std::sync::Mutex;
 
@@ -114,7 +114,7 @@ fn darkening(baseline: &[u8], shaded: &[u8]) -> Vec<i32> {
 }
 
 /// 变暗幅度落在"过渡带"里的像素数：既不是全亮（≤5）也不是全暗（≥峰值-5）。
-/// 硬阴影只有一条 3×3 PCF 的窄边（实测 24 个像素），PCSS 的过渡明显更宽。
+/// 按当前场景的实际硬阴影边界比较，PCSS 的过渡应明显更宽。
 fn midtone_pixels(deltas: &[i32], full: i32) -> usize {
     deltas
         .iter()
@@ -187,7 +187,7 @@ fn softness_widens_the_penumbra() {
     let soft_mid = midtone_pixels(&soft_deltas, full);
     assert!(
         soft_mid > hard_mid + 32,
-        "PCSS 的过渡带必须比 3×3 PCF 宽：软 {soft_mid} vs 硬 {hard_mid}"
+        "PCSS 的过渡带必须比双线性 PCF 宽：软 {soft_mid} vs 硬 {hard_mid}"
     );
     // 影子还在、也没有把整张图糊掉：全暗像素仍占少数。
     let dark = soft_deltas.iter().filter(|&&d| d > full / 2).count();
