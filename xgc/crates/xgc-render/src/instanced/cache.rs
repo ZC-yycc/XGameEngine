@@ -3,6 +3,7 @@
 
 use super::{GpuContext, InstancedPipeline, TextureBinding};
 use crate::surface::SurfaceProgram;
+use std::sync::Arc;
 use std::thread::{Builder, JoinHandle};
 
 #[derive(Default)]
@@ -16,7 +17,7 @@ enum State {
 #[derive(Default)]
 pub(crate) struct InstanceCache {
     state: State,
-    surface: Option<SurfaceProgram>,
+    surface: Option<Arc<SurfaceProgram>>,
 }
 
 impl InstanceCache {
@@ -24,7 +25,7 @@ impl InstanceCache {
         matches!(self.state, State::Empty)
     }
 
-    pub(crate) fn custom(pipeline: InstancedPipeline, surface: SurfaceProgram) -> Self {
+    pub(crate) fn custom(pipeline: InstancedPipeline, surface: Arc<SurfaceProgram>) -> Self {
         Self {
             state: State::Ready(pipeline),
             surface: Some(surface),

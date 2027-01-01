@@ -135,6 +135,8 @@ fn png_file(root: &Path, n: u32, rgba: [u8; 4], side: u32) {
 mod helpers;
 #[path = "project_shader/plan.rs"]
 mod plan;
+#[path = "project_shader/variants.rs"]
+mod variants;
 
 #[test]
 fn linear_maps_and_normal_reach_lighting_in_one_draw() {

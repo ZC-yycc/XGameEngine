@@ -250,11 +250,15 @@ fn create_buffer(context: &GpuContext, label: &str, bytes: &[u8]) -> wgpu::Buffe
     buffer
 }
 
-pub(crate) struct SkinnedPipeline {
+pub(crate) struct SkinnedProgram {
     pipeline: wgpu::RenderPipeline,
     frame_layout: wgpu::BindGroupLayout,
     pub(crate) joints_layout: wgpu::BindGroupLayout,
     model_layout: wgpu::BindGroupLayout,
+}
+
+pub(crate) struct SkinnedPipeline {
+    pub(crate) program: std::sync::Arc<SkinnedProgram>,
     /// 逐角色 palette 并进同一张缓冲，靠 dynamic offset 分槽。
     pub(crate) palette: arena::UniformArena,
     model: arena::UniformArena,
@@ -375,17 +379,32 @@ impl GpuContext {
                 multiview: None,
                 cache: None,
             });
-        SkinnedPipeline {
-            pipeline,
-            frame_layout,
-            joints_layout,
-            model_layout,
+        SkinnedPipeline::from_program(
+            self,
+            std::sync::Arc::new(SkinnedProgram {
+                pipeline,
+                frame_layout,
+                joints_layout,
+                model_layout,
+            }),
+        )
+    }
+}
+
+impl SkinnedPipeline {
+    /// 管线可以跨材质版本共享，骨骼和模型暂存仅属于本次安装。
+    pub(crate) fn from_program(
+        context: &GpuContext,
+        program: std::sync::Arc<SkinnedProgram>,
+    ) -> Self {
+        Self {
+            program,
             palette: arena::UniformArena::new(
-                self,
+                context,
                 "xgc-skin-joints-arena",
                 MAX_JOINTS_BYTES as u64,
             ),
-            model: arena::UniformArena::new(self, "xgc-skin-model-arena", MODEL_UNIFORM_BYTES),
+            model: arena::UniformArena::new(context, "xgc-skin-model-arena", MODEL_UNIFORM_BYTES),
             model_scratch: Vec::new(),
         }
     }
@@ -444,7 +463,9 @@ impl SkinnedPipeline {
         // 逐角色 palette / model 并进两张常驻缓冲：整批只写两次、绑定组只在扩容时建，
         // 进 pass 后每条 draw 只换 dynamic offset，避免重建缓冲和绑定组。
         let palettes: Vec<&[u8]> = draws.iter().map(|draw| draw.palette).collect();
-        let mut uniform_buffers = self.palette.upload(context, &self.joints_layout, &palettes);
+        let mut uniform_buffers =
+            self.palette
+                .upload(context, &self.program.joints_layout, &palettes);
         // 打包暂存跨帧复用（只增不减，和竞技场同一条取舍）：稳态下这里不分配。
         let mut models = std::mem::take(&mut self.model_scratch);
         while models.len() < draws.len() {
@@ -460,7 +481,7 @@ impl SkinnedPipeline {
             .collect();
         uniform_buffers += self
             .model
-            .upload(context, &self.model_layout, &model_slices);
+            .upload(context, &self.program.model_layout, &model_slices);
         drop(model_slices);
         self.model_scratch = models;
         let view = request.view;
@@ -500,7 +521,7 @@ impl SkinnedPipeline {
                 timestamp_writes: context.pass_timestamps("xgc-skin-pass"),
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&self.program.pipeline);
             pass.set_bind_group(0, request.frame_bind, &[]);
             for (slot, draw) in draws.iter().enumerate() {
                 pass.set_bind_group(1, self.palette.bind(), &[self.palette.offset(slot)]);
@@ -527,7 +548,7 @@ impl SkinnedPipeline {
     }
 
     pub(crate) fn frame_layout(&self) -> &wgpu::BindGroupLayout {
-        &self.frame_layout
+        &self.program.frame_layout
     }
 }
 

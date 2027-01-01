@@ -78,7 +78,7 @@ impl Renderer {
     }
 
     fn start_material_job(&mut self, context: &GpuContext, request: Request) -> Result<(), String> {
-        let stage = self.material_stage(context);
+        let stage = self.material_stage(context)?;
         let samples = stage.samples;
         let paths = self.meshes.reader.paths.clone();
         let base = self.meshes.materials.clone();

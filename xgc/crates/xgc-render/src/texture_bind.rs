@@ -17,6 +17,7 @@ mod tests;
 /// wgpu 的这些资源类型本身不实现 `Clone`，所以不能直接 derive。
 #[derive(Clone)]
 pub struct TextureBinding {
+    device: std::sync::Weak<wgpu::Device>,
     layout: Arc<wgpu::BindGroupLayout>,
     sampler: Arc<wgpu::Sampler>,
     white_view: Arc<wgpu::TextureView>,
@@ -67,12 +68,17 @@ impl TextureBinding {
         )
         .create_view(&Default::default());
         Self {
+            device: Arc::downgrade(&context.device_handle()),
             layout: Arc::new(layout),
             sampler: Arc::new(sampler),
             white_view: Arc::new(white_view),
             mip_pipeline: Arc::default(),
             linear_mip_pipeline: Arc::default(),
         }
+    }
+
+    pub(crate) fn belongs_to(&self, context: &GpuContext) -> bool {
+        std::ptr::eq(self.device.as_ptr(), context.device())
     }
 
     pub fn layout(&self) -> &wgpu::BindGroupLayout {

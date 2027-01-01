@@ -4,14 +4,31 @@ use crate::{
     assets::Materials, instanced::InstanceCache, surface::SurfaceProgram, surface_maps::GpuMaps,
     texture_bind::TextureBinding, InstancedPipeline,
 };
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 use xgc_asset::AssetPaths;
+
+// 固定 HDR、深度和用户接口。设备和纹理布局归当前 Renderer 独占。
+// 只缓存不可变程序，避免把各版本的实例、骨骼、模型缓冲和贴图常驻。
+const MAX_VARIANTS: usize = 4;
+
+struct Entry {
+    sources: Vec<(String, String)>,
+    samples: u32,
+    program: Arc<SurfaceProgram>,
+    instances: Arc<crate::instanced::InstanceVariants>,
+    skinned: Arc<crate::skinned::SkinnedProgram>,
+}
+
+/// 后台只变更自己的顺序，成功发布时才替换渲染器的最近使用列表。
+#[derive(Clone, Default)]
+pub(super) struct Variants(Vec<Arc<Entry>>);
 
 pub(super) struct Stage {
     pub(super) samples: u32,
     host: bool,
     sources: usize,
     textures: TextureBinding,
+    variants: Variants,
     maps: Option<GpuMaps>,
     change: PipelineChange,
 }
@@ -28,18 +45,23 @@ pub(super) enum Request {
 }
 
 impl Renderer {
-    pub(super) fn material_stage(&mut self, context: &GpuContext) -> Stage {
-        Stage {
-            samples: self.scene_sample_count(context),
+    pub(super) fn material_stage(&mut self, context: &GpuContext) -> Result<Stage, String> {
+        let samples = self.scene_sample_count(context);
+        let textures = self
+            .textures
+            .get_or_insert_with(|| TextureBinding::new(context));
+        if !textures.belongs_to(context) {
+            return Err("材质更新设备已改变，请重建渲染器".into());
+        }
+        Ok(Stage {
+            samples,
             host: self.host_surface,
             sources: self.project_surfaces,
-            textures: self
-                .textures
-                .get_or_insert_with(|| TextureBinding::new(context))
-                .clone(),
+            textures: textures.clone(),
+            variants: self.surface_variants.clone(),
             maps: self.surface_maps.clone(),
             change: PipelineChange::Keep,
-        }
+        })
     }
 }
 
@@ -98,7 +120,14 @@ impl Stage {
             self.change = PipelineChange::Remove;
             return Ok(());
         }
-        let program = if recompile {
+        let hit = if recompile {
+            self.variants.0.iter().position(|v| {
+                v.samples == self.samples && v.program.maps == mapped && v.sources == next.sources
+            })
+        } else {
+            None
+        };
+        let program = if recompile && hit.is_none() {
             let start = Instant::now();
             let result = SurfaceProgram::project(&next.sources, mapped);
             stats.validate_us = start.elapsed().as_micros() as u64;
@@ -118,13 +147,23 @@ impl Stage {
         } else if !mapped {
             self.maps = None;
         }
-        if let Some(program) = program {
+        if let Some(index) = hit {
+            let entry = self.variants.0.remove(index);
+            let instances = InstancedPipeline::from_programs(entry.instances.clone());
+            self.change = PipelineChange::Replace(Box::new((
+                InstanceCache::custom(instances, entry.program.clone()),
+                SkinnedPipeline::from_program(context, entry.skinned.clone()),
+            )));
+            self.variants.0.push(entry);
+            stats.variant_hit = true;
+        } else if let Some(program) = program {
             let start = Instant::now();
-            let result = self.compile(context, "项目材质", program);
+            let result = self.compile(context, "项目材质", program, Some(&next.sources));
             stats.pipeline_us = start.elapsed().as_micros() as u64;
             result?;
-            self.sources = next.sources.len();
+            stats.variant_compiled = true;
         }
+        self.sources = next.sources.len();
         Ok(())
     }
 
@@ -133,11 +172,12 @@ impl Stage {
         context: &GpuContext,
         label: &str,
         program: SurfaceProgram,
+        sources: Option<&[(String, String)]>,
     ) -> Result<(), String> {
         let device = context.device();
         let samples = self.samples;
         let layout = self.textures.layout();
-        let pipelines = context.checked_creation(&format!("{label} 管线"), || {
+        let (instances, skinned) = context.checked_creation(&format!("{label} 管线"), || {
             let instances = InstancedPipeline::new(
                 device,
                 HDR_FORMAT,
@@ -158,12 +198,25 @@ impl Stage {
                 &program.skinned,
                 program.maps,
             );
-            Ok(Box::new((
-                InstanceCache::custom(instances, program),
-                skinned,
-            )))
+            Ok((instances, skinned))
         })?;
-        self.change = PipelineChange::Replace(pipelines);
+        let program = Arc::new(program);
+        if let Some(sources) = sources {
+            if self.variants.0.len() == MAX_VARIANTS {
+                self.variants.0.remove(0);
+            }
+            self.variants.0.push(Arc::new(Entry {
+                sources: sources.to_vec(),
+                samples,
+                program: program.clone(),
+                instances: instances.programs.clone(),
+                skinned: skinned.program.clone(),
+            }));
+        }
+        self.change = PipelineChange::Replace(Box::new((
+            InstanceCache::custom(instances, program),
+            skinned,
+        )));
         Ok(())
     }
 
@@ -177,6 +230,7 @@ impl Stage {
                 renderer.cache.instanced = instances;
                 renderer.skinned = Some((HDR_FORMAT, self.samples, skinned));
                 renderer.project_surfaces = self.sources;
+                renderer.surface_variants = self.variants;
                 renderer.surface_installations = renderer.surface_installations.wrapping_add(1);
                 renderer.surface_changed();
             }

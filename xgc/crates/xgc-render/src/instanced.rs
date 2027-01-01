@@ -23,6 +23,8 @@ use stream::{pack_group, InstanceSlot, INSTANCE_BYTES};
 // 只有不可变的编译输入和一次性初始化槽可以跨线程共享。
 // 实例字节、分组与绑定组仍由绘制线程独占，直到 set_pipeline 才需要等待编译完成。
 pub(crate) struct InstanceVariants {
+    camera_layout: wgpu::BindGroupLayout,
+    instance_layout: wgpu::BindGroupLayout,
     // 顶点法线是着色器编译常量。首次流式预取只准备已上传模型对应的那一条。
     variants: [OnceLock<wgpu::RenderPipeline>; 2],
     shader: wgpu::ShaderModule,
@@ -34,8 +36,6 @@ pub(crate) struct InstanceVariants {
 
 pub struct InstancedPipeline {
     pub(crate) programs: Arc<InstanceVariants>,
-    camera_layout: wgpu::BindGroupLayout,
-    instance_layout: wgpu::BindGroupLayout,
     /// 实例缓冲与绑定组跨帧复用（只增不减）：50k 实例每帧 4.8MB 新建 buffer/bind
     /// 是纯开销，稳态只需 `write_buffer` 覆盖。
     instance_slots: Vec<Option<InstanceSlot>>,
@@ -129,17 +129,22 @@ impl InstancedPipeline {
                 )
             });
         }
-        InstancedPipeline {
-            programs: Arc::new(InstanceVariants {
-                variants: Default::default(),
-                shader,
-                layout: pipeline_layout,
-                depth,
-                format,
-                sample_count,
-            }),
+        Self::from_programs(Arc::new(InstanceVariants {
             camera_layout,
             instance_layout,
+            variants: Default::default(),
+            shader,
+            layout: pipeline_layout,
+            depth,
+            format,
+            sample_count,
+        }))
+    }
+
+    /// 复用通过校验的两种法线管线，实例缓冲与静态槽位必须重新建立。
+    pub(crate) fn from_programs(programs: Arc<InstanceVariants>) -> Self {
+        Self {
+            programs,
             instance_slots: Vec::new(),
             scratch: Vec::new(),
             static_key: None,
@@ -446,7 +451,7 @@ impl RenderCache {
         let camera_bind = {
             create_frame_bind(
                 context,
-                &pipeline.camera_layout,
+                &pipeline.programs.camera_layout,
                 view_proj,
                 &request.lighting,
                 FrameTextures {
@@ -517,7 +522,7 @@ impl RenderCache {
                     &mut pipeline.instance_slots,
                     slot,
                     context,
-                    &pipeline.instance_layout,
+                    &pipeline.programs.instance_layout,
                     bytes,
                     positions_only,
                 );

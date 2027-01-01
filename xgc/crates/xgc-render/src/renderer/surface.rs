@@ -14,6 +14,10 @@ pub struct MaterialUpdateStats {
     pub decode_us: u64,
     pub upload_us: u64,
     pub pipeline_us: u64,
+    /// 本次项目更新切回已通过校验的整组管线。仅改参数、贴图或维持原状时两项均为假。
+    pub variant_hit: bool,
+    /// 项目更新成功创建了新的刚体和蒙皮管线。
+    pub variant_compiled: bool,
     /// 本次上传用到的解码层，包括已在后台提前解码的层。decode_us 只计当前更新线程。
     pub decoded_layers: usize,
     pub prefetched_layers: usize,
@@ -77,12 +81,12 @@ impl Renderer {
         label: &str,
         source: &str,
     ) -> Result<bool, String> {
+        let mut stage = self.material_stage(context)?;
         if self.host_surface && self.cache.instanced.source() == Some(source) {
             return Ok(false);
         }
         let program = SurfaceProgram::compile(label, source)?;
-        let mut stage = self.material_stage(context);
-        stage.compile(context, label, program)?;
+        stage.compile(context, label, program, None)?;
         stage.publish(self);
         self.host_surface = true;
         self.surface_maps = None;
@@ -117,8 +121,8 @@ impl Renderer {
             return Ok(());
         }
         self.material_stats = MaterialUpdateStats::default();
+        let mut stage = self.material_stage(context)?;
         let mut next = std::mem::take(&mut self.meshes.materials);
-        let mut stage = self.material_stage(context);
         let result = stage
             .prepare(
                 context,
@@ -159,7 +163,7 @@ impl Renderer {
         self.material_worker.cancel();
         self.map_prefetch.cancel();
         self.material_stats = MaterialUpdateStats::default();
-        let stage = self.material_stage(context);
+        let stage = self.material_stage(context)?;
         let result = stage.run(
             context,
             &self.meshes.reader.paths,

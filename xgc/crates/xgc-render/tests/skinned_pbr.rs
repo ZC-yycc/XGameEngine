@@ -99,6 +99,30 @@ fn project_material_keeps_the_same_surface_on_gpu_skin_and_rigid_meshes() {
         assert_eq!(wet, draw(&mut renderer, &skinned));
         assert_eq!(renderer.gpu_skin_mesh_count(), 1);
         assert_eq!(renderer.surface_installations(), 1);
+        // 切回旧程序时人物已经移动。等量的骨骼与刚体平移应逐像素一致。
+        let path = root.join("Shaders/Wet.wgsl");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{source}\n// 第二版")).unwrap();
+        assert!(renderer.reload_project_materials(&gpu).unwrap());
+        assert!(renderer.material_update_stats().variant_compiled);
+        assert_eq!(wet, draw(&mut renderer, &skinned));
+        let mut pose = identity();
+        pose[12] = 0.25;
+        skinned.for_each_mut::<SkeletonPose>(|_, p| {
+            p.matrices = ron::to_string(&vec![pose]).unwrap();
+        });
+        let mut mesh = None;
+        rigid.for_each::<MeshRenderer>(|key, _| mesh = Some(key));
+        rigid
+            .get_mut::<GlobalTransform>(mesh.unwrap())
+            .unwrap()
+            .position[0] = pose[12];
+        std::fs::write(&path, source).unwrap();
+        assert!(renderer.reload_project_materials(&gpu).unwrap());
+        assert!(renderer.material_update_stats().variant_hit);
+        let shifted = draw(&mut renderer, &skinned);
+        assert_ne!(wet, shifted);
+        assert_eq!(shifted, draw(&mut renderer, &rigid));
         assert_eq!(
             renderer.project_texture_bytes(),
             if folder == "examples/coast" {

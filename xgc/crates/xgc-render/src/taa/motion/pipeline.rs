@@ -53,7 +53,7 @@ impl Surface {
                     count: None,
                 }],
             });
-            let joints = &skin.unwrap().joints_layout;
+            let joints = &skin.unwrap().program.joints_layout;
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("xgc-motion-bones"),
                 bind_group_layouts: &[&camera_layout, joints, joints],

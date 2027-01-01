@@ -130,7 +130,13 @@ impl<'a> Capture<'a> {
                 .get_or_insert_with(|| {
                     UniformArena::new(gpu, "xgc-previous-bones", MAX_JOINTS_BYTES as u64)
                 })
-                .snapshot(gpu, encoder, &skin.joints_layout, &skin.palette, self.slot);
+                .snapshot(
+                    gpu,
+                    encoder,
+                    &skin.program.joints_layout,
+                    &skin.palette,
+                    self.slot,
+                );
         }
     }
 }

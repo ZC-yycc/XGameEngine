@@ -94,6 +94,7 @@ pub struct ViewTargets {
 
 pub struct Renderer {
     project_surfaces: usize,
+    surface_variants: material_stage::Variants,
     surface_maps: Option<crate::surface_maps::GpuMaps>,
     surface_installations: u64,
     material_stats: MaterialUpdateStats,
@@ -203,6 +204,7 @@ impl Renderer {
         Self {
             surface_revision: 0,
             project_surfaces: 0,
+            surface_variants: Default::default(),
             surface_maps: None,
             surface_installations: 0,
             material_stats: MaterialUpdateStats::default(),
