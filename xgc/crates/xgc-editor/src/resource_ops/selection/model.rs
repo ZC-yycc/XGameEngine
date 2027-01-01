@@ -1,5 +1,5 @@
 //! 当前模型候选独占播放时钟与投影。选择、刷新或离开时不能把上一份预览的操作投递给新模型。
-use super::{EditorState, EntityId, Picker, Preview, Selection};
+use super::{EditorState, EntityId, Preview, Selection};
 use crate::assets_ops::geometry::{self, DEFAULT_PITCH, DEFAULT_YAW, HEIGHT, WIDTH};
 use std::{sync::Arc, time::Duration};
 use xgc_render::{model_matrix, transform_point, AnimationClip, Bounds, ImageData, Mesh};
@@ -42,19 +42,10 @@ impl Selection {
     }
 }
 
-impl Picker {
-    /// 隐藏保留选择、视角和当前帧，断开旧窗口排队的时钟和拖动。
-    pub fn hide(&self, state: &mut EditorState) -> Result<(), &'static str> {
-        if let Some(session) = self
-            .active(state)?
-            .candidate
-            .as_mut()
-            .and_then(|c| c.model.as_mut())
-        {
-            session.last = None;
-            Arc::make_mut(&mut session.owner.0);
-        }
-        Ok(())
+impl Session {
+    pub(super) fn hide(&mut self) {
+        self.last = None;
+        Arc::make_mut(&mut self.owner.0);
     }
 }
 

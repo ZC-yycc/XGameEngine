@@ -875,24 +875,28 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 ## 展开脚本源码
 
-在仓库根目录设置 `RUST_TEST_THREADS=1`，`XGC_SAVE_PROJECT` 指向只读 XGame，`XGC_WINDOWS_OUTPUT` 指向工程外已创建的空目录。
+运行[阅读与挂载回归](../../crates/xgc-editor/src/resource_ops/tests/reader.rs)。在仓库根目录设置 `RUST_TEST_THREADS=1`。只跑临时工程时省略 `--include-ignored`。全组要求 `XGC_SAVE_PROJECT` 指向本树已准备的 XGame，输入只读，写回仅在测试副本进行。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored script_reader_
 ```
 
-对照三档 `source-preview`、`source-reader`、`source-find`、`source-side`、`source-max`。在 Main Camera 查找 `TARGET_NAME`，确认换到右侧时保留第二处命中，最大化再返回后无编辑。临时工程验证长行末尾、重复跳转、复制、顶层报错不执行、磁盘变更拦截和刷新后仅替换中间槽。实窗保存复验见下节。
+- 混用 CR、LFCR 和 CRLF 时，Lua 报第 4 行。原分行方式找不到这一行，现核对首字节偏移为 26。五行预览应包含第 60 行语法错误。顶层 `error` 只编译，复制所用原文须完整保留换行。
+- 长行末尾查找 `sapphire`，双向循环到第 1102 和 1104 行。检查 `İ` 展开、`K` 和 `Π` 对应的原文范围，同一行只计一次。隐藏后保留序号。旧预览曾能刷新并替换阅读中的源码，现须拒绝旧请求。当前阅读器刷新后定位新错误，文件丢失时清掉旧内容。
+- 只读 XGame 的 #35，核对 `CameraFollow.lua` 第 15、20 行，重显仍在第二处。副本另对 #16 追加两项，拒绝第 3 行语法错误，仅将中间项换成 Jumper。撤销、重做后才保存，重开后按 `paths[0]` 定位 #17。核对无断开的脚本引用，源工程文件内容和修改时间不变。
+
+UI20 接入实窗后设置工程外空目录 `XGC_WINDOWS_OUTPUT`，对照三档 `source-preview`、`source-reader`、`source-find`、`source-side`、`source-max`。在 Main Camera 查找 `TARGET_NAME`，确认换到右侧时保留第二处命中，最大化再返回后无编辑。临时工程验证长行末尾、重复跳转、复制、顶层报错不执行、磁盘变更拦截和刷新后仅替换中间槽。实窗保存复验见下节。
 
 ## 脚本挂载与切场
 
-在仓库根目录执行。交互回归检查中间项替换、追加、删除、顺序与单步派发、错误类型、重复 GUID、短路径、同一文件多次挂载、草稿和预制体反查。跨场景用例定位到第 25 项。只读预览用例检查顶层会报错的脚本、末尾语法错误、应用前的外部修改和取消后的文件快照。
+在仓库根目录检查中间项替换、追加、删除、错误类型、重复 GUID、短路径、重复挂载和预制体反查。跨场景用例定位到第 25 项。保存顺序与运行时单步派发另验。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::scripts::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- resource_ops::tests::script_ resource_ops::tests::reader:: resource_ops::tests::references:: drop_checks_script_kind
 ```
 
-三档交互需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每档在副本中为 Spinner 追加两个临时脚本，选中中间项，检查错误行高亮和禁用的应用按钮，再换成 Jumper。检查撤销、重做、保存重开和按下标定位 Bouncer。输出目录内的截图分别记录列表、语法错误、同名脚本、源码预览、替换、反查和资源面板。
+以下在 UI19 接入实窗后执行。三档交互需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每档在副本中为 Spinner 追加两个临时脚本，选中中间项，检查错误行高亮和禁用的应用按钮，再换成 Jumper。检查撤销、重做、保存重开和按下标定位 Bouncer。输出目录内的截图分别记录列表、语法错误、同名脚本、源码预览、替换、反查和资源面板。
 
 ```powershell
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path

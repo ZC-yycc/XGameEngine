@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 pub mod model;
 mod picker;
+pub mod reader;
 mod references;
 pub(crate) use references::Trail;
 pub use references::{Group, Visit};
@@ -190,6 +191,7 @@ pub struct Selection {
     world: WorldSource,
     target: Target,
     candidate: Option<Candidate>,
+    reader: Option<Box<reader::Session>>,
     query: String,
     report: References,
     group: Group,
@@ -268,6 +270,9 @@ impl Selection {
     }
 
     pub fn blocked(&self, state: &EditorState) -> Option<String> {
+        if self.reader.is_some() {
+            return Some(reader::READ_ONLY.into());
+        }
         match &self.target {
             Target::References(_) => None,
             Target::Bind(field) => field.check(state).err(),
@@ -276,9 +281,10 @@ impl Selection {
     }
 
     pub fn ready(&self) -> bool {
-        self.candidate().is_some_and(|c| {
-            c.identity.is_ok() && c.preview.as_ref().is_ok_and(|p| p.error().is_none())
-        })
+        self.reader.is_none()
+            && self.candidate().is_some_and(|c| {
+                c.identity.is_ok() && c.preview.as_ref().is_ok_and(|p| p.error().is_none())
+            })
     }
 
     fn clear(&self, state: &mut EditorState) -> Result<Change, String> {

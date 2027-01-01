@@ -1,5 +1,5 @@
 //! 选择器由编辑会话持有。隐藏控件时可以丢弃操作标识，重新显示时从同一份选择状态取回。
-use super::{Candidate, Change, Library, Picker, Selection, Target};
+use super::{reader, Candidate, Change, Library, Picker, Selection, Target};
 use crate::{authoring::ObjectDraft, AssetEntry, EditorState, WorldSource};
 use std::sync::Arc;
 
@@ -60,6 +60,7 @@ impl Picker {
             world: WorldSource::capture(state),
             target,
             candidate: None,
+            reader: None,
             query: String::new(),
             report: Default::default(),
             group: Default::default(),
@@ -99,8 +100,23 @@ impl Picker {
         &self,
         state: &'a mut EditorState,
     ) -> Result<&'a mut Selection, &'static str> {
-        self.selection(state)?;
+        if self.selection(state)?.reader.is_some() {
+            return Err(reader::READ_ONLY);
+        }
         state.resource_picker.as_deref_mut().ok_or(CLOSED)
+    }
+
+    /// 保留草稿与阅读位置。隐藏时暂停播放，断开旧窗口已排队的事件。
+    pub fn hide(&self, state: &mut EditorState) -> Result<(), &'static str> {
+        self.selection(state)?;
+        let selection = state.resource_picker.as_deref_mut().ok_or(CLOSED)?;
+        if let Some(model) = selection.candidate.as_mut().and_then(|c| c.model.as_mut()) {
+            model.hide();
+        }
+        if let Some(reader) = selection.reader.as_mut() {
+            reader.hide();
+        }
+        Ok(())
     }
 
     pub fn search(&self, state: &mut EditorState, query: &str) -> Result<(), &'static str> {
@@ -122,7 +138,7 @@ impl Picker {
         library: &Library,
         path: &str,
     ) -> Result<(), &'static str> {
-        let slot = self.selection(state)?.slot();
+        let slot = self.active(state)?.slot();
         let actual = library
             .resolve(slot, path)
             .ok_or("Choose an indexed file of the correct type.")?;
@@ -145,7 +161,16 @@ impl Picker {
         library: &Library,
         assets: &[AssetEntry],
     ) -> Result<(), &'static str> {
-        self.selection(state)?;
+        self.active(state)?;
+        Self::reload(state, library, assets)
+    }
+
+    /// 调用方已核对当前活动的选择器或阅读器。
+    pub(super) fn reload(
+        state: &mut EditorState,
+        library: &Library,
+        assets: &[AssetEntry],
+    ) -> Result<(), &'static str> {
         let mut selection = state.resource_picker.take().ok_or(CLOSED)?;
         selection.refresh_report(state, library, assets);
         if let Some(previous) = selection.candidate.take() {
@@ -155,6 +180,10 @@ impl Picker {
                 selection.slot(),
                 previous.path,
             ));
+        }
+        if selection.reader.is_some() {
+            // 刷新重新定位到新诊断。无法读取时回到预览显示错误。
+            selection.reader = selection.script_preview().map(|_| Box::default());
         }
         state.resource_picker = Some(selection);
         Ok(())
@@ -185,7 +214,7 @@ impl Picker {
         state: &mut EditorState,
         apply: impl FnOnce(&mut Selection, &mut EditorState) -> Result<Change, String>,
     ) -> Result<Change, String> {
-        self.selection(state)?;
+        self.active(state)?;
         let mut selection = state.resource_picker.take().ok_or(CLOSED)?;
         let result = apply(&mut selection, state);
         if result.is_err() {

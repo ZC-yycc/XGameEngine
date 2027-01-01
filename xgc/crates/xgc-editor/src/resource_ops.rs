@@ -267,9 +267,13 @@ impl ScriptPreview {
     pub(crate) fn read(path: &str, file: &Path) -> Result<Self, String> {
         let source = fs::read_to_string(file).map_err(|e| format!("{path}   {e}"))?;
         let error = xgc_host::check_source(path, &source).err();
-        let lines = std::iter::once(0)
-            .chain(source.match_indices('\n').map(|(i, _)| i + 1))
-            .collect();
+        // 与 Lua 的换行规则一致。两种相邻且不同的换行符只算一行，不改动原文字节。
+        let mut lines = vec![0];
+        let mut breaks = source.match_indices(['\r', '\n']).peekable();
+        while let Some((i, ch)) = breaks.next() {
+            let pair = breaks.next_if(|(j, next)| *j == i + 1 && *next != ch);
+            lines.push(i + 1 + usize::from(pair.is_some()));
+        }
         Ok(Self {
             source,
             lines,
