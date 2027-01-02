@@ -942,26 +942,23 @@ class GridTests(unittest.TestCase):
                         window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
 
     def test_moving_blocks_thread_positions_and_window_controls(self):
-        programs = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f",
-                    "grid-nt": "0f628fab61e7c8bbaf96fafa1a566ed1722a221ccbc363c5e6077d6fdfc45e5f"}
-        self.check_moving_controls("moving-blocks", programs)
-        self.check_moving_controls("batch-bounds", {"grid-ns": programs["grid-ns"],
-            "grid-nu": "23bb06d3d17f01e60318ab803f7cecd1d158ec345dbc385b910beab40cef2864"})
-
-        self.check_moving_controls("block-scratch", {"grid-ns": programs["grid-ns"],
-            "grid-nv": "3e4c321f599dd0da85bd73a9ac2469203ef88d8e398eb3651722aee1a07465d3"})
-
-        self.check_moving_controls("moving-schedule", {"grid-ns": programs["grid-ns"],
-            "grid-nw": "f0ed534ac139c62caf06fe5b8f9795e5da41bd06515f4debf17ca0b64c10bd65"})
-
-        self.check_moving_controls("moving-ranges", {"grid-ns": programs["grid-ns"],
-            "grid-nx": "4a776acea49e73c0d95d215b664e4aa0758e295533c886c0f8b5a54f6b6b4274"})
+        baseline = "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f"
+        for folder, name, sha in (
+            ("moving-blocks", "grid-nt", "0f628fab61e7c8bbaf96fafa1a566ed1722a221ccbc363c5e6077d6fdfc45e5f"),
+            ("batch-bounds", "grid-nu", "23bb06d3d17f01e60318ab803f7cecd1d158ec345dbc385b910beab40cef2864"),
+            ("block-scratch", "grid-nv", "3e4c321f599dd0da85bd73a9ac2469203ef88d8e398eb3651722aee1a07465d3"),
+            ("moving-schedule", "grid-nw", "f0ed534ac139c62caf06fe5b8f9795e5da41bd06515f4debf17ca0b64c10bd65"),
+            ("moving-ranges", "grid-nx", "4a776acea49e73c0d95d215b664e4aa0758e295533c886c0f8b5a54f6b6b4274"),
+            ("rigid-stream", "grid-ny", "40e366671f7db634effa109ad81acca558971462b62e27abba711db8b1375ae8"),
+        ):
+            with self.subTest(folder=folder):
+                self.check_moving_controls(folder, {"grid-ns": baseline, name: sha})
 
     def check_moving_controls(self, folder, programs):
         previous = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122"}
         images = {}
         for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
-            both_orders = folder == "moving-blocks"
+            both_orders = folder in ("moving-blocks", "rigid-stream")
             if not both_orders and n not in (100000, 200000):
                 continue
             orders = [("control", list(programs))]
@@ -1002,23 +999,27 @@ class GridTests(unittest.TestCase):
                         list(frame_phases.thread_spans(dict(s, thread=wrong)))
 
     def test_moving_blocks_match_320_full_frames_with_history(self):
-        row = json.loads((EVIDENCE/"moving-blocks/motion.jsonl").read_text())
-        self.assertEqual(row["binary"], "8642b9f2c0577fb47ddde773e9cdfe5ea424491bf1c7ea7711cf53afeb0aa54b")
-        staged = json.loads((EVIDENCE/"batch-bounds/motion.jsonl").read_text())
-        self.assertEqual(staged["binary"], "b54a8285dae64f393bcdd9ea4358939f0b07e8b6ae9f3279c69096f56828a961")
-        current = json.loads((EVIDENCE/"block-scratch/motion.jsonl").read_text())
-        self.assertEqual(current["binary"], "aba1785bb4ddbed42072ea898c592166750964ec21bbfd8995ba33b89578e084")
-        final = json.loads((EVIDENCE/"moving-schedule/motion.jsonl").read_text())
-        self.assertEqual(final["binary"], "2d9dd000b7c49e898a94e568f392f1807f2afc59e7234cf789ba10c95cf7a4a9")
-        fixed = json.loads((EVIDENCE/"moving-ranges/motion.jsonl").read_text())
-        self.assertEqual(fixed["binary"], "aca40a5bc75ca7753a64ede21f43344edc0ea01c983c5b3ea4a9ee28d4bbc518")
-        self.check_moving_frames(row)
-        for capture in (staged, current, final, fixed):
-            self.check_moving_frames(capture)
-            self.assertEqual(row["images"], capture["images"])
-            # 实际工作线程数由调度器决定。除此以外，逐帧工作量也须相同。
-            for a, b in zip(row["work"], capture["work"], strict=True):
-                self.assertEqual(a[:13] + a[14:], b[:13] + b[14:])
+        binaries = {
+            "moving-blocks": "8642b9f2c0577fb47ddde773e9cdfe5ea424491bf1c7ea7711cf53afeb0aa54b",
+            "batch-bounds": "b54a8285dae64f393bcdd9ea4358939f0b07e8b6ae9f3279c69096f56828a961",
+            "block-scratch": "aba1785bb4ddbed42072ea898c592166750964ec21bbfd8995ba33b89578e084",
+            "moving-schedule": "2d9dd000b7c49e898a94e568f392f1807f2afc59e7234cf789ba10c95cf7a4a9",
+            "moving-ranges": "aca40a5bc75ca7753a64ede21f43344edc0ea01c983c5b3ea4a9ee28d4bbc518",
+            "rigid-stream": "0a017e69db2d9cf46cb67fbccdb777cca29dfb13132d793315eb69582b580710",
+        }
+        reference = None
+        for folder, sha in binaries.items():
+            with self.subTest(folder=folder):
+                capture = json.loads((EVIDENCE/f"{folder}/motion.jsonl").read_text())
+                self.assertEqual(capture["binary"], sha)
+                self.check_moving_frames(capture)
+                if reference is None:
+                    reference = capture
+                    continue
+                self.assertEqual(reference["images"], capture["images"])
+                # 实际工作线程数由调度器决定。除此以外，逐帧工作量也须相同。
+                for prior, step in zip(reference["work"], capture["work"], strict=True):
+                    self.assertEqual(prior[:13] + prior[14:], step[:13] + step[14:])
 
     def check_moving_frames(self, row):
         self.assertIn("Vulkan", row["device"])
@@ -1041,6 +1042,35 @@ class GridTests(unittest.TestCase):
         for index in (9, 10, 11):
             self.assertGreater(len({step[index] for step in row["work"]}), 1)
 
+
+    def test_moving_blocks_full_and_turning_windows(self):
+        root = EVIDENCE / "rigid-stream"
+        programs = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f",
+                    "grid-ny": "40e366671f7db634effa109ad81acca558971462b62e27abba711db8b1375ae8"}
+        for n in (24336, 32768):
+            for layout, old in (("interleaved", "wide-long"), ("turn", "after")):
+                _, image, passed = map(json.loads, (EVIDENCE/f"turn-camera/{old}-{n}.jsonl").read_text().splitlines())
+                short = f"{layout}-{n}"
+                long = f"{layout}-long-{n}"
+                coast_trace.verify_replay(root/f"{short}.jsonl", root/f"{long}.jsonl")
+                for tag, names, rounds, frames in ((short, list(programs), 5, 100), (long, ["grid-ny"], 1, 6000)):
+                    hashes = {k: programs[k] for k in names}
+                    a, b, _ = self.check_shadow_windows(f"rigid-stream/{tag}", names, hashes, n,
+                        rounds, "coast", frames=frames, surface_all=rounds == 5)
+                    self.assertEqual((a, b), (image["rgba_sha256"], image["rgba_sha256"]))
+                    head, *rows = map(json.loads, (root/f"{tag}.jsonl").read_text().splitlines())
+                    self.assertEqual((head["layout"], head["extent"]), (layout, "1920x1080"))
+                    for row in rows:
+                        if "round" not in row:
+                            continue
+                        window_shadows.check_cascades(layout, row["shadow_work"], n, frames)
+                        if layout == "turn":
+                            window_shadows.check_camera(row["camera_culled"], n, frames)
+                        for key in (["shadow_work", "camera_culled"] if layout == "turn" else ["shadow_work"]):
+                            reference = passed[key]
+                            if frames == 100:
+                                reference = reference[:124] + reference[-16:]
+                            self.assertEqual(row[key], reference)
 
     def test_moving_blocks_fourth_shadow_layer(self):
         root = EVIDENCE / "moving-blocks"

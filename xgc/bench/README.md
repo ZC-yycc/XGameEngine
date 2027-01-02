@@ -1777,21 +1777,37 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 用 Window 运行 `python -B -X utf8 "$eng/instance_replay.py" "$dir/temporal" $motion`，保存 320 帧的全量、默认和八线程 RGBA 与可见性。读回任务只验画面。仓库保留摘要、工作量和原始计时，原图及回放输入在本机。用 Cpu 运行 `python -B -X utf8 xgc/bench/engines/test_grid.py -k test_moving_blocks` 复核。
 
-### 每 128 行合并当前范围
+### 如何复核分组实验
 
-[第二版实窗与回放](evidence/batch-bounds/)仍用 `4815a49` 作基线。第一版 `d99f504` 用于定位单线程回退。按上节方法编译第二版作 `grid-nu.exe`，用新目录重跑10 万与 20 万单模型的第一组五对、候选长测和 320 帧运动。分段仅取第二版的 10 万与 20 万，对照第一组中保存的基线。两档分开计时。因单线程仍有回退，停止扩大这版的测试范围。用上节的 Cpu 命令复核两版计时和逐帧画面。
+所有版本共用 `4815a49` 的实窗程序 `grid-ns.exe` 作基线。根据下表的提交分别编译，替换上节的 `$b` 和 `$motion`，每版都用新目录。四档表示 10 万、17.5 万、20 万和 25 万的正反向两组。两档表示只测默认 10 万和八线程 20 万的首组五对及候选 6,000 帧。六版均取这两档的独立分段和 320 帧运动。第一版另留基线分段与第四级阴影回放。
 
-### 按块复用当前帧范围
+| 版本 | 单模型 | 程序和记录 | 复核内容 |
+|---|---|---|---|
+| `d99f504` | 四档 | [grid-nt](evidence/moving-blocks/) | 逐行直接建组 |
+| `731bb17` | 两档 | [grid-nu](evidence/batch-bounds/) | 每 128 行暂存合并 |
+| `ebc3015` | 两档 | [grid-nv](evidence/block-scratch/) | 每块保留世界盒 |
+| `0ce2358` | 两档 | [grid-nw](evidence/moving-schedule/) | 单线程顺序追加，八线程直接分组 |
+| `36cedd0` | 两档 | [grid-nx](evidence/moving-ranges/) | 单线程定长切片写入 |
+| 本节提交 | 四档 | [grid-ny](evidence/rigid-stream/) | 内联行变换，复跑两档海岸 |
 
-[第三版原始记录](evidence/block-scratch/)按本节方法，将 `$b` 改成本版 `grid-nv.exe`，仍用 `4815a49` 作 `$a`。测默认 10 万、八线程 20 万各五对、候选 6,000 帧与相同的分段诊断，重跑 320 帧运动。分段只记录本版程序。八线程未保留第一版的收益，保留这两档作为对照。
+### 刚体行更新的最终对照
 
-### 按单线程与并行调度复测分组
+[最终候选原始记录](evidence/rigid-stream/)按本节方法，将 `$b` 改成本版 `grid-ny.exe`，仍用 `4815a49` 作 `$a`。重跑四档正反向、两档分段和 320 帧运动。分段脚本的程序列表只保留 `[b]`。额外测多模型交错海岸横移和转向。以下在仓库根用独立新目录、按 Measure 独占运行。
 
-[最终候选原始记录](evidence/moving-schedule/)按本节方法，将 `$b` 改成本版 `grid-nw.exe`，仍用 `4815a49` 作 `$a`。复测第三版同样的两档五对、候选长测、分段与运动画面。默认单线程仍有回退。
+```powershell
+foreach ($layout in 'interleaved','turn') {
+    $env:XGC_GRID_LAYOUT = $layout
+    foreach ($n in 32768,24336) {
+        $pair = "$dir/$layout-$n"
+        python -B -X utf8 "$eng/window_shadows.py" $pair $a $b --identical --surface-all --count $n --surface $surface --extent 1920x1080
+        python -B -X utf8 "$eng/window_shadows.py" "$pair/long" $b --long --identical --count $n --surface $surface --extent 1920x1080
+        python -B -X utf8 "$eng/coast_trace.py" "$pair/long/samples.jsonl" --reference "$pair/samples.jsonl"
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
 
-### 单线程定长切片与并行直接分组
-
-[最终候选原始记录](evidence/moving-ranges/)按本节方法，将 `$b` 改成本版 `grid-nx.exe`，仍用 `4815a49` 作 `$a`。复测上版两档各五对、长测、分段和 320 帧运动。
+在 Cpu 锁下复核 `python -B -X utf8 xgc/bench/engines/test_grid.py -k test_moving_blocks`。运动序列六版只允许活动线程数不同。海岸要求短测与长测在重合相位的投影与颜色一致，转向时额外逐步核对主相机剔除数。
 
 ## 转向海岸与多模型相机剔除
 

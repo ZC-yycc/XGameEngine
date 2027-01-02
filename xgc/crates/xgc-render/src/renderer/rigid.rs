@@ -20,6 +20,40 @@ pub(super) struct Shape {
 }
 
 impl Shape {
+    // 串行与并行循环共用同一行更新。让编译器在写入点直接使用当前矩阵和盒子。
+    #[inline(always)]
+    fn write_instance(
+        &mut self,
+        tr: &GlobalTransform,
+        item: &mut crate::draw::DrawItem,
+        streams: (&mut [u8], &mut [u8]),
+        project: &InstanceBounds,
+        first: bool,
+        changed_basis: &mut bool,
+    ) -> Option<Bounds> {
+        let (position, record) = streams;
+        let rotation = tr.rotation.map(f32::to_bits);
+        let scale = tr.scale.map(f32::to_bits);
+        if first || self.rotation != rotation || self.scale != scale {
+            item.transform = model_matrix(tr);
+            let mut basis = item.transform;
+            basis[12..15].fill(0.0);
+            *self = Shape {
+                rotation,
+                scale,
+                origin: project.transform(basis),
+            };
+            pack_instance(position, record, item);
+            *changed_basis = true;
+        } else {
+            item.transform[12..15].copy_from_slice(&tr.position);
+            for (word, x) in position.chunks_exact_mut(4).zip(tr.position) {
+                word.copy_from_slice(&x.to_le_bytes());
+            }
+        }
+        self.translated(tr.position)
+    }
+
     fn translated(&self, position: [f32; 3]) -> Option<Bounds> {
         let mut b = self.origin?;
         for (i, offset) in position.into_iter().enumerate() {
@@ -188,33 +222,6 @@ impl StaticDrawCache {
                 workers.mark();
             }
             let mut changed_basis = false;
-            let mut write = |item: &mut crate::draw::DrawItem,
-                             &(group, row): &(u32, u32),
-                             shape: &mut Shape,
-                             position: &mut [u8],
-                             record: &mut [u8]| {
-                let tr = &transforms[group as usize][row as usize];
-                let rotation = tr.rotation.map(f32::to_bits);
-                let scale = tr.scale.map(f32::to_bits);
-                if first || shape.rotation != rotation || shape.scale != scale {
-                    item.transform = model_matrix(tr);
-                    let mut basis = item.transform;
-                    basis[12..15].fill(0.0);
-                    *shape = Shape {
-                        rotation,
-                        scale,
-                        origin: project.transform(basis),
-                    };
-                    pack_instance(position, record, item);
-                    changed_basis = true;
-                } else {
-                    item.transform[12..15].copy_from_slice(&tr.position);
-                    for (word, x) in position.chunks_exact_mut(4).zip(tr.position) {
-                        word.copy_from_slice(&x.to_le_bytes());
-                    }
-                }
-                shape.translated(tr.position)
-            };
             if pool.is_some() {
                 let records = chunk
                     .items
@@ -223,21 +230,38 @@ impl StaticDrawCache {
                     .zip(chunk.shapes)
                     .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
                     .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES));
-                block.build_parallel(records.map(|((((item, row), shape), position), record)| {
-                    write(item, row, shape, position, record)
-                }));
+                block.build_parallel(records.map(
+                    |((((item, &(group, row)), shape), position), record)| {
+                        shape.write_instance(
+                            &transforms[group as usize][row as usize],
+                            item,
+                            (position, record),
+                            &project,
+                            first,
+                            &mut changed_basis,
+                        )
+                    },
+                ));
             } else {
+                let rows = block.rows.clone();
                 block.build_serial(|boxes| {
-                    for (((((item, row), bounds), shape), position), record) in chunk
+                    for (((((item, &(group, row)), bounds), shape), position), record) in chunk
                         .items
                         .iter_mut()
-                        .zip(&self.rows)
+                        .zip(&self.rows[rows])
                         .zip(boxes)
                         .zip(chunk.shapes)
                         .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
                         .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES))
                     {
-                        *bounds = write(item, row, shape, position, record);
+                        *bounds = shape.write_instance(
+                            &transforms[group as usize][row as usize],
+                            item,
+                            (position, record),
+                            &project,
+                            first,
+                            &mut changed_basis,
+                        );
                     }
                 });
             }
