@@ -9,6 +9,7 @@ from statistics import median
 from unittest.mock import patch
 
 import cell_commit
+import cell_history
 import cell_journey
 import cell_motion
 import cell_packages
@@ -79,6 +80,50 @@ ANCHORED = CELL_SHADERS["bb3d14593b288feb04e1617c6214f5747442afd7"]
 
 
 class GridTests(unittest.TestCase):
+    def test_cell_history_trials(self):
+        folder = EVIDENCE / "cell-history"
+        baseline = folder / "baseline.jsonl"
+        headers = []
+        for run in (folder, folder / "departures"):
+            groups = cell_history.verify(run, baseline)
+            if run != folder:
+                for mode in ("reference", "drive"):
+                    self.assertTrue((run / f"{mode}.jsonl").is_file())
+                for mode in ("empty", "single"):
+                    self.assertEqual(list(map(len, groups.pop(mode))), [20, 20])
+            self.assertEqual(set(groups), set(cell_history.COUNTS))
+            for before, after in groups.values():
+                self.assertEqual((len(before), len(after)), (10, 10))
+            with (run / "forward.jsonl").open(encoding="utf8") as raw:
+                header = json.loads(next(raw))
+                headers.append(header)
+                row = next(r for r in map(json.loads, raw) if r["edits"] == 10000)
+        self.assertEqual(headers[0], dict(header, binaries=headers[0]["binaries"]))
+        self.assertEqual(headers[0]["binaries"][0], header["binaries"][0])
+        self.assertNotEqual(headers[0]["binaries"][1], header["binaries"][1])
+        with (EVIDENCE / "cells-borrow.jsonl").open(encoding="utf8") as raw:
+            old = json.loads(next(raw))
+            self.assertEqual(header["index_sha256"], old["index_sha256"])
+            self.assertEqual(header["cells"], old["cells"])
+            self.assertEqual(row["source"], json.loads(next(raw))["source"])
+        with (folder / "departures" / "drive.jsonl").open(encoding="utf8") as raw:
+            next(raw)
+            drive = json.loads(next(raw))
+            drive["starts"][1] = 0
+            with self.assertRaises(AssertionError):
+                cell_history.paced(drive)
+        sizes = {(x, z): n for x, z, n in header["cells"]}
+        for field in ("removed", "changed", "cells"):
+            wrong = dict(row, history=dict(row["history"], **{field: row["history"][field] - 1}))
+            with self.assertRaises(AssertionError):
+                cell_history.check_history(wrong, sizes, 10000)
+        row["events"][1][3] -= 1
+        with self.assertRaises(AssertionError):
+            cell_history.check_history(row, sizes, 10000)
+        row["commits"][1]["append_ns"] = row["events"][1][5] + 1
+        with self.assertRaises(AssertionError):
+            cell_history.measure(row)
+
     def test_cell_progress_trials(self):
         path = EVIDENCE / "cells-batch.jsonl"
         meta, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())

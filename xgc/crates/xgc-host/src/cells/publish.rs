@@ -47,13 +47,7 @@ impl Loaded {
             return Ok(self);
         }
         let cell = file.cell;
-        let owns = |id: EntityId| file.range().contains(&id.raw());
-        let needs = progress
-            .changed
-            .iter()
-            .any(|(&id, c)| owns(id) || c.saved.cell == cell)
-            || progress.removed.iter().any(|&id| owns(id));
-        if !needs {
+        if !progress.affects(file) {
             return Ok(self);
         }
         let mut data = self.prepared.world().world_data();
@@ -62,11 +56,11 @@ impl Loaded {
                 && !held.contains(&e.id)
                 && progress.owner(e.id, cell) == cell
         });
-        for (&id, c) in &progress.changed {
-            if c.saved.cell != cell || owns(id) || held.contains(&id) {
+        for id in progress.arrivals(cell) {
+            if held.contains(&id) {
                 continue;
             }
-            let template = c
+            let template = progress.changed[&id]
                 .template
                 .as_deref()
                 .ok_or_else(|| format!("迁移至 {cell:?} 的实体 {id} 缺少源定义"))?;
@@ -175,9 +169,11 @@ impl CellStream {
         sim: &mut Simulation,
         next: WorldCell,
         incoming: BTreeMap<WorldCell, Loaded>,
-        progress: Progress,
-        restoring: bool,
+        progress: &Progress,
+        departures: Option<&BTreeSet<WorldCell>>,
     ) -> Result<[f32; 3], String> {
+        // 读档没有捕获常驻变更，必须全量核对并替换。普通切换复用刚才的捕获结果。
+        let restoring = departures.is_none();
         let world = sim.world();
         let mut remove = Vec::new();
         let mut held = BTreeSet::new();
@@ -185,7 +181,7 @@ impl CellStream {
         let mut resident = 0usize;
         for (&cell, members) in &self.live {
             let leaving = restoring || !self.wanted.contains(&cell);
-            if !restoring && progress.changed.is_empty() && progress.removed.is_empty() {
+            if departures.is_some_and(|cells| !cells.contains(&cell)) {
                 if leaving {
                     remove.extend(members.iter().map(|m| (m.id, m.key)));
                 } else {
@@ -217,7 +213,7 @@ impl CellStream {
         let mut members = Vec::with_capacity(incoming.len());
         for (cell, raw) in incoming {
             let original = raw.members.len();
-            let loaded = raw.overlay(world, &self.catalog[&cell], &progress, &held)?;
+            let loaded = raw.overlay(world, &self.catalog[&cell], progress, &held)?;
             resident += loaded.members.len();
             peak += loaded.members.len().max(original);
             if peak > self.limits.entities {
@@ -239,7 +235,7 @@ impl CellStream {
             if restoring || !self.wanted.contains(cell) {
                 return false;
             }
-            if !progress.removed.is_empty() || !progress.changed.is_empty() {
+            if departures.is_some_and(|cells| cells.contains(cell)) {
                 rows.retain(|m| {
                     !progress.removed.contains(&m.id) && progress.owner(m.id, *cell) == *cell
                 });
@@ -258,7 +254,7 @@ impl CellStream {
                 m.key = key;
                 m.shift(shift);
                 if !progress.changed.is_empty() {
-                    sync |= sync_pose(world, Some(&progress), m);
+                    sync |= sync_pose(world, Some(progress), m);
                 }
             }
             self.live.insert(cell, rows);
@@ -267,7 +263,7 @@ impl CellStream {
         for (cell, mut m) in transfers {
             m.shift(transfer_shift);
             // 保留句柄时 Rapier 不会重新建体。位置可能刚由玩法改写，不能只平移旧碰撞体。
-            sync |= sync_pose(world, Some(&progress), &m);
+            sync |= sync_pose(world, Some(progress), &m);
             let rows = self.live.get_mut(&cell).expect("迁移目标已装入");
             let index = rows.partition_point(|row| row.id < m.id);
             rows.insert(index, m);
@@ -277,7 +273,6 @@ impl CellStream {
         }
         debug_assert!(resident <= peak);
         self.stats.peak_entities = self.stats.peak_entities.max(peak);
-        self.progress = progress;
         Ok(exchange.shift)
     }
 }

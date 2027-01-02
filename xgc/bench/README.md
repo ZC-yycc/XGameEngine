@@ -455,6 +455,32 @@ python -B -X utf8 bench/engines/cell_motion.py
 
 独占回归在 Measure 内设置 `RUST_TEST_THREADS=1`，运行 `cargo test --locked --release -p xgc-host -p xgc-sim --features xgc-host/window-input,xgc-host/window-audio --test scene_idle --test hierarchy_grid -- --ignored --nocapture`。层级复测使用同次编译得到的 `hierarchy_grid` 可执行文件，参数为 `--ignored --nocapture --test-threads=1`，连续启动十次。校验二进制摘要与每轮世界哈希，按每轮 100 个值中的第 99 小值统计。
 
+### 一万条休眠进度与跨区移动
+
+[实测与取舍](../../Docs/决策记录.md#一万条休眠进度与跨区移动) · [原生行驶与回访](../crates/xgc-host/examples/cell_route/history.rs) · [原始数据](evidence/cell-history/) · [复算和采集](engines/cell_history.py)
+
+在 `xgc/` 运行。已存记录可直接复算。第一组只改进度更新与查找，第二组还复用本步已核对的常驻名单。两组各自和同一份旧程序配对。
+
+```powershell
+python -B -X utf8 bench/engines/cell_history.py bench/evidence/cell-history
+python -B -X utf8 bench/engines/cell_history.py bench/evidence/cell-history/departures --baseline bench/evidence/cell-history/baseline.jsonl
+python -B -X utf8 bench/engines/test_grid.py GridTests.test_cell_history_trials
+```
+
+重采时在隔离工作树中用 `c4bcc13` 的运行库和本批 `xgc-host/examples/cell_route.rs`、`cell_route/` 下的样例构建对照。候选使用本批运行库和相同样例。用 `cargo build --locked --release -p xgc-host --features window-input,window-audio --example cell_route`，分别保留两份程序。执行一次 `<旧程序> <尚不存在的原生目录> make`，之后两份程序都读这个目录。测量、普通回归与窗口复核按[同机互斥](../../tools/README.md#同机验证互斥)分开。
+
+| 次序 | 在 `python -B -X utf8 bench/engines/cell_history.py <新建的空结果目录>` 后追加参数 | 记录 |
+|---|---|---|
+| 改动前 | `--root <原生目录> --before <旧程序>` | 保留 0、1、10,000 条各两轮，后半反向 |
+| 改动后 | `--root <原生目录> --programs <旧程序> <候选> --mode forward`，重复一次把模式改为 `reverse` | 两组各五对，交换程序先后和场景先后。无变更旧路线及带移动网格的 0、1、10,000 条分别比较 |
+| 单项复测 | 同上改为 `--mode empty` 或 `--mode single` | 单独测 0 条或 1 条，各 20 对 |
+| 节拍复核 | 同上改为 `--mode drive` 和 `--mode reference` | 候选、旧程序各一次 10,000 条，各 166.4 秒，逐步检查实际起步时刻、跨界等待和错过的截止时间 |
+| 画面 | 同上改为 `--mode images` | 两程序各读 0、10,000 条各八帧，离屏 320×180、三种模型、四级方向光阴影。按帧核对 RGBA 摘要和绘制数，屏蔽回读计时 |
+
+- 无变更用原山路。带移动网格时在原生目录末端按逆序选取非路面实体，每四个删除一个，其余抬高 0.5 m。起步前已实际装入并修改，最后一个被修改分区随第零步换出。每步在 X 轴移动 1 m，192～1856 m 之间往返三次。物体在提交前更新位置，沿途同一持久 ID、同一句柄。每步推进模拟、向下查路面，换区后清点实体。最终回访全部改动并比较有序分区快照。该快照只包含已发布的分区进度。
+- `stream` 包括布置和第零步，不含计时后逐区回访。`events` 只含路线上的 79 组，首装与 78 次切换分开。提交包含宿主、世界交换和物理刷新。宿主时间按同次提交减去五个内部分项计算。`frames` 还包含移动、等待、预取、模拟和射线。整步 P99 取第零步之后 9,984 步的最近秩。每轮切换 P99 等于该轮最慢的提交。无休眠的压力测量考察排队和阻塞，60 Hz 单次检查实际截止时间。
+- 总结按轮报中位与范围，配对差用每对相对变化的中位数和 10,000 次有放回抽样的 95% 区间。计时进程与画面进程分开，所有时间原值为纳秒。Windows 峰值为进程工作集采样，包含布置与回访。完整存读档另见下节。
+
 ### 分区进度与跨进程回访
 
 [版本及实测](../../Docs/决策记录.md#分区进度与跨进程回访)。从 `xgc/` 按上节分别构建四份程序，沿用同一份 256 单元的原生目录。依次比较 `37c6175` → `37f4753`、`37f4753` → `1aeb100`、`1aeb100` → `d078d5a` 的装卸实现。每次采集加 `--paired-paced`，完整节拍另外运行五次。每份配对均有十次独立进程全程、两端各八帧 GPU 读回、十次 321 步节拍对照。

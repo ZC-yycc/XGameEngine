@@ -1,6 +1,8 @@
 //! 山路分区基准。每进程从相同静态文件起步，单独回读画面，不把回读阻塞计入 CPU 对照。
 #[path = "cell_route/fixture.rs"]
 mod fixture;
+#[path = "cell_route/history.rs"]
+mod history;
 #[path = "cell_route/motion.rs"]
 mod motion;
 use fixture::{Entry, COUNT, HOME};
@@ -39,6 +41,7 @@ fn prepare(
     root: &Path,
     entries: &[Entry],
     first: WorldCell,
+    extra: usize,
 ) -> (Simulation, CellStream, xgc_base::EntityKey) {
     let mut world = World::new_in_cell(first);
     let camera = world.spawn((
@@ -70,7 +73,7 @@ fn prepare(
             workers: 3,
             slots: 12,
             source_bytes: 1_500_000,
-            entities: 12 * COUNT as usize,
+            entities: 12 * COUNT as usize + extra,
         },
     )
     .unwrap();
@@ -110,11 +113,19 @@ fn main() {
         .iter()
         .map(|r| (r.cell, r))
         .collect::<BTreeMap<_, _>>();
-    let mut steps = fixture::route();
+    let edits = args.get(3).map(|s| s.parse::<usize>().unwrap());
+    assert!(edits.is_none() || args[2] != "paced");
+    let mut steps = if edits.is_some() {
+        history::route()
+    } else {
+        fixture::route()
+    };
     if args[2] == "paced" {
         steps.truncate(321);
     }
-    let (mut sim, mut stream, camera) = prepare(root, &entries, cell(steps[0]));
+    let (mut sim, mut stream, camera) =
+        prepare(root, &entries, cell(steps[0]), usize::from(edits.is_some()));
+    let mut drive = edits.map(|n| history::Drive::seed(n, &entries, &mut sim, &mut stream));
     let mut targets = steps.iter().map(|p| cell(*p)).collect::<Vec<_>>();
     targets.dedup();
     let mut targets = targets.into_iter();
@@ -137,6 +148,11 @@ fn main() {
             starts.push(ns(start));
         }
         let begin = Instant::now();
+        if let Some(d) = &mut drive {
+            if frame != 0 {
+                d.drive(sim.world_mut(), p[0]);
+            }
+        }
         let here = cell(p);
         let changed = frame == 0 || here != sim.world().origin();
         if frame == 0 {
@@ -172,6 +188,11 @@ fn main() {
             stream.poll().unwrap();
             polls[frame] = ns(poll);
         }
+        if frame == 0 {
+            if let Some(d) = &mut drive {
+                d.drive(sim.world_mut(), p[0]);
+            }
+        }
         let point = [(p[0] % 128) as f32 + 0.25, 52., (p[1] % 128) as f32 + 0.25];
         sim.world_mut()
             .get_mut::<Transform>(camera)
@@ -195,7 +216,8 @@ fn main() {
             "第 {frame} 步"
         );
         assert!((hit.distance - 52.).abs() < 0.001);
-        assert_eq!(w.len(), (9 * COUNT + 1) as usize);
+        let extra = drive.as_ref().map_or(0, |d| d.check(w, point, &live));
+        assert_eq!(w.len(), (9 * COUNT + 1) as usize + extra);
         frames.push(elapsed);
         hits += 1;
         if changed {
@@ -222,10 +244,11 @@ fn main() {
             }
         }
     }
-    println!(
-        "{}",
-        json!({"stream":stream.stats(),"late":late,"starts":starts,"commits":commits,"polls":polls,
-            "source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),
-            "frames":frames,"events":events,"images":images,"world":sim.world().state_hash()})
-    );
+    let mut report = json!({"stream":stream.stats(),"late":late,"starts":starts,"commits":commits,"polls":polls,
+        "source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),
+        "frames":frames,"events":events,"images":images,"world":sim.world().state_hash()});
+    if let Some(d) = drive {
+        report["history"] = d.verify(&mut stream, &mut sim);
+    }
+    println!("{report}");
 }

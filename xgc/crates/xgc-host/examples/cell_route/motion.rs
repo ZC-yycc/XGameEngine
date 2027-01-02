@@ -49,7 +49,7 @@ fn traverse(
         z: a.z + i32::from(axis == 2),
     };
     let mut views = [false, true].map(|streamed| {
-        let (mut sim, mut stream, camera) = prepare(root, entries, a);
+        let (mut sim, mut stream, camera) = prepare(root, entries, a, 0);
         let mut init = near(a);
         if !streamed {
             init.extend(near(b));

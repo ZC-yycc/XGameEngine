@@ -339,6 +339,79 @@ fn revisit_keeps_deleted_child_absent() {
     assert_eq!(ray(sim.world(), 8.), Some(1));
 }
 
+#[test]
+fn failed_migration_keeps_the_last_commit_and_allows_a_retry() {
+    let map = Map::new("rollback");
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [map.file(A, 1), map.file(B, 3), map.file(C, 5)],
+        CellLimits {
+            slots: 2,
+            entities: 4,
+            ..LIMIT
+        },
+    )
+    .unwrap();
+    let key = |sim: &Simulation, id| sim.world().key(EntityId::from_raw(id)).unwrap();
+    enter(&mut stream, &mut sim, A);
+    let root = key(&sim, 1);
+    sim.world_mut().get_mut::<Transform>(root).unwrap().position[0] = 128. + 19.25;
+    enter(&mut stream, &mut sim, C);
+    let saved = stream.saved_progress();
+    assert_eq!(saved.changed.len(), 2);
+    assert!(saved.changed.iter().all(|row| row.cell == B));
+
+    // 原文两体能装入，叠加从 A 迁入的父子后才会超预算。C 的当步改动必须留给重试。
+    let local = key(&sim, 5);
+    let child = key(&sim, 6);
+    sim.world_mut()
+        .get_mut::<Transform>(local)
+        .unwrap()
+        .position[0] = -256. + 17.;
+    assert!(sim.world_mut().despawn(child));
+    stream.request(B, [B]).unwrap();
+    stream.wait_ready().unwrap();
+    assert!(stream
+        .try_commit(&mut sim)
+        .unwrap_err()
+        .contains("迁移后超出实体预算"));
+    assert_eq!(stream.saved_progress(), saved);
+    assert_eq!(sim.world().origin(), C);
+    assert_eq!(key(&sim, 5), local);
+    assert_eq!(
+        sim.world().get::<Transform>(local).unwrap().position[0],
+        -256. + 17.
+    );
+    assert!(!sim.world().is_alive(child));
+
+    // 重试前让它留在 C。失败时暂存的迁入记录不能再影响 A。
+    sim.world_mut()
+        .get_mut::<Transform>(local)
+        .unwrap()
+        .position[0] = 17.;
+    enter(&mut stream, &mut sim, A);
+    assert!(sim.world().is_empty());
+    enter(&mut stream, &mut sim, B);
+    assert_eq!(sim.world().len(), 4);
+    assert_eq!(ray(sim.world(), 19.25), Some(1));
+    let root = key(&sim, 1);
+    sim.world_mut().get_mut::<Transform>(root).unwrap().position[0] = -128. + 8.;
+    enter(&mut stream, &mut sim, B);
+    assert_eq!(sim.world().len(), 2);
+    enter(&mut stream, &mut sim, A);
+    assert_eq!(ray(sim.world(), 8.), Some(1));
+    assert_eq!(sim.world().len(), 2);
+    enter(&mut stream, &mut sim, C);
+    assert_eq!(ray(sim.world(), 17.), Some(5));
+    assert_eq!(sim.world().len(), 1);
+    assert_eq!(stream.saved_progress().removed, [6]);
+    enter(&mut stream, &mut sim, B);
+    assert_eq!(sim.world().len(), 2);
+    assert!(sim.world().key(EntityId::from_raw(1)).is_none());
+}
+
 fn enter(stream: &mut CellStream, sim: &mut Simulation, target: WorldCell) {
     stream.request(target, [target]).unwrap();
     stream.wait_ready().unwrap();

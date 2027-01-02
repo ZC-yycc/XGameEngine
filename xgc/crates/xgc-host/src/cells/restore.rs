@@ -120,8 +120,13 @@ impl CellStream {
                         }
                     }
                     if owner != cell {
+                        let source =
+                            raw.prepared.world().entity_data(id).ok_or_else(|| {
+                                format!("迁移至 {owner:?} 的实体 {id} 缺少源定义")
+                            })?;
                         Arc::get_mut(change).expect("尚未发布的分区进度").template =
-                            raw.prepared.world().entity_data(id).map(Arc::new);
+                            Some(Arc::new(source));
+                        progress.inbound.insert((owner, id));
                     }
                 }
             }
@@ -130,7 +135,8 @@ impl CellStream {
             }
         }
         self.wanted = wanted;
-        let shift = self.publish(sim, save.origin, incoming, progress, true)?;
+        let shift = self.publish(sim, save.origin, incoming, &progress, None)?;
+        self.progress = progress;
         self.stats.peak_slots = self.stats.peak_slots.max(slots);
         self.stats.peak_source_bytes = self.stats.peak_source_bytes.max(bytes);
         self.stats.peak_entities = self.stats.peak_entities.max(count);

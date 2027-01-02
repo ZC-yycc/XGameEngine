@@ -82,10 +82,26 @@ impl Loaded {
     }
 }
 
+// 只暂存当前邻域实际写回的记录。发布失败时同一个缓冲区保存撤销所需的旧值。
+#[derive(Default)]
+pub(super) struct Patch {
+    changes: Vec<(EntityId, Update)>,
+    // 捕获时已经逐一核对过句柄。只有删除或迁出才改变常驻列表。
+    pub departures: BTreeSet<WorldCell>,
+}
+
+enum Update {
+    Original,
+    Deleted,
+    Saved(Arc<Change>),
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Progress {
     pub removed: BTreeSet<EntityId>,
     pub changed: BTreeMap<EntityId, Arc<Change>>,
+    // 只索引来自其他单元的实体。按目标、持久 ID 排序，顺序与存档一致。
+    pub inbound: BTreeSet<(WorldCell, EntityId)>,
 }
 
 pub(super) struct Change {
@@ -99,9 +115,45 @@ impl Progress {
         self.changed.get(&id).map_or(fallback, |c| c.saved.cell)
     }
 
-    fn delete(&mut self, id: EntityId) {
-        self.changed.remove(&id);
-        self.removed.insert(id);
+    pub(super) fn arrivals(&self, cell: WorldCell) -> impl Iterator<Item = EntityId> + '_ {
+        self.inbound
+            .range((cell, EntityId::from_raw(0))..=(cell, EntityId::from_raw(u64::MAX)))
+            .map(|&(_, id)| id)
+    }
+
+    pub(super) fn affects(&self, file: &CellFile) -> bool {
+        let ids = file.first..EntityId::from_raw(file.range().end);
+        self.changed.range(ids.clone()).next().is_some()
+            || self.removed.range(ids).next().is_some()
+            || self.arrivals(file.cell).next().is_some()
+    }
+
+    // 每个常驻 ID 只出现一次。交换两次会同时还原进度和迁入索引。
+    pub(super) fn swap(&mut self, patch: &mut Patch) {
+        for (id, entry) in &mut patch.changes {
+            let previous = if let Some(old) = self.changed.remove(id) {
+                if old.template.is_some() {
+                    self.inbound.remove(&(old.saved.cell, *id));
+                }
+                Update::Saved(old)
+            } else if self.removed.remove(id) {
+                Update::Deleted
+            } else {
+                Update::Original
+            };
+            match std::mem::replace(entry, previous) {
+                Update::Deleted => {
+                    self.removed.insert(*id);
+                }
+                Update::Saved(change) => {
+                    if change.template.is_some() {
+                        self.inbound.insert((change.saved.cell, *id));
+                    }
+                    self.changed.insert(*id, change);
+                }
+                Update::Original => {}
+            }
+        }
     }
 }
 
@@ -126,27 +178,32 @@ impl CellStream {
     }
 
     pub(crate) fn checkpoint(&self, w: &World, vars: &SaveVars) -> Result<CellSave, String> {
-        let progress = self.capture(w, Some(vars))?;
+        let mut patch = self.capture(w, Some(vars))?;
+        let mut progress = self.progress.clone();
+        progress.swap(&mut patch);
         Ok(self.to_save(&progress))
     }
 
-    pub(super) fn capture(&self, w: &World, vars: Option<&SaveVars>) -> Result<Progress, String> {
+    pub(super) fn capture(&self, w: &World, vars: Option<&SaveVars>) -> Result<Patch, String> {
         if !self.owner.matches(w) {
             return Err("分区请求属于另一世界".into());
         }
-        let mut progress = self.progress.clone();
+        let mut patch = Patch::default();
         let poses = w.cell_poses();
         let shift = self.reference.relative_to(w.origin()).map(|v| v as f32);
         let aligned = self.reference == w.origin();
         let vars = vars.filter(|v| !v.per_entity.is_empty());
         for (&cell, members) in &self.live {
+            let prior_in_cell =
+                !self.progress.changed.is_empty() && self.progress.affects(&self.catalog[&cell]);
             for m in members {
                 let (id, key) = (m.id, m.key);
                 let Some(row) = poses(key).filter(|row| row.id == id) else {
                     if w.key(id).is_some() {
                         return Err(format!("分区 {cell:?} 实体 {id} 已换代"));
                     }
-                    progress.delete(id);
+                    patch.departures.insert(cell);
+                    patch.changes.push((id, Update::Deleted));
                     continue;
                 };
                 let pose = row.local;
@@ -170,7 +227,7 @@ impl CellStream {
                     && member.motion.is_none()
                     && member.parent.is_none()
                     && !vars.is_some_and(|v| v.per_entity.contains_key(&id))
-                    && !self.progress.changed.contains_key(&id)
+                    && (!prior_in_cell || !self.progress.changed.contains_key(&id))
                 {
                     continue;
                 }
@@ -227,6 +284,9 @@ impl CellStream {
                         "分区 {cell:?} 实体 {id} 移入了未登记单元 {owner:?}"
                     ));
                 }
+                if owner != cell {
+                    patch.departures.insert(cell);
+                }
                 let moved = !self.catalog[&owner].range().contains(&id.raw());
                 if !moved
                     && !imported
@@ -236,31 +296,36 @@ impl CellStream {
                     && state.linear_velocity == member.motion.unwrap_or([0.; 3])
                     && state.angular_velocity == [0.; 3]
                 {
-                    progress.changed.remove(&id);
+                    if prior.is_some() {
+                        patch.changes.push((id, Update::Original));
+                    }
                     continue;
                 }
                 if let Some(map) = saved_vars {
                     state.vars.clone_from(map);
                 }
                 let template = if moved {
-                    prior
-                        .and_then(|p| p.template.clone())
-                        .or_else(|| w.entity_data(id).map(Arc::new))
+                    Some(
+                        prior
+                            .and_then(|p| p.template.clone())
+                            .or_else(|| w.entity_data(id).map(Arc::new))
+                            .ok_or_else(|| format!("迁移至 {owner:?} 的实体 {id} 缺少源定义"))?,
+                    )
                 } else {
                     None
                 };
-                progress.changed.insert(
+                patch.changes.push((
                     id,
-                    Arc::new(Change {
+                    Update::Saved(Arc::new(Change {
                         saved: CellState {
                             cell: owner,
                             entity: state,
                         },
                         template,
-                    }),
-                );
+                    })),
+                ));
             }
         }
-        Ok(progress)
+        Ok(patch)
     }
 }

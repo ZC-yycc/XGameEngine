@@ -399,14 +399,22 @@ impl CellStream {
             return Ok(None);
         }
         let committing = Instant::now();
-        let progress = self.capture(sim.world(), vars)?;
+        let mut patch = self.capture(sim.world(), vars)?;
         let next = self.target.take().expect("目标已就绪");
         self.upcoming.take();
         let incoming = std::mem::take(&mut self.ready)
             .into_iter()
             .map(|(cell, raw)| raw.map(|data| (cell, data)))
             .collect::<Result<_, _>>()?;
-        let shift = self.publish(sim, next, incoming, progress, false)?;
+        // 发布期间只读候选进度。任何失败都先撤销本步变更，再交还上次成功的进度。
+        let mut progress = std::mem::take(&mut self.progress);
+        progress.swap(&mut patch);
+        let result = self.publish(sim, next, incoming, &progress, Some(&patch.departures));
+        if result.is_err() {
+            progress.swap(&mut patch);
+        }
+        self.progress = progress;
+        let shift = result?;
         self.stats.commit_ns += committing.elapsed().as_nanos() as u64;
         Ok(Some(shift))
     }

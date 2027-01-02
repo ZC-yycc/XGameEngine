@@ -44,7 +44,7 @@ FIRST = [b[0] for a, b in zip(STEPS, STEPS[1:]) if b[3] - a[3] == len(b[2])]
 REVISIT = [b[0] for a, b in zip(STEPS, STEPS[1:]) if b[3] == a[3]]
 
 
-def run(program, root, mode):
+def run(program, root, mode, *extra):
     # 工作集取 Windows 内核维护的进程峰值，进程退出时计数可能失效，留存最后的非零值。
     class Memory(ctypes.Structure):
         _fields_ = [("size", ctypes.c_uint32), ("faults", ctypes.c_uint32),
@@ -53,7 +53,7 @@ def run(program, root, mode):
     with tempfile.TemporaryFile(dir=root.parent) as raw:
         before = time.monotonic_ns()
         peak = 0
-        with subprocess.Popen([program, root, mode], stdout=raw) as proc:
+        with subprocess.Popen([program, root, mode, *extra], stdout=raw) as proc:
             while True:
                 if sys.platform == "win32":
                     info = Memory()
