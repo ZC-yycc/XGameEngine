@@ -16,6 +16,8 @@ pub(crate) struct Scan {
     models: [MeshTree; 3],
     scene: Option<Tree<Body>>,
     out: BufWriter<std::fs::File>,
+    peak_file: Option<BufWriter<std::fs::File>>,
+    tracked: Option<(u64, V)>,
 }
 
 fn color(rgba: &[u8], [x, y]: [usize; 2]) -> &[u8] {
@@ -93,6 +95,10 @@ impl Scan {
             models: meshes(),
             scene: None,
             out: BufWriter::new(std::fs::File::create_new(dir.join("scan.jsonl")).unwrap()),
+            peak_file: (n == 32768).then(|| {
+                BufWriter::new(std::fs::File::create_new(dir.join("peak.jsonl")).unwrap())
+            }),
+            tracked: None,
         }
     }
 
@@ -145,6 +151,84 @@ impl Scan {
             json!({"step":step, "camera":matrix, "views":views})
         )
         .unwrap();
+    }
+
+    // 相位零的峰值在左上为原点的 (1395,163)。同时跟踪固定屏幕像素和初次命中的模型局部点。
+    pub(crate) fn peak(
+        &mut self,
+        phase: usize,
+        world: &World,
+        planes: &RigidFrameProbe,
+        rgba: &[u8],
+    ) {
+        let size = planes.shadow_size as usize;
+        if size == 1024 {
+            self.scene = Some(objects(world));
+        }
+        let scene = self.scene.as_ref().unwrap();
+        let (camera, eye) = camera_view_projection_with_eye(world, 1920, 1080).unwrap();
+        let inverse = invert(camera).unwrap();
+        let origin = eye.map(f64::from);
+        let sight = |[x, y]: [usize; 2]| {
+            let clip = [
+                (2 * x + 1) as f64 / 1920. - 1.,
+                1. - (2 * y + 1) as f64 / 1080.,
+                0.5,
+            ];
+            Ray {
+                origin,
+                dir: sub(transform(&inverse, clip, 1.), origin),
+            }
+        };
+        let at = [1395, 163];
+        if self.tracked.is_none() {
+            assert_eq!((phase, size), (0, 1024));
+            let ray = sight(at);
+            let (index, distance, _) = hit(ray, scene, &self.models, None).unwrap();
+            let body = &scene.items[index].1;
+            self.tracked = Some((body.entity, transform(&body.inverse, ray.at(distance), 1.)));
+        }
+        let (id, local) = self.tracked.unwrap();
+        let body = &scene.items.iter().find(|(_, b)| b.entity == id).unwrap().1;
+        let position = transform(&invert(body.inverse).unwrap(), local, 1.);
+        let screen = transform(&camera, position, 1.);
+        let pixel = [
+            ((screen[0] + 1.) * 960.).floor() as usize,
+            ((1. - screen[1]) * 540.).floor() as usize,
+        ];
+        let value =
+            |j: usize| f32::from_le_bytes(planes.frame[4 * j..4 * j + 4].try_into().unwrap());
+        let mut samples = Vec::new();
+        for xy in [at, pixel] {
+            let ray = sight(xy);
+            let mut layers = Vec::new();
+            if let Some((_, distance, _)) = hit(ray, scene, &self.models, None) {
+                let point = ray.at(distance);
+                for level in 0..4 {
+                    let m = std::array::from_fn(|j| value(64 + 16 * level + j));
+                    let [x, y, z] = transform(&m, point, 1.);
+                    if x.abs() > 1. || y.abs() > 1. || !(0.0..=1.).contains(&z) {
+                        continue;
+                    }
+                    let inv = invert(m).unwrap();
+                    let taps = neighbors(&m, size, point).map(|uv| {
+                        let j = (level * size + uv[1]) * size + uv[0];
+                        let depth =
+                            f32::from_le_bytes(planes.depth[4 * j..4 * j + 4].try_into().unwrap());
+                        let beam = texel_ray(&inv, size, uv);
+                        json!({"uv":uv,"depth":depth,"hit":self.first(beam,Some(&m))})
+                    });
+                    layers.push(json!({"level":level,"taps":taps}));
+                }
+            }
+            let status = super::classify(ray, scene, &self.models, [-0.38, 0.26, 1.]);
+            samples.push(json!({"xy":xy,"rgb":color(rgba,xy),"hit":self.first(ray,None),"class":status,"layers":layers}));
+        }
+        let record = json!({"phase":phase,"size":size,"subject":id,"local":local,"position":position,
+                           "frame":&planes.frame[..576],"pixels":xgc_asset::content_digest(rgba),"samples":samples});
+        let dst = self.peak_file.as_mut().unwrap();
+        writeln!(dst, "{record}").unwrap();
+        dst.flush().unwrap();
     }
 
     pub(crate) fn depth(&mut self, step: usize, planes: &RigidFrameProbe, rgba: &[u8]) {

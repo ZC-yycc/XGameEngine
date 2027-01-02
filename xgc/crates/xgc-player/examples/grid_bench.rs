@@ -704,9 +704,14 @@ fn main() {
                 assert!(stats.directional_shadow_draw_calls <= layers * MODELS.len());
                 assert!(stats.culled_shadow_instances <= layers * stats.draws);
             } else if terraces {
-                // 每级都必须出现三种模型。远层必须保留全部物体，近层可以裁掉各模型两端。
+                // 每级必须画齐三种模型。连续平台的远级也可能排除整组画外投射体。
                 assert_eq!(stats.directional_shadow_draw_calls, layers * MODELS.len());
-                assert!(stats.culled_shadow_instances <= layers.saturating_sub(1) * stats.draws);
+                let partial = if interleaved {
+                    layers.saturating_sub(1)
+                } else {
+                    layers
+                };
+                assert!(stats.culled_shadow_instances <= partial * (stats.draws - MODELS.len()));
             } else {
                 let skipped = stats.culled_shadow_instances / stats.draws;
                 assert_eq!(stats.culled_shadow_instances, skipped * stats.draws);
@@ -806,6 +811,33 @@ fn main() {
                     .unwrap();
                 if mixed {
                     fs::write(dir.join(format!("{n}-{size}-{f}.rgba")), &pixels).unwrap();
+                }
+                // 固定相位与连续转向序列不是同一姿态。只在独立几何复核中取原峰值的三档深度。
+                if let Some(check) = scan.as_mut().filter(|_| n == 32768 && size == 1024) {
+                    for resolution in [1024, 2048, 4096] {
+                        world.set_environment(mixed_light(resolution));
+                        let (_, planes) = renderer
+                            .probe_rigid_game(&gpu, &target.texture, &world, &text)
+                            .unwrap();
+                        assert_eq!(planes.shadow_size, resolution);
+                        let rgba = gpu
+                            .read_texture_rgba8(&target.texture, width, height)
+                            .unwrap();
+                        if resolution == size {
+                            assert!(pixels == rgba, "相位零组的探针改变画面");
+                        }
+                        check.peak(f, &world, &planes, &rgba);
+                    }
+                    world.set_environment(mixed_light(size));
+                    renderer
+                        .render_game(&gpu, &target.texture, &world, &text)
+                        .unwrap();
+                    assert!(
+                        pixels
+                            == gpu
+                                .read_texture_rgba8(&target.texture, width, height)
+                                .unwrap()
+                    );
                 }
                 if frame == end {
                     let mut encoder = png::Encoder::new(

@@ -45,6 +45,7 @@ import town_shadow
 import coast_trace
 import coast_power
 import coast_sizes
+import coast_cycle
 import receiver_motion
 import coast_turn
 import wall_scan
@@ -2207,6 +2208,221 @@ class GridTests(unittest.TestCase):
         samples.pop(0)
         with self.assertRaisesRegex(ValueError, "覆盖"):
             periods()
+
+    @staticmethod
+    def cycle_programs():
+        root = EVIDENCE/"coast-cycle"
+        names = ["grid-on", "grid-oo", "grid-op"]
+        binaries = dict(zip(names, [
+            "8628d984cc63eeabaca2728439899446a66a4074c5e8937dac62f6b3f737fda6",
+            "36afe759359f02929fc5ec9a428ef02cc88b3984d2cd2133d76bd45d2642aaa9",
+            "53ec9e5da5f06bfe8bab4dc4eae7788175ba5608721ef14e916c570389a770ff",
+        ], strict=True))
+        return root, names, binaries
+
+    def test_coast_cycle_groups_preserve_shadows_and_visible_pixels(self):
+        root, names, binaries = self.cycle_programs()
+        ref = EVIDENCE/"coast-receivers"
+        read = wall_filter.read_lines
+        for count, size in ((24336, 2048), (32768, 1024)):
+            original = read(ref/f"scan-{count}.jsonl")
+            by_side = {names[0]: original[0]}
+            for leaf, side in ((4, names[1]), (2, names[2])):
+                key = side.removeprefix("grid-")
+                capture = read(root/f"{key}-{count}.jsonl")
+                groups = read(root/f"{key}-cpu.jsonl")
+                changes = coast_cycle.motion(original, capture, groups, count, leaf)
+                self.assertEqual(len(changes), 240)
+                self.assertGreater(min(row[1] for row in changes), 0)
+                self.assertEqual((capture[0]["side"], capture[0]["binary"]),(side, binaries[side]))
+                by_side[side] = capture[0]
+            coast_cycle.compare_work(by_side[names[1]], by_side[names[2]], count, 240)
+            for tag, order in (("a", names), ("b", [names[2], names[0], names[1]])):
+                file = f"{tag}-{count}"
+                path = root/f"{file}.jsonl"
+                data = coast_cycle.trials(path, names)
+                self.assertEqual(list(data), order)
+                self.check_shadow_windows(f"coast-cycle/{file}", order, binaries, count, 5, "coast",
+                                          frames=240, surface_all=True, resolution=size)
+                for side, samples in data.items():
+                    r = samples[0]
+                    self.assertEqual(r["camera_culled"], by_side[side]["camera_culled"])
+                    if size == 1024:
+                        self.assertEqual(r["shadow_work"], by_side[side]["shadow_work"])
+                    else:
+                        self.assertEqual(r["shadow_work"][-16:], by_side[side]["shadow_work"][-16:])
+                previous = ref/("long-grid-on-turn-32768.jsonl" if count == 32768 else
+                                "long-grid-on-turn-24336-2048.jsonl")
+                self.assertEqual(sum(coast_trace.verify_replay(path, previous)), 0)
+            if count == 32768:
+                for tag, order in [("device4", names[:2]), ("device2", [names[2], names[0]])]:
+                    file = f"{tag}-{count}"
+                    path = root/f"{file}.jsonl"
+                    traced = coast_cycle.trials(path, sorted(order, key=names.index))
+                    self.assertEqual(list(traced), order)
+                    self.assertEqual({s: binaries[s] for s in order}, read(path)[0]["binaries"])
+                    for side in order:
+                        self.assertEqual(traced[side][0]["shadow_work"], by_side[side]["shadow_work"])
+                        self.assertEqual(traced[side][0]["camera_culled"], by_side[side]["camera_culled"])
+                    self.assertTrue(all(len(r) == 5 for r in coast_cycle.depth_report(path).values()))
+
+    def test_coast_cycle_long_and_straight_controls(self):
+        root, names, binaries = self.cycle_programs()
+        read = wall_filter.read_lines
+        for count, size in ((24336, 2048), (32768, 1024)):
+            move = f"coast-cycle/move-{count}"
+            self.check_shadow_windows(move, [names[1], names[2], names[0]], binaries, count, 5, "coast",
+                                      surface_all=True, resolution=size)
+            header, *rows = read(EVIDENCE/f"{move}.jsonl")
+            self.assertEqual(header["layout"], "interleaved")
+            runs = [row for row in rows if "round" in row]
+            self.assertEqual(len({row["sample_rgba"] for row in runs}), 1)
+            for row in runs:
+                self.assertEqual(row["sample_size"], size)
+                window_shadows.check_cascades(header["layout"], row["shadow_work"], count, 100)
+            data = coast_cycle.trials(root/f"b-{count}.jsonl", names)
+            for side in names:
+                long = f"coast-cycle/long-{side}-{count}"
+                self.check_shadow_windows(long, [side], {side: binaries[side]}, count, 1, "coast",
+                                          frames=6000, resolution=size)
+                path = EVIDENCE/f"{long}.jsonl"
+                replay = read(path)[-1]
+                self.assertEqual(replay["sample_size"], size)
+                self.assertEqual(replay["sample_rgba"], data[side][0]["sample_rgba"])
+                for tag in ("a", "b"):
+                    late = coast_trace.verify_replay(root/f"{tag}-{count}.jsonl", path)
+                    self.assertEqual(sum(late), replay["late"])
+                frames = replay["frame_us"]
+                cycles = [stability.frame_stats(frames[i:i+240]) for i in range(0, len(frames), 240)]
+                self.assertEqual(len(cycles), 25)
+                self.assertEqual(sum(c["late"] for c in cycles), replay["late"])
+                self.assertEqual(max(c["worst_us"] for c in cycles), replay["worst_us"])
+                if count == 32768:
+                    expected = {names[0]: 14974, names[1]: 14935, names[2]: 15264}
+                    self.assertEqual(max(c["p99_us"] for c in cycles), expected[side])
+                boundary, = read(root/f"boundary-{side}-{count}.jsonl")
+                self.assertEqual((boundary["bodies"], boundary["side"]), (count, side))
+                for sensor in (boundary["before"], boundary["after"]):
+                    self.assertEqual(sensor["driver_version"], "610.88")
+                    self.assertGreater(int(sensor["clocks.current.graphics"]), 0)
+                    self.assertGreater(int(sensor["temperature.gpu"]), 0)
+            with tempfile.TemporaryDirectory() as tmp:
+                altered = Path(tmp)/"late.jsonl"
+                entries = read(path)
+                tail = entries[-1]["camera_culled"]
+                tail[24+239] = 1 if tail[24+239] == 0 else 0
+                altered.write_text("".join(json.dumps(e)+"\n" for e in entries), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    coast_trace.verify_replay(root/f"a-{count}.jsonl", altered)
+
+    def test_coast_terraces_filter_distant_casters(self):
+        root, names, binaries = self.cycle_programs()
+        read = wall_filter.read_lines
+        for count in window_shadows.GRIDS:
+            file = "platform.jsonl" if count == 20736 else f"platform-{count}.jsonl"
+            platform = read(root/file)
+            sides = names[:2] + ["grid-oq" if count == 32768 else names[2]]
+            ids = {**binaries, "grid-oq": "2a48efd05499cb5511f6eb2103b5e37e5dfb690dfb3e91db2ff81cc80b65225f"}
+            self.assertEqual([r["side"] for r in platform], sides)
+            self.assertEqual(len(set(platform[0]["shots"].values())), 16)
+            for row in platform:
+                self.assertEqual(row["binary"], ids[row["side"]])
+                self.assertEqual(row["plan"], window_shadows.plan(count))
+                self.assertEqual(row["device"], platform[0]["device"])
+                self.assertEqual(row["layout"], "terraces")
+                self.assertEqual(row["shots"], platform[0]["shots"])
+                window_shadows.check_cascades(row["layout"], row["work"], count, 100)
+            for frames in zip(*(row["work"] for row in platform), strict=True):
+                self.assertEqual([s[0] for s in frames], [frames[0][0]] * 3)
+                self.assertLessEqual(frames[0][1], frames[1][1])
+                self.assertLessEqual(frames[1][1], frames[2][1])
+            if count == 32768:
+                failed, = read(root/"platform-32768-failure.jsonl")
+                self.assertEqual(failed["binary"], binaries[names[2]])
+                self.assertEqual(len(failed["shots"]), 12)
+                for pose, digest in failed["shots"].items():
+                    self.assertEqual(digest, platform[0]["shots"][pose])
+                work = platform[-1]["work"]
+                self.assertEqual([3*(count+1)-v for _, v in work[-4:]], [-68, -34, -12, 6])
+                with self.assertRaises(ValueError):
+                    window_shadows.check_cascades("interleaved", work, count, 100)
+                work[-4][1] = 4*(count+1)-11
+                with self.assertRaises(ValueError):
+                    window_shadows.check_cascades("terraces", work, count, 100)
+
+    def test_coast_final_executable_repeats_measured_work(self):
+        root, names, _ = self.cycle_programs()
+        read = wall_filter.read_lines
+        final = read(root/"final.jsonl")
+        self.assertEqual({row["binary"] for row in final}, {"242cee4869b4471ab6eb68711da04e7ff3a09bfb3986ebfb9eab01b04b9c2b1e"})
+        self.assertEqual(len({row["device"] for row in final}), 1)
+        cases = [("terraces", n) for n in window_shadows.GRIDS] + [("turn", 24336), ("turn", 32768)]
+        for (layout, count), row in zip(cases, final, strict=True):
+            self.assertEqual((row["layout"], row["bodies"], row["side"]), (layout, count, "grid-or"))
+            if layout == "terraces":
+                file = "platform.jsonl" if count == 20736 else f"platform-{count}.jsonl"
+                control = read(root/file)[1]
+                self.assertEqual(control["side"], names[1])
+                for key in ("device", "shots", "work", "plan"):
+                    self.assertEqual(row[key], control[key])
+            else:
+                header, *records = read(root/f"a-{count}.jsonl")
+                self.assertEqual(row["plan"], header["plan"])
+                for sample in records:
+                    if sample["side"] != names[1]:
+                        continue
+                    if "round" in sample:
+                        for key, field in (("camera", "camera_culled"), ("work", "shadow_work"),
+                                           ("sample", "sample_rgba"), ("device", "device")):
+                            self.assertEqual(row[key], sample[field])
+                    else:
+                        self.assertEqual(row["shots"], sample["rgba_sha256"])
+
+    def test_coast_peak_follows_the_same_receiver(self):
+        root = EVIDENCE/"coast-cycle"
+        read = wall_filter.read_lines
+        fixed = read(root/"peak.jsonl")
+        results = coast_cycle.peak(fixed)
+        self.assertEqual(len(results), 24)
+        mixed = [9218, 9218, 7682, 7682]
+        for phase, size, index, xy, _, key, status, rgb, shade, levels in results:
+            if index == 0:
+                self.assertEqual((key, status), [(7682, 2), (7682, 3), (12274, 4), (12274, 4)][phase])
+                continue
+            self.assertEqual((key, status), (7682, 2))
+            self.assertEqual(xy, [1395 + 12*phase, 163 - 2*phase])
+            self.assertEqual([level for level, _ in levels], [1])
+            edge = size == 1024 or (size == 4096 and phase < 2)
+            self.assertEqual([owner for _, owner in levels[0][1]], mixed if edge else [9218]*4)
+            self.assertAlmostEqual(shade[0], shade[1])
+            if edge:
+                self.assertTrue(0 < shade[0] < 1)
+            else:
+                self.assertAlmostEqual(shade[0], 1)
+            if size == 4096 and phase >= 2:
+                self.assertEqual(rgb, fixed[3*phase+1]["samples"][1]["rgb"])
+        fixed[0]["samples"][0]["rgb"][0] -= 1
+        with self.assertRaises(ValueError):
+            coast_cycle.peak(fixed)
+
+    def test_turn_cycle_requires_matching_plan_and_short_process(self):
+        head = dict(plan=window_shadows.plan(32768, 240), layout="turn", bodies=32768,
+                    extent="1920x1080", surface_sha256="same", identical=True)
+        self.assertEqual(window_shadows.short_frames(head), 240)
+        for bad in (dict(plan=window_shadows.plan(32768, 239)), dict(layout="interleaved"),
+                    dict(extent="1280x720"), dict(identical=False), dict(surface_sha256=None)):
+            with self.assertRaises(ValueError):
+                window_shadows.short_frames(dict(head, **bad))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_GRID_LAYOUT="turn"):
+            root = Path(tmp)
+            with self.assertRaises(ValueError):
+                window_shadows.measure(root, [root/"a.exe"], 32768, True, 1, root, long_run=True,
+                                       cycle=True, extent="1920x1080")
+            with patch.object(window_shadows, "measure") as launch, patch.object(coast_trace, "write_profile"):
+                coast_trace.capture(root, [root/"a.exe"], root, 32768, cycle=True, device=True,
+                                    extent="1920x1080")
+                self.assertTrue(launch.call_args.kwargs["cycle"])
+                self.assertFalse(launch.call_args.kwargs["long_run"])
 
     def test_camera_cycles_compare_the_same_phases(self):
         times = list(range(1, 241))*25

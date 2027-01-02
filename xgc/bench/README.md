@@ -2237,6 +2237,66 @@ python -B -X utf8 "$eng/coast_sizes.py" "$data/sizes-turn-32768.jsonl"
 python -B -X utf8 "$eng/test_grid.py" GridTests.test_coast_device_clocks_and_uninstrumented_runs GridTests.test_camera_periods_require_aligned_sensor_samples GridTests.test_texel_rays_match_both_programs_and_all_depths GridTests.test_three_shadow_resolutions_match_order_and_images
 ```
 
+## 完整转向周期与分组粒度
+
+[本轮决策](../../Docs/决策记录.md#完整转向周期与分组粒度) · [原始记录](evidence/coast-cycle/) · [周期和峰值复算](engines/coast_cycle.py)
+
+**输入。** 同机复测时先在各自的 Core 候选中构建 `cargo build --manifest-path xgc/Cargo.toml --locked --release -p xgc-player --example grid_bench`。基线为 `65b2ffa` 的 `grid-on`，每组 8 个实例。转向、横移和设备分段两份候选使用相同代码，分别以 `visibility/cascade.rs` 的 `CASTER_GROUP` 为 4 与 2 编译成 `grid-oo` 和 `grid-op`。计时程序在连续平台的断言修正前构建。复核该反例时，按本文后述的原条件复现失败，`grid-oq` 为仅改断言后的 2 项组。生产路径只保留当次选定值。每步按[同机验证互斥](../../tools/README.md#同机验证互斥)取得对应锁并隔离数据。临时目录和原图不得入库。
+
+**先查几何和画面。** Cpu 下用对应版本运行 `replay_receiver_coverage`，每份候选设置新的 `XGC_RECEIVER_OUTPUT`，命令同[第四级接影范围与中灰墙](#第四级接影范围与中灰墙)。核对投射体矩阵、重建的原序小组、相机逐叶判定与四层投射量。Window 下各自重复两次原墙 `--wall-scan`。32,768 体的额外 `peak.jsonl` 在独立读回时生成，重放相位 0、1、2、3。固定点是历史 2048² 与 4096² 最大通道差的 (1395, 163)，第二条射线随第一个可见模型的局部交点移动。全屏 240 帧回放是第 24～263 步，不能代替这四个姿态。
+
+**连续平台。** 在 Window 下，`XGC_GRID_LAYOUT=terraces`，按 `window_shadows.GRIDS` 的五档逐一执行 `run.run`，使用 `window_shadows.plan(n)`、8 线程、`coast` 表面和 1920 × 1080。分别核对三版每步的 `.cascades` 和 16 张 RGBA。旧条件为 `stats.culled_shadow_instances <= layers.saturating_sub(1) * stats.draws`，两项组 32,768 体在首张 4096² 读回前断言失败。保留 12 张成功读回的摘要，单独用修正版补足 16 张。各档记录在 `platform*.jsonl`。最终 4 项组 `grid-or` 另跑上述五档，再用 `turn` 布局、240 帧和下列两个 `--shadow-size` 档位各重放一次。`final.jsonl` 单列 7 组工作量与 112 张固定图摘要。这里不比较速度。
+
+**整圈计时。** 关闭上述探针。以下从根目录在 Measure 锁下运行，重新核对每步退出码，输出目录须未使用。每个子命令的输出目录独立。每次启动预热 24 帧，短测 240 帧覆盖一个相机周期，动态物体仍逐帧独立运动。每轮反转程序顺序。新旧档位均保留 16 张固定相位图作跨进程核对，另存实际测量尺寸的相位零。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$dir = 'tmp/turn-repeat'
+New-Item -ItemType Directory -Path $dir
+$on = 'tmp/stone-route/grid-on.exe'
+$oo = 'tmp/stone-route/grid-oo.exe'
+$op = 'tmp/stone-route/grid-op.exe'
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 24336,32768) {
+    $s = if ($n -eq 24336) { 2048 } else { 1024 }
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/a-$n" $on $oo $op --count $n --extent 1920x1080 --surface $surface --identical --surface-all --cycle --shadow-size $s
+}
+foreach ($n in 32768,24336) {
+    $s = if ($n -eq 24336) { 2048 } else { 1024 }
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/b-$n" $op $on $oo --count $n --extent 1920x1080 --surface $surface --identical --surface-all --cycle --shadow-size $s
+}
+python -B -X utf8 "$eng/coast_trace.py" "$dir/device4" --programs $on $oo --count 32768 --surface $surface --extent 1920x1080 --cycle --packing --device
+python -B -X utf8 "$eng/coast_trace.py" "$dir/device2" --programs $op $on --count 32768 --surface $surface --extent 1920x1080 --cycle --packing --device
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($n in 24336,32768) {
+    $s = if ($n -eq 24336) { 2048 } else { 1024 }
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/move-$n" $oo $op $on --count $n --extent 1920x1080 --surface $surface --identical --surface-all --shadow-size $s
+}
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 32768,24336) {
+    $s = if ($n -eq 24336) { 2048 } else { 1024 }
+    $order = if ($n -eq 32768) { $op, $oo, $on } else { $on, $oo, $op }
+    foreach ($program in $order) {
+        $out = "$dir/long-$([IO.Path]::GetFileNameWithoutExtension($program))-$n"
+        python -B -X utf8 "$eng/window_shadows.py" $out $program --count $n --extent 1920x1080 --surface $surface --identical --long --shadow-size $s
+        python -B -X utf8 "$eng/coast_trace.py" "$out/samples.jsonl" --reference "$dir/a-$n/samples.jsonl"
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+**显卡状态。** 长测前和长测读回校验后，各执行一次 `nvidia-smi --query-gpu=temperature.gpu,clocks.current.graphics,clocks.current.memory,power.draw,utilization.gpu,memory.free,pstate,driver_version --format=csv,noheader,nounits`。`boundary-*.jsonl` 仅代表进程外的采样时刻，不能替代逐帧频率和设备时间戳。
+
+**离线复核。** Cpu 下读已提交的逐帧记录，命令中的程序名按分组从大到小排列。采集首发顺序由文件头决定。帧时从整数微秒重新计算，检查整圈后半段的实测工作量与长测前缀。分段另列 CPU 筛选和 GPU 各级与主通道时间，不能用诊断进程替换正式测量。
+
+```powershell
+$data = 'xgc/bench/evidence/coast-cycle'
+python -B -X utf8 "$eng/coast_cycle.py" "$data/a-32768.jsonl" --order grid-on grid-oo grid-op
+python -B -X utf8 "$eng/coast_cycle.py" "$data/peak.jsonl" --peak
+python -B -X utf8 "$eng/test_grid.py" GridTests.test_turn_cycle_requires_matching_plan_and_short_process GridTests.test_coast_cycle_groups_preserve_shadows_and_visible_pixels GridTests.test_coast_cycle_long_and_straight_controls GridTests.test_coast_terraces_filter_distant_casters GridTests.test_coast_peak_follows_the_same_receiver GridTests.test_coast_final_executable_repeats_measured_work
+```
+
 ## 第四级接影范围与中灰墙
 
 [实窗记录](evidence/coast-receivers/)和[决策](../../Docs/决策记录.md#第四级接影范围与中灰墙)分开记录图像、正式帧时和设备分段。两版分别使用 `d660b61` 的 `grid-ol.exe`、本次的 `grid-on.exe`。从根目录用 Rust 1.95.0 在各自版本构建 Release 的 `xgc-player --example grid_bench`，另存到本树临时目录。不要把程序或原图入库。下列各组用[同机互斥](../../tools/README.md#同机验证互斥)并隔离游戏数据。每次新建输出目录。

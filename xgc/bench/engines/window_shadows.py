@@ -25,6 +25,16 @@ def plan(count, frames=100):
     return f"{count} 3 {cols} {rows} 24 {frames}\n"
 
 
+def short_frames(meta):
+    """从已核过的完整计划识别转向周期。其他布局仍要求 100 帧。"""
+    count = meta["bodies"]
+    if meta["plan"] == plan(count):
+        return 100
+    if (meta["plan"] == plan(count, 240) and meta.get("layout") == "turn"
+            and meta.get("extent") == "1920x1080" and meta["surface_sha256"] and meta["identical"]):
+        return 240
+    raise ValueError("短测计划与转向周期不符")
+
 def image(folder, count, size, phase, extent=DEFAULT_EXTENT):
     width, height = EXTENTS[extent]
     raw = (folder / f"{count}-{size}-{phase}.rgba").read_bytes()
@@ -82,16 +92,16 @@ def check_cascades(layout, steps, count, frames):
         if not lit:
             if draws or culled:
                 raise ValueError("关闭方向光投影后仍有投射工作")
-        elif layout == "turn":
-            if draws != 12 or not 0 <= culled <= 4 * (count + 1) - draws:
-                raise ValueError("转向时四级投影必须各有三种模型")
-        elif layout in ("interleaved", "terraces"):
-            # 远层保留全量。前三层每模型至少一项，连续平台还可核对已知的两种分组粒度。
-            limit = 3 * (count + 1)
-            if draws != 12 or not 0 <= culled <= limit - 9:
-                raise ValueError("近中远平台缺失模型或远层投射体")
-            if layout == "terraces" and culled not in (0, limit - 9 * 1024, limit - 84 * 8):
-                raise ValueError("近中远投射体分组数量不符")
+        elif layout in ("turn", "terraces", "interleaved"):
+            # 连续平台与转向场景都可能过滤远级。横移交错场景仍需保留完整远级。
+            partial = 3 if layout == "interleaved" else 4
+            if draws != 12 or not 0 <= culled <= partial * (count + 1 - 3):
+                raise ValueError("四级投影缺少模型或横移交错场景缺少远级投射体")
+            if layout == "terraces":
+                # 连续平台前三层的小组工作量不应超过八项组。大段和全量仅用于重放历史数据。
+                limit = 3 * (count + 1)
+                if culled not in (0, limit - 9 * 1024) and limit - culled > 84 * 8:
+                    raise ValueError("近中远投射体分组数量不符")
         elif draws not in (3, 6, 9, 12) or culled != (4 - draws//3) * (count+1):
             raise ValueError("级联绘制与实际剔除量不符")
 
@@ -110,9 +120,9 @@ def filter_pair(meta):
 
 
 def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
-            shadow_filter=False, extent=DEFAULT_EXTENT, *, shadow_size=None):
+            shadow_filter=False, extent=DEFAULT_EXTENT, *, shadow_size=None, cycle=False):
     for _ in _trials(folder, programs, count, identical, rounds, surface, long_run, surface_all,
-                     shadow_filter, extent, shadow_size=shadow_size):
+                     shadow_filter, extent, shadow_size=shadow_size, cycle=cycle):
         pass
 
 
@@ -144,7 +154,7 @@ def paired_lighting(folder, before, after, count, surface, extent=DEFAULT_EXTENT
 
 
 def _trials(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
-            shadow_filter=False, extent=DEFAULT_EXTENT, *, shadow_size=None):
+            shadow_filter=False, extent=DEFAULT_EXTENT, *, shadow_size=None, cycle=False):
     if extent not in EXTENTS:
         raise ValueError("未知的客户区尺寸")
     if shadow_filter:
@@ -159,8 +169,10 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
     elif rounds < 5:
         raise ValueError("至少交替五轮")
     key = f"{count}-3"
-    frames = 6000 if long_run else 100
     layout = os.environ.get("XGC_GRID_LAYOUT")
+    if cycle and (long_run or layout != "turn" or not surface or not identical or extent != "1920x1080"):
+        raise ValueError("完整相机周期仅用于 1080p 转向海岸同画面短测")
+    frames = 6000 if long_run else (240 if cycle else 100)
     cases = plan(count, frames)
     shader = surface_digest(surface) if surface else None
     paths = {p.stem: p.resolve(strict=True) for p in programs}
@@ -169,7 +181,7 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
         raise ValueError("每份程序须有不同文件名和内容")
     base, final = programs[0].stem, programs[-1].stem
     folder.mkdir(parents=True)
-    images, scores = {}, {}
+    images, scores, platform_work = {}, {}, {}
     device = None
     with (folder / "samples.jsonl").open("x", encoding="utf-8", newline="\n") as out:
         def record(**row):
@@ -208,6 +220,8 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
                     if actual != layout:
                         raise ValueError("未运行指定场景")
                     check_cascades(layout, steps, count, frames)
+                    if layout == "terraces" and platform_work.setdefault(name, steps) != steps:
+                        raise ValueError("连续平台同一程序跨轮的投射工作量变化")
                     report["shadow_work"] = steps
                     if layout == "turn":
                         skipped = json.loads((batch / f"{key}.camera").read_text())
@@ -266,6 +280,7 @@ if __name__ == "__main__":
     parser.add_argument("--identical", action="store_true", help="纯性能或等价材质改动要求全部像素一致")
     length = parser.add_mutually_exclusive_group()
     length.add_argument("--rounds", type=int, default=5)
+    length.add_argument("--cycle", action="store_true", help="独立计时覆盖 240 帧完整转向周期")
     length.add_argument("--long", action="store_true", help="单进程独立测满 6,000 帧")
     parser.add_argument("--surface", type=Path, help="末项程序加载指定的可信 WGSL 或项目材质样例目录")
     parser.add_argument("--surface-all", action="store_true", help="所有对照程序读取相同的作者材质")
@@ -275,11 +290,11 @@ if __name__ == "__main__":
     parser.add_argument("--lighting-pair", action="store_true", help="两版交替，各自用独立的受光参考图")
     opts = parser.parse_args()
     if opts.lighting_pair:
-        if (len(opts.programs) != 2 or not opts.surface or opts.identical or opts.long
+        if (len(opts.programs) != 2 or not opts.surface or opts.identical or opts.long or opts.cycle
                 or opts.rounds != 5 or opts.surface_all or opts.shadow_filter or opts.shadow_size):
             parser.error("--lighting-pair 只接受两份程序、同一材质和五对短测")
         paired_lighting(opts.folder, *opts.programs, opts.count, opts.surface, opts.extent)
     else:
         measure(opts.folder, opts.programs, opts.count, opts.identical,
                 1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter,
-                opts.extent, shadow_size=opts.shadow_size)
+                opts.extent, shadow_size=opts.shadow_size, cycle=opts.cycle)

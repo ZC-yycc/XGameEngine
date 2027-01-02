@@ -7,7 +7,7 @@ mod receivers;
 pub(crate) use receivers::ReceiverView;
 
 /// 并行任务内的小组不能跨越任务或模型边界。
-pub(crate) const CASTER_GROUP: usize = 8;
+pub(crate) const CASTER_GROUP: usize = 4;
 const _: () = assert!(crate::workers::CHUNK % CASTER_GROUP == 0);
 
 #[derive(Clone, Copy)]
@@ -17,7 +17,7 @@ pub(crate) struct RigidCasters<'a> {
     pub(crate) chunks: &'a [Bounds],
 }
 
-// 每个打包任务对应一个大段。交错模型中减少重复测试的大盒，边界仍下探到 32 项和 8 项。
+// 每个打包任务对应一个大段。交错模型中减少重复测试的大盒，边界仍下探到 32 项和叶盒。
 const SPAN: usize = crate::workers::CHUNK / CASTER_GROUP;
 const BRANCH: usize = 32 / CASTER_GROUP;
 const _: () = assert!(SPAN % BRANCH == 0);
@@ -36,7 +36,7 @@ pub(super) fn collect_spans(rigid: &RigidCasters<'_>, output: &mut Vec<Bounds>) 
     for rows in rigid.groups {
         let (group, rest) = chunks.split_at(rows.len().div_ceil(CASTER_GROUP));
         chunks = rest;
-        // 一段写成大盒紧跟若干小盒。四级共用，复用现有的模型顺序和 8 项底层盒。
+        // 一段写成大盒紧跟若干小盒。四级共用，复用现有的模型顺序和底层盒。
         for segment in group.chunks(SPAN) {
             let index = output.len();
             output.push(Bounds::EMPTY);

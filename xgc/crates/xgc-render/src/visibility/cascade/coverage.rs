@@ -245,11 +245,25 @@ fn replay_receiver_coverage() {
                 }
                 assert_eq!(filtered.culled, full.culled + removed.iter().sum::<usize>());
             }
-            assert_eq!(
-                header["shadow_work"][index][1],
+            // 从整组八项换成更细的叶盒，单独核对每个模型尾段。原记录提供同姿态的剔除下界。
+            let camera = matrix(&frame[..64]);
+            let mut primary = Layer::default();
+            primary.camera(camera, &rigid, &spans, None);
+            let frustum = super::super::Frustum::new(camera);
+            let leaves = groups.iter().flat_map(|rows| rows.chunks(CASTER_GROUP));
+            let hidden: usize = leaves
+                .zip(&chunks)
+                .filter(|(_, b)| frustum.classify::<false>(b, super::PLANES).is_none())
+                .map(|(rows, _)| rows.len())
+                .sum();
+            assert_eq!(primary.culled, hidden);
+            assert!(hidden >= header["camera_culled"][index].as_u64().unwrap() as usize);
+            assert!(
                 before.iter().sum::<usize>()
+                    >= header["shadow_work"][index][1].as_u64().unwrap() as usize
             );
-            let item = serde_json::json!({"count":n,"step":step,"culled":before,"removed":removed,"casters":row["casters"]});
+            let item = serde_json::json!({"count":n,"step":step,"culled":before,"removed":removed,
+                "casters":row["casters"],"camera":hidden,"group":CASTER_GROUP});
             writeln!(file, "{item}").unwrap();
             records += 1;
         }

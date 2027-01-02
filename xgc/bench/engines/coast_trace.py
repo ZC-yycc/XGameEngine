@@ -51,6 +51,7 @@ def verify_replay(short, long_run):
     ref, captures, samples = read(short)
     meta, replay, data = read(long_run)
     count = ref["bodies"]
+    short_count = window_shadows.short_frames(ref)
     config = ("threads", "bodies", "receivers", "models", "materials", "cascades",
               "resolution", "surface_sha256")
     # 单程序短测与长测一样只给末项装载材质。双程序必须两侧都显式启用。
@@ -59,7 +60,7 @@ def verify_replay(short, long_run):
             or ref.get("extent", DEFAULT_EXTENT) != meta.get("extent", DEFAULT_EXTENT)
             or any(ref[k] != meta[k] for k in config) or not (single or ref["surface_all"])
             or not (ref["identical"] or window_shadows.filter_pair(ref))
-            or ref["rounds"] < 5 or ref["plan"] != window_shadows.plan(count)
+            or ref["rounds"] < 5
             or meta["plan"] != window_shadows.plan(count, 6000) or meta["rounds"] != 1
             or len(meta["binaries"]) != 1 or not meta["identical"]):
         raise ValueError("长短测配置不符")
@@ -70,20 +71,20 @@ def verify_replay(short, long_run):
     if (len(data) != 1 or data[0]["side"] != side or data[0]["round"] != 1
             or len(data[0]["frame_us"]) != 6000
             or [r["round"] for r in trials] != list(range(1, ref["rounds"] + 1))
-            or any(len(r["frame_us"]) != 100 or r["device"] != data[0]["device"] for r in trials)):
+            or any(len(r["frame_us"]) != short_count or r["device"] != data[0]["device"] for r in trials)):
         raise ValueError("长短测设备或采样帧不符")
     if "layout" in ref:
-        # 开头的预热和 100 帧相同。计时结束后重放固定四相位，不依赖采了多少帧。
+        # 开头的预热和短测采样帧相同。计时结束后重放固定四相位，不依赖采了多少帧。
         steps = data[0]["shadow_work"]
         window_shadows.check_cascades(meta["layout"], steps, count, 6000)
         shots = len(window_shadows.SIZES) * len(window_shadows.PHASES)
-        overlap = steps[:frame_phases.WARM+100] + steps[-shots:]
+        overlap = steps[:frame_phases.WARM+short_count] + steps[-shots:]
         if any(r["shadow_work"] != overlap for r in trials):
             raise ValueError("长短测相同帧的投影绘制或剔除量不符")
     if ref.get("layout") == "turn":
         skipped = data[0]["camera_culled"]
         window_shadows.check_camera(skipped, count, 6000)
-        if any(r["camera_culled"] != skipped[:frame_phases.WARM+100] + skipped[-shots:] for r in trials):
+        if any(r["camera_culled"] != skipped[:frame_phases.WARM+short_count] + skipped[-shots:] for r in trials):
             raise ValueError("长短测相同帧的主视角剔除量不符")
     before, after = captures[side], replay[side]
     keys = {f"{size}-{f}" for size in window_shadows.SIZES for f in window_shadows.PHASES}
@@ -101,7 +102,7 @@ def verify_replay(short, long_run):
 
 
 def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False,
-            shadow_filter=False, thread=False, task_clock=False, extent=DEFAULT_EXTENT, *, lighting_pair=False):
+            shadow_filter=False, thread=False, task_clock=False, extent=DEFAULT_EXTENT, *, lighting_pair=False, cycle=False):
     # 设备提交时长以对应 CPU 阶段为上界，直接调用采集函数也必须保存阴影内层。
     shadows |= device
     if len(programs) not in (1, 2) or not surface:
@@ -127,13 +128,13 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
         if device:
             os.environ["XGC_GRID_DEVICE"] = "1"
         if lighting_pair:
-            if len(programs) != 2 or shadow_filter:
+            if len(programs) != 2 or shadow_filter or cycle:
                 raise ValueError("照明对照要求两个独立程序，各用自己的参考")
             window_shadows.paired_lighting(root, *programs, count, surface, extent)
         else:
             window_shadows.measure(root, programs, count, not shadow_filter, 1 if long_run else 5, surface,
                                    long_run=long_run, surface_all=len(programs) == 2,
-                                   shadow_filter=shadow_filter, extent=extent)
+                                   shadow_filter=shadow_filter, extent=extent, cycle=cycle)
     for folder in ([root/p.stem for p in programs] if lighting_pair else [root]):
         write_profile(folder, count, shadows, packing, device, thread)
 
@@ -207,7 +208,7 @@ def analyze(source, *, shadows=False, device=False):
     check_extent(head, (r for r in rows if "frame_us" in r))
     labels = head["phases"]
     rounds = head["rounds"]
-    frames = 6000 if rounds == 1 else 100
+    frames = 6000 if rounds == 1 else window_shadows.short_frames(head)
     if rounds == 1 and len(head["binaries"]) != 1:
         raise ValueError("长测应为单程序连续采集")
     if (rounds not in (1, 5) or labels != frame_phases.COMMON
@@ -426,10 +427,13 @@ if __name__ == "__main__":
     mode.add_argument("--timeline", action="store_true", help="核对 6000 帧设备结束间隔、连续超期与邻帧重合")
     parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
+    parser.add_argument("--cycle", action="store_true", help="采集完整转向的 240 帧短测")
     parser.add_argument("--long", action="store_true", help="单程序连续采集 6,000 帧，可同时启用设备计时")
     parser.add_argument("--extent", default=DEFAULT_EXTENT, choices=EXTENTS)
     parser.add_argument("--lighting-pair", action="store_true", help="两版交替，各自用独立的受光参考图")
     args = parser.parse_args()
+    if args.cycle and (not args.programs or args.long or args.lighting_pair):
+        parser.error("--cycle 仅用于转向短测采集")
     if args.lighting_pair and (not args.programs or len(args.programs) != 2 or not args.surface
                                or args.shadow_filter or args.long):
         parser.error("--lighting-pair 需指定两份程序和同一材质，只可采集独立参考短测")
@@ -454,7 +458,7 @@ if __name__ == "__main__":
     if args.programs:
         capture(path, args.programs, args.surface, args.count, args.shadows,
                 args.device, args.long, args.packing, args.shadow_filter, args.thread, args.task_clock, args.extent,
-                lighting_pair=args.lighting_pair)
+                lighting_pair=args.lighting_pair, cycle=args.cycle)
         folders = [path/p.stem for p in args.programs] if args.lighting_pair else [path]
         paths = [folder / "profile.jsonl" for folder in folders]
     for profile in paths:
