@@ -31,7 +31,7 @@ const PROXIES: [(&str, u32, u32); 8] = [
     ("r4s8", 6, 4),
 ];
 
-fn proxy(name: &str, dy: u32, dx: u32) -> Mesh {
+pub(super) fn proxy(name: &str, dy: u32, dx: u32) -> Mesh {
     let mut mesh = Mesh::sphere();
     let (height, width) = (24 / dy, 32 / dx);
     mesh.indices.clear();
@@ -58,7 +58,7 @@ fn proxy(name: &str, dy: u32, dx: u32) -> Mesh {
 #[test]
 fn reduced_shadow_indices_keep_original_grid_vertices() {
     let original = Mesh::sphere();
-    assert_eq!(proxy("full", 1, 1), original);
+    assert_eq!(proxy("north", 1, 1), original);
     for (name, dy, dx) in PROXIES {
         let mesh = proxy(name, dy, dx);
         assert_eq!(mesh.positions, original.positions);
@@ -219,7 +219,8 @@ fn measure_far_depth() {
     for (name, mesh, slots) in [
         ("cube", Mesh::cube(), 0..10924),
         ("cylinder", Mesh::cylinder(), 10924..21847),
-        ("sphere", Mesh::sphere(), 21847..32769),
+        // 全量参考仍含 32 个北极退化面，north 使用运行时实际生成的网格。
+        ("sphere", proxy("full", 1, 1), 21847..32769),
     ] {
         let m = meshes.upload(&gpu, name, &mesh, &textures);
         geometry.push([m.vertices, m.indices, slots.end - slots.start]);
@@ -246,7 +247,12 @@ fn measure_far_depth() {
     let mut cases = CASES.to_vec();
     let mut proxies = Vec::new();
     for (name, dy, dx) in PROXIES {
-        let m = meshes.upload(&gpu, name, &proxy(name, dy, dx), &textures);
+        let mesh = if name == "north" {
+            Mesh::sphere()
+        } else {
+            proxy(name, dy, dx)
+        };
+        let m = meshes.upload(&gpu, name, &mesh, &textures);
         proxies.push((name, m.indices / 3));
         cases.push((name, 7));
     }

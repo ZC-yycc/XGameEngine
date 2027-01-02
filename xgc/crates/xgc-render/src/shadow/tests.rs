@@ -1,4 +1,5 @@
 mod far;
+mod receiver;
 mod rigid_load;
 
 use super::fit_directional_shadow;

@@ -11,7 +11,12 @@ fn builtin_models_have_real_geometry() {
     let sphere = builtin_mesh("builtin://sphere").unwrap();
     // 球体按 24 圈、32 段生成，共 (rings+1) × (sectors+1) 个顶点。
     assert_eq!(sphere.positions.len(), 25 * 33);
-    assert_eq!(sphere.indices.len(), 24 * 32 * 6);
+    // 北极每段只有一个面，保留接缝上各自的 UV。
+    assert_eq!(sphere.indices.len(), (24 * 2 - 1) * 32 * 3);
+    for tri in sphere.indices.chunks_exact(3) {
+        let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| sphere.positions[i as usize]);
+        assert!(a != b && a != c && b != c);
+    }
     let cylinder = builtin_mesh("builtin://cylinder").unwrap();
     // 32 段圆柱的顶点包括侧面 33 × 2、顶盖 34 和底盖 34。
     assert_eq!(cylinder.positions.len(), 66 + 34 + 34);

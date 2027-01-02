@@ -33,8 +33,24 @@ fn sphere_traversal_keeps_every_oriented_triangle_and_seam() {
     }
     let sphere = Mesh::sphere();
     let original = triangles(&ordered(32, 1));
-    assert_eq!(sphere.indices, ordered(4, 4));
-    assert_eq!(triangles(&sphere.indices), original);
+    // 逐个比较完整经纬网，只有两个端点位置完全相同的面可省。
+    let tiled = ordered(4, 4);
+    let mut retained = Vec::new();
+    let mut removed = 0;
+    for triangle in tiled.chunks_exact(3) {
+        let [a, b, c] =
+            [triangle[0], triangle[1], triangle[2]].map(|i| sphere.positions[i as usize]);
+        if a == b || b == c || c == a {
+            assert_eq!(a, [0.0, 0.5, 0.0]);
+            assert_eq!(a, b);
+            removed += 1;
+        } else {
+            retained.extend_from_slice(triangle);
+        }
+    }
+    assert_eq!(removed, 32);
+    assert_eq!(sphere.indices, retained);
+    assert_eq!(sphere.indices.len(), 1504 * 3);
     assert_eq!(sphere.positions.len(), 825);
     assert_eq!(sphere.normals.len(), 825);
     for r in 0..25 {
@@ -103,7 +119,9 @@ fn measure_sphere_orders() {
         ))
         .unwrap();
     let target = resource.as_texture().unwrap();
-    let source = Mesh::sphere();
+    // 遍历顺序实验保留整个经纬网，每组都包含北极退化面。
+    let mut source = Mesh::sphere();
+    source.indices = ordered(4, 4);
     writeln!(
         log,
         "{}",

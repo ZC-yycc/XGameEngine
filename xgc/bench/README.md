@@ -1836,6 +1836,55 @@ python -B -X utf8 "$eng/instance_replay.py" "$dir/proxy" $render --grid $b --sur
 
 按 Cpu 锁运行 `python -B -X utf8 xgc/bench/engines/test_grid.py` 校验顺序、程序摘要、分段、全图与覆盖计数，按原始微秒值复算整帧统计。
 
+## 球面索引与跨级投影
+
+[测量结论](../../Docs/决策记录.md#球面索引与跨级投影) · [实窗、深度与颜色记录](evidence/sphere-poles/) · [受光面场景](../crates/xgc-render/src/shadow/tests/receiver.rs) · [逐帧分析](engines/receiver.py)
+
+沿用[刚体实窗的隔离和构建](#刚体更新与分组融合)。从仓库根执行，`$a` 指向 `57c82af` 的 `grid-nz.exe`，`$b` 指向本节的 `grid-oa.exe`。用 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib --release --no-run` 构建本节的库测试程序 `$render`。每次采集用新的空父目录 `$dir`，各子目录应尚不存在。独立进程按顺序执行，每个进程都检查退出码。
+
+**图像用 Window 锁。** `receiver.py` 采集时使用 NumPy，归档复核只用标准库。在首轮 `probe.jsonl` 中，原生成器输出完整网格，实验构造北极候选。复测 `receiver.jsonl` 由生产生成器提供北极方案，实验还原完整网格。`oblique.jsonl` 调整光向与球体横坐标，确保全程都能观察阴影。三次使用同一顺序的五路输入。下列命令重建后两次采集并核验原始对照。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+python -B -X utf8 "$eng/receiver.py" "$dir/receiver" --test $render
+python -B -X utf8 "$eng/receiver.py" "$dir/oblique" --test $render --oblique
+python -B -X utf8 "$eng/receiver.py" xgc/bench/evidence/sphere-poles/probe.jsonl
+python -B -X utf8 "$eng/receiver.py" xgc/bench/evidence/sphere-poles/receiver.jsonl
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 32768,24336) {
+    python -B -X utf8 "$eng/coast_turn.py" "$dir/images-$n" $b --count $n --surface $surface
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+湿墙按帧记录距离、光向、切分和级联。复测还从上传的帧参数读取四组光源矩阵，按每个球心的裁剪深度加减半径乘深度行向量长度，再求四个球的并集。`caster_z` 给出逐级区间，上界小于零说明四球全在该级光源近面之外。每个 `changes` 子数组前四项为相对完整网格逐级深度变化的纹素数，第五项是 HDR 颜色变化的像素数。`rgba` 包含完整网格和四个对照的显示缓冲摘要。`rgb` 四列依次为像素差异数、RGB 绝对差总和、最大通道差和相邻帧有符号残差之差的绝对值总和，首帧最后一列为零。结果按当前帧是否进入融合区分别统计。海岸两档转向独立读回每帧，对齐[相机筛选](evidence/turn-camera/)的同一 240 帧轨迹。读回和计时分开。
+
+**帧时用 Measure 锁。** 先单独记录设备时间戳及调用线程，两种起跑顺序各五对。第四级回放沿用[前次的 16 项轮转](#单线程分组与远级阴影)。正式帧时使用无分段程序，横移与转向各做五对再单跑末版。单模型另跑四档。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 "$eng/coast_trace.py" "$dir/device" --programs $a $b --count 32768 --surface $surface --device --thread --extent 1920x1080
+python -B -X utf8 "$eng/coast_trace.py" "$dir/reverse" --programs $b $a --count 32768 --surface $surface --device --thread --extent 1920x1080
+python -B -X utf8 "$eng/instance_replay.py" "$dir/proxy" $render --grid $b --surface $surface
+foreach ($layout in 'interleaved','turn') {
+    $env:XGC_GRID_LAYOUT = $layout
+    foreach ($n in 32768,24336) {
+        python -B -X utf8 "$eng/window_shadows.py" "$dir/$layout-$n" $a $b --identical --count $n --surface $surface --surface-all --extent 1920x1080
+        python -B -X utf8 "$eng/window_shadows.py" "$dir/$layout-long-$n" $b --identical --long --count $n --surface $surface --extent 1920x1080
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+python -B -X utf8 "$eng/stability.py" "$dir/control-100000" $a $b --count 100000
+foreach ($n in 175000,200000,250000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/control-$n" $a $b --count $n --threads 8
+}
+```
+
+单模型十万体再用 `python -B -X utf8 "$eng/stability.py" "$dir/other-100000" $b $a --count 100000` 交换首发程序，保持默认线程数并补原版长测。另对 32,768 体横移长测做双向对照。设置 `XGC_GRID_LAYOUT=interleaved`，按 `$a $b $b $a` 顺序单独运行上面的 `window_shadows.py` 长测命令，依次使用 `repeat-1` 到 `repeat-4` 四个新目录。对齐前 100 帧、重放的 16 张图像和整段投射记录。首次长测留在主表，另列四次复测，不替换首测。
+
+用 Cpu 锁执行 `python -B -X utf8 xgc/bench/engines/test_grid.py`。核验程序与材质摘要、实际工作线程、相机和投射数量、逐帧图像及计时统计。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

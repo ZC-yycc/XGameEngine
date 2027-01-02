@@ -16,6 +16,7 @@ import cell_route
 import cell_town
 import frame_phases
 import instance_replay
+import receiver
 import origin_route
 import run
 import save_phases
@@ -1086,6 +1087,138 @@ class GridTests(unittest.TestCase):
                             if frames == 100:
                                 reference = reference[:124] + reference[-16:]
                             self.assertEqual(row[key], reference)
+
+    def test_cascade_receiver_motion(self):
+        root = EVIDENCE / "sphere-poles"
+        before = None
+        for name, sha in (("probe", "8bd1b58e50370b585968e8cfd01a6c0abdcb2b42719ea157c33e8a4a1c6512e1"),
+                          ("receiver", "d0259ec916ba9b44ae1d31b433712a4c9eda7ca7d7cde3d2ef969fc78bca8648"),
+                          ("oblique", "d0259ec916ba9b44ae1d31b433712a4c9eda7ca7d7cde3d2ef969fc78bca8648")):
+            source = root/f"{name}.jsonl"
+            head, *rows = map(json.loads, source.read_text().splitlines())
+            self.assertEqual(head.pop("binary"), sha)
+            self.assertIn("Vulkan", head["device"])
+            rain = receiver.RAIN.read_bytes().replace(b"\r\n", b"\n")
+            self.assertIn(head["shader"], {hashlib.sha256(rain.replace(b"\n", eol)).hexdigest()
+                                           for eol in (b"\n", b"\r\n")})
+            if name == "probe":
+                before = [head, *rows]
+            else:
+                self.assertEqual(head["oblique"], name == "oblique")
+                if name == "receiver":
+                    # 重编后额外记录包围球在光源正交深度中的范围。原有字段逐帧对齐。
+                    projection = [{k: v for k, v in head.items() if k != "oblique"}]
+                    projection.extend({k: v for k, v in r.items() if k != "caster_z"} for r in rows)
+                    self.assertEqual(before, projection)
+                    clipped = [r["caster_z"][r["layer"]][1] < 0 for r in rows]
+                    self.assertEqual(sum(clipped), 263)
+                    self.assertEqual(clipped, [r["rgb"][-1][0] == 0 for r in rows])
+            analysis = receiver.analyze(source)
+            self.assertEqual(len({r["rgba"][0] for r in rows}), 320)
+            self.assertEqual({r["layer"] for r in rows if r["blend"]}, {0, 1, 2})
+            for group in ("all", "blend"):
+                stats = analysis[group]
+                self.assertEqual(sum(stats["north"].values()), 0)
+                self.assertGreater(stats["empty"]["frames"], 0)
+                self.assertGreater(stats["r24s16"]["frames"], 0)
+                self.assertGreater(stats["r24s16"]["temporal"], 0)
+            if name == "oblique":
+                self.assertEqual(analysis["all"]["empty"]["frames"], 320)
+                self.assertEqual(analysis["blend"]["empty"]["frames"], 24)
+                self.assertEqual({r["layer"] for r in rows if r["rgb"][2][0]}, {0, 1, 2, 3})
+            for r in rows:
+                self.assertEqual(r["rgba"][0], r["rgba"][1])
+                self.assertEqual(r["changes"][0], [0]*5)
+            with tempfile.TemporaryDirectory() as folder:
+                def reject(bad):
+                    path = Path(folder)/"bad.jsonl"
+                    test = [head, bad, *rows[1:]]
+                    path.write_text("\n".join(map(json.dumps, test)), encoding="utf8")
+                    with self.assertRaises(ValueError):
+                        receiver.analyze(path)
+                reject(dict(rows[0], distance=25))
+                reject(dict(rows[0], layer=3))
+                reject(dict(rows[0], sun=[1, 0, 0]))
+                reject(dict(rows[0], rgba=["0"*64, *rows[0]["rgba"][1:]]))
+                reject(dict(rows[0], changes=rows[0]["changes"][:-1]))
+
+    def test_sphere_poles_fourth_layer(self):
+        prior = json.loads((EVIDENCE/"cluster-union/proxy.jsonl").read_text())
+        actual = json.loads((EVIDENCE/"sphere-poles/proxy.jsonl").read_text())
+        self.assertEqual(actual["binary"], "d0259ec916ba9b44ae1d31b433712a4c9eda7ca7d7cde3d2ef969fc78bca8648")
+        self.assertEqual(actual["grid"], "df5f2f588fb797d9a2b677bceb6e1a26bcbb485ea00c0160abd149983684abf4")
+        check_workers("32768-3", actual["workers"], 8, 100)
+        for key in prior.keys() - {"passes", "binary", "grid", "workers"}:
+            self.assertEqual(actual[key], prior[key])
+        for a, b in zip(actual["passes"], prior["passes"], strict=True):
+            self.assertEqual(a[:3], b[:3])
+            self.assertTrue(0 <= a[3] < a[4])
+
+    SPHERE_PROGRAMS = {"grid-nz": "589a4d7d9134f2fa78cbca3bd5e30183dd42896e4a4bb08ed39cbc8991a1001c",
+                       "grid-oa": "df5f2f588fb797d9a2b677bceb6e1a26bcbb485ea00c0160abd149983684abf4"}
+
+    def test_sphere_poles_windows(self):
+        folder = "sphere-poles"
+        root = EVIDENCE / folder
+        programs = self.SPHERE_PROGRAMS
+        self.check_coast_views(folder, programs)
+        for name, order in (("device", list(programs)), ("reverse", list(reversed(programs)))):
+            path = root / f"{name}.jsonl"
+            first, second, _ = self.check_shadow_windows(
+                f"{folder}/{name}", order, programs, 32768, 5, "coast", surface_all=True)
+            self.assertEqual(first, second)
+            header, *runs = map(json.loads, path.read_text().splitlines())
+            self.assertEqual((header["extent"], header["layout"]), ("1920x1080", "interleaved"))
+            for captures in (coast_trace.analyze(path, device=True), coast_trace.thread_samples(path)):
+                self.assertEqual(list(captures), order)
+                for records in captures.values():
+                    self.assertEqual(len(records), 500)
+            _, image, passed = map(json.loads, (root/"interleaved-long-32768.jsonl").read_text().splitlines())
+            self.assertEqual(image["rgba_sha256"], first)
+            for r in runs:
+                if "round" in r:
+                    self.assertEqual(r["shadow_work"], passed["shadow_work"][:124] + passed["shadow_work"][-16:])
+        for n in (24336, 32768):
+            ref = json.loads((EVIDENCE/f"turn-camera/frames-{n}-ns.jsonl").read_text())
+            row = json.loads((root/f"frames-{n}.jsonl").read_text())
+            self.assertEqual((row["side"], row["binary"]), ("grid-oa", programs["grid-oa"]))
+            for key in ("surface_sha256", "layout", "plan", "extent", "device", "images", "shadow_work", "camera_culled"):
+                self.assertEqual(row[key], ref[key])
+            check_workers(f"{n}-3", row["workers"], 8, 240)
+            _, _, long_run = map(json.loads, (root/f"turn-long-{n}.jsonl").read_text().splitlines())
+            for key in ("camera_culled", "shadow_work"):
+                self.assertEqual(row[key], long_run[key][:264] + long_run[key][-16:])
+
+    def test_sphere_poles_controls(self):
+        folder = "sphere-poles"
+        programs = self.SPHERE_PROGRAMS
+        images = {}
+        for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
+            orders = [("control", list(programs))]
+            if workers == 1:
+                orders.append(("other", list(reversed(programs))))
+            for label, names in orders:
+                head = self.check_dynamic(f"{folder}/{label}-{n}", names, workers, n, images)
+                self.assertEqual(head["binaries"], programs)
+                self.assertEqual(head["default_threads"], workers == 1)
+            for r in map(json.loads, (EVIDENCE/f"turn-camera/control-{n}.jsonl").read_text().splitlines()):
+                if "case" in r:
+                    self.assertEqual(images[r["case"]], r["png_sha256"])
+
+    def test_sphere_poles_wide_repeats(self):
+        root = EVIDENCE / "sphere-poles"
+        source = root/"interleaved-32768.jsonl"
+        header = json.loads(source.read_text().splitlines()[0])
+        _, image, ref = map(json.loads, (root/"interleaved-long-32768.jsonl").read_text().splitlines())
+        for i, side in enumerate(("grid-nz", "grid-oa", "grid-oa", "grid-nz"), 1):
+            tag = f"repeat-{i}"
+            path = root/f"{tag}.jsonl"
+            coast_trace.verify_replay(source, path)
+            before, after, _ = self.check_shadow_windows(
+                f"sphere-poles/{tag}", [side], {side: header["binaries"][side]}, 32768, 1, "coast", frames=6000)
+            self.assertEqual((before, after), (image["rgba_sha256"], image["rgba_sha256"]))
+            row = json.loads(path.read_text().splitlines()[-1])
+            self.assertEqual(row["shadow_work"], ref["shadow_work"])
 
     def test_moving_blocks_fourth_shadow_layer(self):
         root = EVIDENCE / "moving-blocks"

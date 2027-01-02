@@ -198,8 +198,8 @@ impl Mesh {
                 uvs.push([sector as f32 / SECTORS as f32, ring as f32 / RINGS as f32]);
             }
         }
-        let mut indices = Vec::with_capacity(RINGS * SECTORS * 6);
-        // 4×4 格中相邻的 32 个三角形仅引用 25 个顶点。保持接缝、绕序与顶点地址不变。
+        let mut indices = Vec::with_capacity((2 * RINGS - 1) * SECTORS * 3);
+        // 4×4 格共享至多 25 个顶点。保留经线接缝和每段独立的极点 UV。
         const TILE: usize = 4;
         const { assert!(RINGS % TILE == 0 && SECTORS % TILE == 0) };
         for top in (0..RINGS).step_by(TILE) {
@@ -208,7 +208,11 @@ impl Mesh {
                     for sector in left..left + TILE {
                         let a = (ring * stride + sector) as u32;
                         let b = a + stride as u32;
-                        indices.extend_from_slice(&[a, a + 1, b, a + 1, b + 1, b]);
+                        // 北极的 a 和 a+1 位置完全重合。南极的 sin(π) 有舍入差，保留原面。
+                        if ring != 0 {
+                            indices.extend_from_slice(&[a, a + 1, b]);
+                        }
+                        indices.extend_from_slice(&[a + 1, b + 1, b]);
                     }
                 }
             }
