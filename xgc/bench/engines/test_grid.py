@@ -81,6 +81,59 @@ ANCHORED = CELL_SHADERS["bb3d14593b288feb04e1617c6214f5747442afd7"]
 
 
 class GridTests(unittest.TestCase):
+    def test_cell_activation_trials(self):
+        folder = EVIDENCE / "cell-activation"
+        trials = []
+        motion = []
+        groups, pairs = cell_return.verify(folder, activation=True, trials=trials, motion=motion)
+        self.assertEqual(len(motion), 8)
+        for spatial, temporal, _ in motion:
+            self.assertLess(max(spatial, temporal), 0.05)
+        self.assertEqual(len(trials), 5)
+        for trial in trials:
+            self.assertEqual(len(trial["trips"]), 3)
+            self.assertTrue(all(v >= 0 for v in trial["over_ns"].values()))
+            self.assertGreaterEqual(trial["over_ns"].total(), trial["over"] * 1_000_000)
+            self.assertLessEqual(trial["over_ns"].total(), round(trial["commit99"] * 1000) * trial["over"])
+            self.assertEqual(sum(t["over"] for t in trial["trips"]), trial["over"])
+            self.assertEqual(max(t["maximum"] for t in trial["trips"]), trial["commit99"])
+        self.assertEqual(list(map(len, pairs)), [10, 10])
+        for count in (*cell_history.COUNTS, *cell_history.RETEST):
+            for runs in groups[count]:
+                self.assertEqual(len(runs), 20 if count in cell_history.RETEST else 10)
+                for sample in runs:
+                    self.assertTrue(0 < sample["activate50"] <= sample["activate99"] <= sample["commit99"])
+                    self.assertTrue(0 < sample["unload50"] <= sample["unload99"] <= sample["commit99"])
+        visual = (folder / "root-checks.txt").read_text(encoding="utf8")
+        self.assertIn("mirrored_root_has_the_authored_pose_before_the_first_tick ... FAILED", visual)
+        self.assertIn("mirrored_root_has_the_authored_pose_before_the_first_tick ... ok", visual)
+        self.assertIn("cell_root_globals_are_derived_after_overlay_and_rebase ... FAILED", visual)
+        self.assertIn("cell_root_globals_are_derived_after_overlay_and_rebase ... ok", visual)
+        self.assertRegex(visual, r"stale=[1-9][0-9]{2,} first=0 rgba=[0-9a-f]{64}")
+
+    def test_cell_activation_rejects_reused_drive_and_changed_image(self):
+        folder = EVIDENCE / "cell-activation"
+        with (folder / "drive.jsonl").open(encoding="utf8") as raw:
+            header = json.loads(next(raw))
+            header.pop("mode")
+            sample = json.loads(next(raw))
+        identities = {10000: cell_history.identity(sample)}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 五份自洽但重复的逐步记录不能算五次独立测量。
+            data = (folder / "drive.jsonl").read_bytes()
+            for suffix in ("", "-2", "-3", "-4", "-5"):
+                (root / f"drive{suffix}.jsonl").write_bytes(data)
+            with self.assertRaises(AssertionError):
+                cell_return.paced_series(root, header, identities, sample["source"])
+            # 同时改变流送与常驻两张图，在组内依然相等，跨版本须能拦下。
+            (root / "motion-before.json").write_bytes((folder / "motion-before.json").read_bytes())
+            changed = json.loads((folder / "motion-after.json").read_text(encoding="utf8"))
+            changed["runs"][0]["frames"][0]["hashes"] = ["0" * 64] * 2
+            (root / "motion-after.json").write_text(json.dumps(changed), encoding="utf8")
+            with self.assertRaises(AssertionError):
+                cell_return.verify_motion(root, header, sample["source"])
+
     def test_cell_return_trials(self):
         folder = EVIDENCE / "cell-return"
         groups, pairs = cell_return.verify(folder)

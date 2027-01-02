@@ -506,6 +506,33 @@ python -B -X utf8 bench/engines/test_grid.py GridTests.test_cell_return_trials
 
 每行 `host` 与 `events` 逐项对应，依次为捕获常驻状态、提交时合并进度及核对容量、对齐保留单元、激活与迁移的纳秒数。四项与 `commits` 的五项之和不得超过外层提交。构建请求与预取轮询计入整步，后台准备计入各工作线程累计的 `decode_ns`。整步耗时、数据未就绪次数、实际完成时间超过截止的步数和 1 ms 提交预算分别报告。
 
+### 分区根位姿和首帧
+
+[本轮结论](../../Docs/决策记录.md#分区根位姿和首帧) · [原始记录](evidence/cell-activation/) · [首帧测试](../crates/xgc-host/tests/cells/activation.rs)
+
+在 `xgc/` 执行。完整记录按固定顺序检查原生输入、身份、跨界步号、有效帧、分项、返回位置和五轮独立起步序列。
+
+```powershell
+python -B -X utf8 bench/engines/cell_return.py bench/evidence/cell-activation --activation
+python -B -X utf8 bench/engines/test_grid.py GridTests.test_cell_activation_trials GridTests.test_cell_activation_rejects_reused_drive_and_changed_image
+cargo test --locked -p xgc-world --test world_data --test project_attachment_stamps --lib
+cargo test --locked --release -p xgc-host --features window-input,window-audio --test cells
+cargo test --locked --release -p xgc-host --features window-input,window-audio --test cells first_visible_frame -- --ignored --test-threads 1 --nocapture
+```
+
+按[返程方法](#分区返程与预取)使用两棵隔离工作树分别构建 `9861bdd` 与 `eba6701` 的 `cell_route`，程序和数据存放在各自树内。使用同一份原生目录，另建与 `cell-history/` 同级的空结果目录。画面和计时按[同机互斥](../../tools/README.md#同机验证互斥)执行。以下列出采集命令中变化的部分。
+
+| 脚本及参数 | 范围 |
+|---|---|
+| `cell_return.py <结果> --activation --root <原生目录> --before <旧程序>` | 零条、一万条连续压力，两个一万条折返，连续压力反向再测。记录在修改前取得 |
+| `cell_history.py <结果> --root <原生目录> --programs <旧程序> <候选> --mode <模式>` | 依次取 `forward`、`reverse`、`return`、`return-reverse`、`reference`、`drive`，另按窗口锁取 `images`。零条、一条、一万条另取 `empty`、`single`、`many` 各二十对，交替旧版和候选顺序。与前十对合报时看 `-all` 行。 |
+| `cell_return.py <结果> --activation --root <原生目录> --confirm <旧程序> <候选>` | 续采候选程序四次，每次单独启动，连同 `drive` 逐轮检查每步截止和每次提交。每轮扣除首装后有 78 次换区，最近秩 P99 为该轮最大值。每次往返 26 次换区，三次往返只用于定位，不算三个独立样本 |
+| `cell_return.py <结果> --activation --root <原生目录> --sweep-before <旧程序>` | 再用 `--sweep <候选>`，独立记录两档折返和 TAA 序列。X、Z 方向各两个起点，默认材质和作者雨湿材质各跑 64 帧，每步两台相机分别看常驻并集和实际流送场景 |
+
+第二条命令还会尝试重放同一份记录五次，并同时改写常驻与流送的首帧摘要。两项都要拒绝。运动输出按单通道 0～255 计，空间差和帧间残差分别对 RGB 全部通道取均值，逐段另报单通道峰值。
+
+首帧用原生文件保存立方体、正确的局部变换和过期的全局变换。提交后不推进模拟，读取 320×180 图像。保持相机不动，再分别强制写入过期与正确的全局变换，每次用独立渲染器取图。首张图与正确参考相同，故障对照必须相差超过 200 像素。[摘录](evidence/cell-activation/root-checks.txt)还保留两个改前失败断言、修复后结果和读回摘要。
+
 ### 分区进度与跨进程回访
 
 [版本及实测](../../Docs/决策记录.md#分区进度与跨进程回访)。从 `xgc/` 按上节分别构建四份程序，沿用同一份 256 单元的原生目录。依次比较 `37c6175` → `37f4753`、`37f4753` → `1aeb100`、`1aeb100` → `d078d5a` 的装卸实现。每次采集加 `--paired-paced`，完整节拍另外运行五次。每份配对均有十次独立进程全程、两端各八帧 GPU 读回、十次 321 步节拍对照。
