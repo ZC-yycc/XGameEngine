@@ -69,7 +69,7 @@ def capture(pair, folder, side=None, reference=None):
                 path = source / f"{count}-{key}.rgba"
                 if digest(path) != row["rgba_sha256"][key]:
                     raise ValueError(f"{key} 与正式回读不符")
-                frames.append(shots.image(source, count, res, phase))
+                frames.append(shots.image(source, count, res, phase, head.get("extent", shots.DEFAULT_EXTENT)))
             ref, off, candidate = frames
             records[f"{size}-{phase}"], previous = measure(candidate, ref, mask(ref, off), previous)
     return dict(layout=head["layout"], threshold=THRESHOLD, program=images["side"],
@@ -88,6 +88,8 @@ def percentile(hist, p):
 
 def verify(pair, data, side=None, scores=None):
     head, images = inputs(pair, side)
+    width, height = shots.EXTENTS[head.get("extent", shots.DEFAULT_EXTENT)]
+    rgb_channels = width * height * 3
     if scores is None:
         scores = images.get("own_errors", images["errors"])
     if (data["layout"] != head["layout"] or data["threshold"] != THRESHOLD
@@ -103,13 +105,13 @@ def verify(pair, data, side=None, scores=None):
             row = data["records"][key]
             hist = [row[r]["rgb"] for r in REGIONS]
             if (any(len(h) != 256 or not sum(h) or any(type(n) is not int or n < 0 for n in h)
-                    or sum(h) % 3 for h in hist) or sum(map(sum, hist)) != shots.CHANNELS):
+                    or sum(h) % 3 for h in hist) or sum(map(sum, hist)) != rgb_channels):
                 raise ValueError("区域像素计数异常")
             expected = [sum(moment(h, power) for h in hist) for power in (1, 2)]
             if phase:
                 a, b = sum(rows[-1]["shadow"]["rgb"]), sum(hist[0])
                 if (not max(a, b) <= row["shadow"]["channels"] <= a+b
-                        or sum(row[r]["channels"] for r in REGIONS) != shots.CHANNELS
+                        or sum(row[r]["channels"] for r in REGIONS) != rgb_channels
                         or any(row[r]["channels"] <= 0 or row[r]["channels"] % 3
                                or not 0 <= row[r]["change"] <= 510 * row[r]["channels"]
                                for r in REGIONS)):
@@ -127,7 +129,7 @@ def verify(pair, data, side=None, scores=None):
             hist = [sum(col) for col in zip(*(r[name]["rgb"] for r in rows), strict=True)]
             change = sum(r[name]["change"] for r in rows[1:])
             channels = sum(r[name]["channels"] for r in rows[1:])
-            result[size, name] = dict(coverage=sum(hist) / (len(rows) * shots.CHANNELS),
+            result[size, name] = dict(coverage=sum(hist) / (len(rows) * rgb_channels),
                                       mae=moment(hist) / sum(hist), p95=percentile(hist, 95),
                                       p99=percentile(hist, 99), motion=change / channels)
     return result

@@ -940,6 +940,94 @@ class GridTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, reason):
                         window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
 
+    def test_requested_device_clock_also_collects_shadow_intervals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root/"1-a"
+            data.mkdir()
+            (root/"samples.jsonl").write_text('{"binaries":{"a":"program"}}\n'
+                                              '{"round":1,"side":"a","frame_us":[1]}\n')
+            (data/"32768-3.shadows").write_text(json.dumps([town_shadow.LABELS, [[[], 0]]]))
+            (data/"32768-3.uploads").write_text("[]")
+            (data/"32768-3.device").write_text("{}")
+            with patch.object(window_shadows, "measure") as launch, \
+                    patch.object(frame_phases, "read_points", return_value={"phase_ns": []}):
+                coast_trace.capture(root, [Path("a")], Path("coast"), 32768, device=True, extent="1600x900")
+            self.assertEqual(launch.call_args.kwargs["extent"], "1600x900")
+            head, row = map(json.loads, (root/"profile.jsonl").read_text().splitlines())
+            self.assertEqual(head["shadow_labels"], town_shadow.LABELS)
+            self.assertEqual(row["shadow_steps"], [[[], 0]])
+
+    def test_parallel_visibility_window_controls(self):
+        folder = "parallel-clusters"
+        programs = {"grid-np": "e6605d8cb2315dcea4859c1293a2358aa4cc286db5d641db2f505795a860a8b2",
+                    "grid-nq": "40648726b5be9ca2debe14a1157421afd2990fd1a9c8716ca632ab98db06bbae"}
+        images = {}
+        for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
+            for kind, order in (("control", list(programs)), ("reverse", list(reversed(programs)))):
+                head = self.check_dynamic(f"{folder}/{kind}-{n}", order, workers, n, images)
+                self.assertEqual(head["binaries"], programs)
+                self.assertEqual(head["default_threads"], workers == 1)
+            if n == 250000:
+                continue
+            previous = EVIDENCE/f"prepared-frame/control-{n}.jsonl"
+            for r in map(json.loads, previous.read_text().splitlines()[1:]):
+                if "case" in r:
+                    self.assertEqual(r["png_sha256"], images[r["case"]])
+            for name, sha in programs.items():
+                path = EVIDENCE/f"{folder}/motion-{n}-{name}.jsonl"
+                head, row = map(json.loads, path.read_text().splitlines())
+                self.assertEqual((head["binary"], head["plan"]), (sha, run.plan([f"{n}d"], 24, 6000)))
+                self.assertEqual(head["moving"], frame_phases.MOVING)
+                self.assertEqual(row["png_sha256"], images[f"{n}-1"])
+                self.assertEqual(row["upload_bytes"], [n*96]*2 + [n*16]*6022)
+                self.assertIn(f"threads={workers}", head["device"].split())
+                self.assertEqual(len(frame_phases.present_intervals_ns(row, threads=workers)), 5999)
+                with self.assertRaises(ValueError):
+                    frame_phases.validate(row, threads=8 if workers == 1 else 1)
+
+    def test_native_coast_extents_reference_and_cascade_load(self):
+        folder = "parallel-clusters"
+        root = EVIDENCE/folder
+        programs = {"grid-np": "e6605d8cb2315dcea4859c1293a2358aa4cc286db5d641db2f505795a860a8b2",
+                    "grid-nq": "40648726b5be9ca2debe14a1157421afd2990fd1a9c8716ca632ab98db06bbae"}
+        for n in (32768, 24336):
+            load = None
+            signatures = set()
+            for extent in ("1280x720", "1600x900", "1920x1080"):
+                tag = f"{n}-{extent}"
+                short, long, profile = [root/f"{kind}-{tag}.jsonl" for kind in ("pair", "long", "device")]
+                coast_trace.verify_replay(short, long)
+                params = [("pair", list(programs), 5, 100), ("device", ["grid-np"], 5, 100),
+                          ("long", ["grid-nq"], 1, 6000)]
+                expected = None
+                for kind, names, rounds, frames in params:
+                    hashes = {key: programs[key] for key in names}
+                    a, b, _ = self.check_shadow_windows(f"{folder}/{kind}-{tag}", names, hashes, n,
+                        rounds, "coast", frames=frames, surface_all=len(names)==2)
+                    expected = expected or a
+                    self.assertEqual((a, b), (expected, expected))
+                    head, *rows = map(json.loads, (root/f"{kind}-{tag}.jsonl").read_text().splitlines())
+                    self.assertEqual((head["extent"], head["layout"]), (extent, "interleaved"))
+                    for r in rows:
+                        if "round" not in r:
+                            continue
+                        self.assertIn(extent, r["device"].split())
+                        steps = r["shadow_work"]
+                        window_shadows.check_cascades("interleaved", steps, n, frames)
+                        same_frames = steps[:124] + steps[-16:]
+                        load = load or same_frames
+                        self.assertEqual(same_frames, load)
+                if extent == "1280x720":
+                    old = EVIDENCE/f"prepared-frame/after-{n}.jsonl"
+                    self.assertEqual(expected, json.loads(old.read_text().splitlines()[1])["rgba_sha256"])
+                signatures.update(expected.values())
+                traces = coast_trace.analyze(profile, device=True)
+                self.assertEqual(len(traces["grid-np"]), 500)
+                regions = json.loads((root/f"regions-{tag}.jsonl").read_text())
+                shadow_regions.verify(long, regions)
+            self.assertEqual(len(signatures), 48)
+
     def test_prepared_game_controls_and_long_replays(self):
         folder = "prepared-frame"
         root = EVIDENCE / folder
@@ -1773,6 +1861,26 @@ class GridTests(unittest.TestCase):
                         run.run(Path(tmp) / str(n), "xgc", run.plan(["100000d"], 24, 100), 60, n)
                     self.assertEqual(spawn.call_args.kwargs["env"].get("XGC_THREADS"), expected)
             self.assertEqual(run.os.environ["XGC_THREADS"], "4")
+
+    def test_grid_extent_is_explicit_and_pixel_counts_are_strict(self):
+        sizes = {"1280x720": None, "1600x900": "1600x900", "1920x1080": "1920x1080"}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_GRID_EXTENT="1920x1080"):
+            root = Path(tmp)
+            for size, expected in sizes.items():
+                with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
+                    with self.assertRaises(InterruptedError):
+                        run.run(root / size, "xgc", window_shadows.plan(32768), 60, 8, extent=size)
+                    self.assertEqual(spawn.call_args.kwargs["env"].get("XGC_GRID_EXTENT"), expected)
+            for engine, size in (("xgc", "1024x768"), ("unity", "1920x1080"), ("godot", "1600x900")):
+                with self.assertRaises(ValueError):
+                    run.run(root / engine, engine, window_shadows.plan(32768), 60, 8, extent=size)
+            self.assertEqual(run.os.environ["XGC_GRID_EXTENT"], "1920x1080")
+            (root / "32768-1024-0.rgba").write_bytes(bytes(1600*900*4))
+            self.assertEqual(window_shadows.image(root, 32768, 1024, 0, "1600x900").size, (1600, 900))
+            with self.assertRaises(ValueError):
+                window_shadows.image(root, 32768, 1024, 0)
+            with self.assertRaises(ValueError):
+                coast_trace.check_extent({"extent": "1920x1080"}, [{"device": "Vulkan 1280x720"}])
 
     def test_stability_requires_both_frame_budget_and_throughput(self):
         self.assertTrue(stability.frame_stats([16666] * 100)["passed"])

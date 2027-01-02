@@ -26,9 +26,6 @@ mod checkpoints;
 #[path = "grid_bench/patrol.rs"]
 mod patrol;
 
-const W: u32 = 1280;
-const H: u32 = 720;
-
 const MODELS: [&str; 3] = ["builtin://cube", "builtin://cylinder", "builtin://sphere"];
 const SHADOW_STAGES: [&str; 9] = [
     "begin", "bounds", "fit", "targets", "casters", "pack", "upload", "encode", "submit",
@@ -77,14 +74,15 @@ fn replay_layers(
     format: wgpu::TextureFormat,
     path: &std::path::Path,
     size: u32,
+    [width, height]: [u32; 2],
 ) {
     use xgc_render::{camera_view_projection_with_eye, SceneShading, SceneView};
-    let camera = camera_view_projection_with_eye(world, W, H).unwrap();
+    let camera = camera_view_projection_with_eye(world, width, height).unwrap();
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("grid-layer-replay"),
         size: wgpu::Extent3d {
-            width: W,
-            height: H,
+            width,
+            height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -129,15 +127,18 @@ fn replay_layers(
     }
 }
 
-#[derive(Default)]
-struct Screen(Option<Arc<Window>>);
+struct Screen {
+    window: Option<Arc<Window>>,
+    extent: PhysicalSize<u32>,
+}
 
 impl ApplicationHandler for Screen {
     fn resumed(&mut self, events: &ActiveEventLoop) {
-        self.0.get_or_insert_with(|| {
+        self.window.get_or_insert_with(|| {
             let attrs = Window::default_attributes()
                 .with_title("XGC Grid")
-                .with_inner_size(PhysicalSize::new(W, H))
+                .with_inner_size(self.extent)
+                .with_decorations(self.extent.height < 1080)
                 .with_resizable(false);
             Arc::new(events.create_window(attrs).unwrap())
         });
@@ -155,20 +156,31 @@ fn main() {
     let dir = PathBuf::from(std::env::var_os("GRID_DIR").unwrap());
     let threads = xgc_player::parallel_threads().unwrap();
     let mut events = EventLoop::new().unwrap();
-    let mut screen = Screen::default();
+    // 只接受已定义的原生客户区。1080p 在同尺寸桌面去掉边框，不更改系统显示模式。
+    let (width, height) = match std::env::var("XGC_GRID_EXTENT").as_deref() {
+        Err(std::env::VarError::NotPresent) | Ok("1280x720") => (1280, 720),
+        Ok("1600x900") => (1600, 900),
+        Ok("1920x1080") => (1920, 1080),
+        _ => panic!("未知的实窗物理尺寸"),
+    };
+    let extent = PhysicalSize::new(width, height);
+    let mut screen = Screen {
+        window: None,
+        extent,
+    };
     events.pump_app_events(Some(Duration::ZERO), &mut screen);
-    let window = screen.0.as_ref().unwrap().clone();
+    let window = screen.window.as_ref().unwrap().clone();
     // Windows 创建窗口时可能先给出临时客户区，在启动采样前重新核实物理尺寸。
-    let _ = window.request_inner_size(PhysicalSize::new(W, H));
+    let _ = window.request_inner_size(extent);
     events.pump_app_events(Some(Duration::ZERO), &mut screen);
-    assert_eq!(window.inner_size(), PhysicalSize::new(W, H));
+    assert_eq!(window.inner_size(), extent);
     let (adapter, surface) =
         GpuContext::request_adapter(|instance| instance.create_surface(window.clone()).map(Some))
             .unwrap();
     let surface = surface.unwrap();
     let info = adapter.get_info();
     assert_eq!(info.backend, wgpu::Backend::Vulkan);
-    let mut config = surface.get_default_config(&adapter, W, H).unwrap();
+    let mut config = surface.get_default_config(&adapter, width, height).unwrap();
     let caps = surface.get_capabilities(&adapter);
     assert!(caps.present_modes.contains(&wgpu::PresentMode::Immediate));
     config.present_mode = wgpu::PresentMode::Immediate;
@@ -197,7 +209,7 @@ fn main() {
     fs::write(
         dir.join("device.txt"),
         format!(
-            "{} {:?} {W}x{H} vsync=0 threads={threads}",
+            "{} {:?} {width}x{height} vsync=0 threads={threads}",
             info.name, info.backend
         ),
     )
@@ -515,6 +527,7 @@ fn main() {
                     config.format,
                     &dir.join(format!("{n}-{size}-{f}")),
                     size,
+                    [width, height],
                 );
                 break;
             }
@@ -537,7 +550,9 @@ fn main() {
                     .unwrap();
                 assert_eq!(planes.shadow_size, size);
                 if let Some(check) = &mut checkpoints {
-                    let rgba = gpu.read_texture_rgba8(&target.texture, W, H).unwrap();
+                    let rgba = gpu
+                        .read_texture_rgba8(&target.texture, width, height)
+                        .unwrap();
                     check.record(&dir, frame, &planes, &rgba);
                 }
                 if capture {
@@ -555,7 +570,7 @@ fn main() {
             } else {
                 // 这个窗口由外部固定步驱动，世界已推进。场景和显示转换仍属同一帧。
                 let scene = renderer
-                    .prepare_game_frame(&gpu, [W, H], config.format, &world, &text)
+                    .prepare_game_frame(&gpu, [width, height], config.format, &world, &text)
                     .unwrap();
                 let ready = measure.then(|| now.elapsed().as_nanos());
                 #[cfg(windows)]
@@ -623,14 +638,19 @@ fn main() {
                 workers.push(renderer.last_view_workers());
             }
             if capture {
-                assert_eq!(window.inner_size(), PhysicalSize::new(W, H));
-                let pixels = gpu.read_texture_rgba8(&target.texture, W, H).unwrap();
+                assert_eq!(window.inner_size(), extent);
+                let pixels = gpu
+                    .read_texture_rgba8(&target.texture, width, height)
+                    .unwrap();
                 if mixed {
                     fs::write(dir.join(format!("{n}-{size}-{f}.rgba")), &pixels).unwrap();
                 }
                 if frame == end {
-                    let mut encoder =
-                        png::Encoder::new(File::create(path.with_extension("png")).unwrap(), W, H);
+                    let mut encoder = png::Encoder::new(
+                        File::create(path.with_extension("png")).unwrap(),
+                        width,
+                        height,
+                    );
                     encoder.set_color(png::ColorType::Rgba);
                     encoder.set_depth(png::BitDepth::Eight);
                     encoder

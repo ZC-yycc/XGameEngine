@@ -209,7 +209,7 @@ impl StaticDrawCache {
             InstanceState::PositionsOnly
         };
         markers.mark("rigid");
-        visibility.regroup(self.boxes.iter().copied());
+        visibility.regroup_moving(&self.boxes, workers);
         markers.mark("clusters");
         true
     }

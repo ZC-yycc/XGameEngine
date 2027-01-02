@@ -11,6 +11,7 @@ use std::ops::Range;
 
 mod capture;
 mod cascade;
+mod regroup;
 pub(crate) use capture::CameraSource;
 pub use capture::{InstanceVisibility, ViewVisibility, VisibilityCapture};
 pub(crate) use cascade::{RigidCasters, CASTER_GROUP};
@@ -20,38 +21,51 @@ pub(crate) use cascade::{RigidCasters, CASTER_GROUP};
 pub(super) const MIN_INSTANCES: usize = 2048;
 const GROUP_SIZE: u32 = 32;
 
+#[derive(Clone)]
 struct Cluster {
     bounds: Bounds,
     slots: Range<u32>,
 }
 
 impl Cluster {
+    fn accepts(&self, bounds: &Bounds) -> bool {
+        self.slots.end - self.slots.start < GROUP_SIZE
+            && (0..3).all(|a| {
+                let padding =
+                    (bounds.max[a] - bounds.min[a]).max(self.bounds.max[a] - self.bounds.min[a]);
+                bounds.min[a] <= self.bounds.max[a] + padding
+                    && bounds.max[a] >= self.bounds.min[a] - padding
+            })
+    }
+
     fn build(groups: &mut Vec<Self>, boxes: impl Iterator<Item = Option<Bounds>>) {
         groups.clear();
-        let mut current: Option<Self> = None;
+        Self::append(groups, boxes, 0, None);
+    }
+
+    fn append(
+        groups: &mut Vec<Self>,
+        boxes: impl Iterator<Item = Option<Bounds>>,
+        start: u32,
+        mut current: Option<Self>,
+    ) {
         for (index, bounds) in boxes.enumerate() {
             let Some(bounds) = bounds else {
                 groups.clear();
                 return;
             };
             if let Some(last) = &mut current {
-                if last.slots.end - last.slots.start < GROUP_SIZE
-                    && (0..3).all(|a| {
-                        let padding = (bounds.max[a] - bounds.min[a])
-                            .max(last.bounds.max[a] - last.bounds.min[a]);
-                        bounds.min[a] <= last.bounds.max[a] + padding
-                            && bounds.max[a] >= last.bounds.min[a] - padding
-                    })
-                {
+                if last.accepts(&bounds) {
                     include_finite(&mut last.bounds, &bounds);
                     last.slots.end += 1;
                     continue;
                 }
             }
             // 组内逐行更新局部值，到边界才写一次结果数组。
+            let slot = start + index as u32;
             if let Some(done) = current.replace(Self {
                 bounds,
-                slots: index as u32..index as u32 + 1,
+                slots: slot..slot + 1,
             }) {
                 groups.push(done);
             }
@@ -343,6 +357,7 @@ pub(super) struct Visibility {
     capture: Option<VisibilityCapture>,
     local: Option<Bounds>,
     groups: Vec<Cluster>,
+    blocks: Vec<regroup::Block>,
     direct: Indices,
     main: Indices,
     sun: [Indices; SHADOW_CASCADES],
@@ -374,6 +389,10 @@ impl Visibility {
     /// 变换更新可以并行算每行的盒子，合组仍按持久 ID 顺序，边界与完整重建相同。
     pub fn regroup(&mut self, boxes: impl Iterator<Item = Option<Bounds>>) {
         Cluster::build(&mut self.groups, boxes);
+        self.invalidate_indices();
+    }
+
+    fn invalidate_indices(&mut self) {
         self.main.matrix = None;
         for layer in &mut self.sun {
             layer.matrix = None

@@ -124,7 +124,7 @@ pub(super) fn run(
         actors.push((actor, moving));
     }
     let text = GameText::default();
-    let window = screen.0.as_ref().unwrap().clone();
+    let window = screen.window.as_ref().unwrap().clone();
     let mut samples = Vec::with_capacity(frames);
     let mut captures = Vec::new();
     let end = frames + WARM;
@@ -153,8 +153,10 @@ pub(super) fn run(
             if kind == "combined" { 0 } else { 2 }
         );
         if f >= end {
-            assert_eq!(window.inner_size(), PhysicalSize::new(W, H));
-            let pixels = gpu.read_texture_rgba8(&target.texture, W, H).unwrap();
+            assert_eq!(window.inner_size(), screen.extent);
+            let pixels = gpu
+                .read_texture_rgba8(&target.texture, screen.extent.width, screen.extent.height)
+                .unwrap();
             let hdr = renderer.read_scene_hdr(gpu).unwrap();
             let j = f - end;
             fs::write(root.join(format!("frame-{j}.rgba")), pixels).unwrap();

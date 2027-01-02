@@ -11,11 +11,13 @@ import frame_phases
 import town_shadow
 import window_shadows
 from parallel import digest
+from run import DEFAULT_EXTENT, EXTENTS
 
 
-def differences(left, right, count):
+def differences(left, right, count, extent=DEFAULT_EXTENT):
     """两个进程的回读不相等时，保留实际变动的像素、通道和原值，仍按完整哈希判定。"""
     result = {}
+    width, height = EXTENTS[extent]
     for size in window_shadows.SIZES:
         for phase in window_shadows.PHASES:
             paths = [folder / f"{count}-{size}-{phase}.rgba" for folder in (left, right)]
@@ -23,12 +25,18 @@ def differences(left, right, count):
             if hashes[0] == hashes[1]:
                 continue
             a, b = [p.read_bytes() for p in paths]
-            if len(a) != 1280*720*4 or len(b) != len(a):
+            if len(a) != width*height*4 or len(b) != len(a):
                 raise ValueError("回读尺寸不符")
-            changed = [[(i//4) % 1280, i//5120, "RGBA"[i % 4], x, y]
+            changed = [[(i//4) % width, i//(width*4), "RGBA"[i % 4], x, y]
                        for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
             result[f"{size}-{phase}"] = dict(hashes=hashes, pixels=changed)
     return result
+
+
+def check_extent(header, samples):
+    extent = header.get("extent", DEFAULT_EXTENT)
+    if extent not in EXTENTS or any(extent not in s["device"].split() for s in samples):
+        raise ValueError("客户区与实际设备记录不符")
 
 
 def verify_replay(short, long_run):
@@ -37,6 +45,7 @@ def verify_replay(short, long_run):
         header, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
         captures = {r["side"]: r for r in rows if "rgba_sha256" in r}
         frames = [r for r in rows if "frame_us" in r]
+        check_extent(header, frames)
         return header, captures, frames
 
     ref, captures, samples = read(short)
@@ -47,6 +56,7 @@ def verify_replay(short, long_run):
     # 单程序短测与长测一样只给末项装载材质。双程序必须两侧都显式启用。
     single = len(ref["binaries"]) == 1 and not ref["surface_all"] and ref["surface_sha256"]
     if (ref.get("layout") != meta.get("layout")
+            or ref.get("extent", DEFAULT_EXTENT) != meta.get("extent", DEFAULT_EXTENT)
             or any(ref[k] != meta[k] for k in config) or not (single or ref["surface_all"])
             or not (ref["identical"] or window_shadows.filter_pair(ref))
             or ref["rounds"] < 5 or ref["plan"] != window_shadows.plan(count)
@@ -86,7 +96,9 @@ def verify_replay(short, long_run):
 
 
 def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False,
-            shadow_filter=False, thread=False, task_clock=False):
+            shadow_filter=False, thread=False, task_clock=False, extent=DEFAULT_EXTENT):
+    # 设备提交时长以对应 CPU 阶段为上界，直接调用采集函数也必须保存阴影内层。
+    shadows |= device
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
     if long_run and (device or len(programs) != 1):
@@ -111,7 +123,7 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
             os.environ["XGC_GRID_DEVICE"] = "1"
         window_shadows.measure(root, programs, count, not shadow_filter, 1 if long_run else 5, surface,
                                long_run=long_run, surface_all=len(programs) == 2,
-                               shadow_filter=shadow_filter)
+                               shadow_filter=shadow_filter, extent=extent)
     key = f"{count}-3"
     with (root / "profile.jsonl").open("x", encoding="utf8", newline="\n") as out:
         for line in (root / "samples.jsonl").read_text(encoding="utf8").splitlines():
@@ -177,6 +189,7 @@ def analyze(source, *, shadows=False, device=False):
     shadows |= device
     head, *rows = map(json.loads, source.read_text(encoding="utf8").splitlines())
     count = head["bodies"]
+    check_extent(head, (r for r in rows if "frame_us" in r))
     labels = head["phases"]
     rounds = head["rounds"]
     frames = 6000 if rounds == 1 else 100
@@ -353,6 +366,7 @@ if __name__ == "__main__":
     parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
     parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
+    parser.add_argument("--extent", default=DEFAULT_EXTENT, choices=EXTENTS)
     args = parser.parse_args()
     if args.task_clock:
         args.thread = args.packing = True
@@ -369,8 +383,8 @@ if __name__ == "__main__":
         print("长短测 16 张回读、空间及帧间误差一致，每千帧超期数", late)
         raise SystemExit(0)
     if args.programs:
-        capture(path, args.programs, args.surface, args.count, args.shadows or args.device,
-                args.device, args.long, args.packing, args.shadow_filter, args.thread, args.task_clock)
+        capture(path, args.programs, args.surface, args.count, args.shadows,
+                args.device, args.long, args.packing, args.shadow_filter, args.thread, args.task_clock, args.extent)
         path = path / "profile.jsonl"
     report(analyze(path, shadows=args.shadows or args.packing, device=args.device))
     if args.packing:

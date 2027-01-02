@@ -51,10 +51,10 @@ def read_points(path, key, frames):
     return dict(phase_ns=result)
 
 
-def validate(row):
+def validate(row, *, threads=8):
     key = row["case"]
     times, steps = row["frame_us"], row["phase_ns"]
-    check_workers(key, row["workers"], 8, len(times))
+    check_workers(key, row["workers"], threads, len(times))
     if len(steps) != WARM + len(times) or row["draws"] != (3 if key.endswith("-3") else 1):
         raise ValueError(key)
     for i, values in enumerate(steps):
@@ -73,9 +73,9 @@ def validate(row):
         raise ValueError(key)
 
 
-def present_intervals_ns(row):
+def present_intervals_ns(row, *, threads=8):
     """同一进程相邻 present 返回标记的间隔下界。帧起点差截断到整微秒，误差小于 1 微秒。"""
-    validate(row)
+    validate(row, threads=threads)
     offsets = [sum(phases[:-1]) for phases in row["phase_ns"][WARM:]]
     spans = [duration * 1000 + right - left for duration, left, right
              in zip(row["frame_us"][:-1], offsets[:-1], offsets[1:], strict=True)]
@@ -95,11 +95,14 @@ def summarize(row):
         print(f"{label:12s} 中位 us {median(s)/1000:8.1f}  慢帧中位 us {median(slow)/1000:8.1f}")
 
 
-def measure(root, exe, cases_plan=CASES):
+def measure(root, exe, cases_plan=CASES, *, threads=8):
+    if threads not in (1, 8):
+        raise ValueError("实窗分段只测默认单线程和八线程")
     binary = digest(exe)
     PROGRAMS["xgc"] = exe.resolve()
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
-        report = run(root, "xgc", cases_plan, 300, 8)
+        # 单线程必须走播放器默认值，避免显式设置掩盖默认值变化。
+        report = run(root, "xgc", cases_plan, 300, None if threads == 1 else threads)
     if binary != digest(exe):
         raise ValueError(exe)
     cases = report.pop("cases")
@@ -116,7 +119,7 @@ def measure(root, exe, cases_plan=CASES):
                         workers=json.loads((root / f"{key}.workers").read_text()),
                         frame_us=dt, update_us=updates, upload_bytes=uploaded,
                         **read_points(root / f"{key}.trace", key, len(dt)), **frame_stats(dt))
-            validate(data)
+            validate(data, threads=threads)
             write(**data)
             summarize(data)
 
@@ -125,5 +128,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     parser.add_argument("exe", type=Path)
+    parser.add_argument("--threads", type=int, default=8, choices=(1, 8))
     args = parser.parse_args()
-    measure(args.root, args.exe)
+    measure(args.root, args.exe, threads=args.threads)

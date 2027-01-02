@@ -13,6 +13,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "results"
+DEFAULT_EXTENT = "1280x720"
+EXTENTS = {f"{w}x{h}": (w, h) for w, h in ((1280, 720), (1600, 900), (1920, 1080))}
 PROGRAMS = {
     "xgc": HERE.parents[1] / "target/release/examples/grid_bench.exe",
     "unity": OUT / "unity/Player/Grid.exe",
@@ -67,7 +69,10 @@ def cpu_times(handle):
     return system[1] + system[2], system[0], process[2] + process[3]
 
 
-def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None):
+def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None,
+        extent=DEFAULT_EXTENT):
+    if extent not in EXTENTS or (extent != DEFAULT_EXTENT and engine != "xgc"):
+        raise ValueError("实窗分辨率不受支持")
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
     folder = folder.resolve()
     folder.mkdir(parents=True)
@@ -86,6 +91,10 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
     begin = time.monotonic()
     print(folder.name, time.strftime("%H:%M:%S"), flush=True)
     env = dict(os.environ, GRID_DIR=str(folder))
+    # 旧有对照固定 720p，不能意外继承上一个实窗进程的尺寸。
+    env.pop("XGC_GRID_EXTENT", None)
+    if engine == "xgc" and extent != DEFAULT_EXTENT:
+        env["XGC_GRID_EXTENT"] = extent
     # 只有显式姿态复核可改变运动序列。不可从父进程带入正式性能测试。
     env.pop("XGC_GRID_CHECKPOINTS", None)
     if checkpoint_interval is not None:
@@ -128,7 +137,8 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
             total, idle, active = (x - y for x, y in zip(cpu_times(handle), initial))
     device = (folder / "device.txt").read_text(encoding="utf-8-sig").strip()
     print(device, flush=True)
-    if not all(item in device.lower() for item in ("1280x720", "vulkan", "vsync=0")):
+    if (not all(item in device.lower() for item in ("vulkan", "vsync=0"))
+            or not re.search(rf"(?<![0-9]){extent}(?![0-9])", device.lower())):
         raise ValueError(device)
     if engine == "xgc" and f"threads={threads or 1}" not in device.split():
         raise ValueError(f"播放器未确认请求的 {threads or 1} 线程配置")

@@ -8,9 +8,9 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
-from mixed import CHANNELS, SIZES, error
+from mixed import SIZES, error
 from parallel import check_workers, digest
-from run import PROGRAMS, run
+from run import DEFAULT_EXTENT, EXTENTS, PROGRAMS, run
 from stability import frame_stats
 
 PHASES = range(4)
@@ -25,11 +25,12 @@ def plan(count, frames=100):
     return f"{count} 3 {cols} {rows} 24 {frames}\n"
 
 
-def image(folder, count, size, phase):
+def image(folder, count, size, phase, extent=DEFAULT_EXTENT):
+    width, height = EXTENTS[extent]
     raw = (folder / f"{count}-{size}-{phase}.rgba").read_bytes()
-    if len(raw) != 1280 * 720 * 4:
+    if len(raw) != width * height * 4:
         raise ValueError("回读尺寸错误")
-    return Image.frombytes("RGBA", (1280, 720), raw).convert("RGB")
+    return Image.frombytes("RGBA", (width, height), raw).convert("RGB")
 
 
 def residual(a, b):
@@ -38,15 +39,16 @@ def residual(a, b):
     return ImageChops.subtract(a, b), ImageChops.subtract(b, a)
 
 
-def score(folder, reference, count):
+def score(folder, reference, count, extent=DEFAULT_EXTENT):
+    width, height = EXTENTS[extent]
     scores = {}
     for size in (512, 1024):
         previous = None
         for phase in PHASES:
-            ref = image(reference, count, 4096, phase)
-            test = image(folder, count, size, phase)
-            off = image(folder, count, 0, phase)
-            if min(error(ref, off)[0], error(test, off)[0]) < CHANNELS:
+            ref = image(reference, count, 4096, phase, extent)
+            test = image(folder, count, size, phase, extent)
+            off = image(folder, count, 0, phase, extent)
+            if min(error(ref, off)[0], error(test, off)[0]) < width * height * 3:
                 raise ValueError("缺少足够投影")
             values = error(test, ref)
             current = residual(test, ref)
@@ -99,8 +101,9 @@ def filter_pair(meta):
 
 
 def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
-            shadow_filter=False):
-    for _ in _trials(folder, programs, count, identical, rounds, surface, long_run, surface_all, shadow_filter):
+            shadow_filter=False, extent=DEFAULT_EXTENT):
+    for _ in _trials(folder, programs, count, identical, rounds, surface, long_run, surface_all,
+                     shadow_filter, extent):
         pass
 
 
@@ -132,7 +135,9 @@ def paired_lighting(folder, before, after, count, surface):
 
 
 def _trials(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
-            shadow_filter=False):
+            shadow_filter=False, extent=DEFAULT_EXTENT):
+    if extent not in EXTENTS:
+        raise ValueError("未知的客户区尺寸")
     if shadow_filter:
         if (identical or not surface_all or len(programs) != 2 or rounds != 5
                 or os.environ.get("XGC_GRID_LAYOUT") not in ("terraces", "interleaved", "coast")):
@@ -161,7 +166,7 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
         def record(**row):
             print(json.dumps(row, separators=(",", ":")), file=out, flush=True)
 
-        record(binaries=hashes, plan=cases, identical=identical, rounds=rounds,
+        record(binaries=hashes, plan=cases, identical=identical, rounds=rounds, extent=extent,
                surface_sha256=shader, threads=8, bodies=count, receivers=1, models=3,
                materials=8, cascades=4, resolution=1024, surface_all=surface_all,
                **({"comparison": "shadow_filter"} if shadow_filter else {}),
@@ -173,7 +178,7 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
                 author = surface if surface_all or name == final else None
                 if author and surface_digest(author) != shader:
                     raise ValueError("表面源码发生变化")
-                report = run(batch, "xgc", cases, 300 if long_run else 180, 8, surface=author)
+                report = run(batch, "xgc", cases, 300 if long_run else 180, 8, surface=author, extent=extent)
                 if author:
                     if surface_digest(author) != shader:
                         raise ValueError("表面源码发生变化")
@@ -202,9 +207,9 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
                 if any(shots[f"0-{f}"] != images[base][f"0-{f}"] for f in PHASES):
                     raise ValueError("无阴影画面发生变化")
                 if name not in scores:
-                    scores[name] = score(batch, folder / f"1-{base}", count)
+                    scores[name] = score(batch, folder / f"1-{base}", count, extent)
                     record(side=name, rgba_sha256=shots, errors=scores[name],
-                           **({"own_errors": score(batch, batch, count)} if shadow_filter else {}))
+                           **({"own_errors": score(batch, batch, count, extent)} if shadow_filter else {}))
                 data = (batch / f"{key}.csv").read_text().splitlines()
                 dt, update = zip(*(map(int, l.split(",")) for l in data[1:]))
                 workers = json.loads((batch / f"{key}.workers").read_text())
@@ -244,6 +249,7 @@ if __name__ == "__main__":
     parser.add_argument("--surface", type=Path, help="末项程序加载指定的可信 WGSL 或项目材质样例目录")
     parser.add_argument("--surface-all", action="store_true", help="所有对照程序读取相同的作者材质")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动，固定首版参考并另记各版自身误差")
+    parser.add_argument("--extent", default=DEFAULT_EXTENT, choices=EXTENTS)
     opts = parser.parse_args()
     measure(opts.folder, opts.programs, opts.count, opts.identical,
-            1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter)
+            1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter, opts.extent)

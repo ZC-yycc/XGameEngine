@@ -1695,6 +1695,47 @@ foreach ($n in 175000,200000) {
 
 两版按实际顺序打点，按阶段名对齐。含 `pre_acquire_ns` 的记录先完成主通道，经过该段间隔后取图，再做显示转换。表中 `finish` 包括这段间隔，复算显示阶段时要扣除。取图前后两段绘制分别差分线程读数。每个 100 帧进程只有 99 个进程内相邻呈现间隔。取相邻帧开始间隔，加上下帧至呈现返回的累计时长，减去本帧对应值。开始间隔向下截断至整微秒，结果为下界，误差小于 1 微秒。设备端另算相邻帧最后一个通道结束间隔，保留预热末帧作为起点。两个时钟不相减。
 
+## 原生分辨率与动态分组
+
+[实测与取舍](../../Docs/决策记录.md#单模型动态分组与原生分辨率) · [时间序列、回读摘要与误差分布](evidence/parallel-clusters/)
+
+在独立构建目录保留两份 Release `grid_bench`。基线 `grid-np.exe` 取 `b61ce45`，仅应用本节对应提交中 `grid_bench.rs` 和 `grid_bench/patrol.rs` 的夹具改动。候选 `grid-nq.exe` 额外应用同一提交中 `xgc-render/src` 的改动。保持项目材质、Rust 版本、编译选项与显卡相同。记录实际程序 SHA-256。下列命令在仓库根运行，`$a`、`$b` 指向基线、候选，`$dir` 指向新目录。按[同机互斥](../../tools/README.md#同机验证互斥)独占 Measure，逐组检查进程退出码与超期结果。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($n in 32768,24336) {
+    foreach ($size in '1280x720','1600x900','1920x1080') {
+        $tag = "$n-$size"
+        python -B -X utf8 "$eng/coast_trace.py" "$dir/device-$tag" --programs $a --device --count $n --surface $surface --extent $size
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+python -B -X utf8 "$eng/stability.py" "$dir/control-100000" $a $b --count 100000
+python -B -X utf8 "$eng/stability.py" "$dir/reverse-100000" $b $a --count 100000
+foreach ($n in 175000,200000,250000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/control-$n" $a $b --count $n --threads 8
+    python -B -X utf8 "$eng/stability.py" "$dir/reverse-$n" $b $a --count $n --threads 8
+}
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($n in 32768,24336) {
+    foreach ($size in '1280x720','1600x900','1920x1080') {
+        $tag = "$n-$size"
+        python -B -X utf8 "$eng/window_shadows.py" "$dir/pair-$tag" $a $b --count $n --surface $surface --identical --surface-all --extent $size
+        python -B -X utf8 "$eng/window_shadows.py" "$dir/long-$tag" $b --count $n --surface $surface --identical --long --extent $size
+        $long = "$dir/long-$tag/samples.jsonl"
+        python -B -X utf8 "$eng/coast_trace.py" $long --reference "$dir/pair-$tag/samples.jsonl"
+        python -B -X utf8 "$eng/shadow_regions.py" $long "$dir/regions-$tag.jsonl" --frames "$dir/long-$tag/1-grid-nq"
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+单模型两组各五轮按奇偶轮交换顺序，最后各长测末项程序一次。短测还包含切场对照。统计指定体数时只取相应的动态行，配对变化都按候选除以基线减一。另在 `xgc/bench/engines` 导入 `frame_phases as fp`，每份程序在 10 万、17.5 万和 20 万各调用 `fp.measure(folder, exe, fp.plan([f"{n}d"], 24, 6000), threads=1 if n == 100000 else 8)`。传入绝对路径的 `Path` 对象。去掉预热后按同帧对齐 `phase_ns` 与 `frame_us`。
+
+海岸固定交错布局、相机和四级投影负载。只有 `grid_bench` 使用 `XGC_GRID_EXTENT`，缺省 1280×720，1080p 在本机采用无边框窗口。以实际客户区、完整 RGBA 字节数和每级工作记录核对。不同分辨率分别对照本档的 4096² 参考，各档内部的 16 张图需逐字节一致。GPU 时间戳只用于定位瓶颈。正式长短测均关闭分段采集。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。
