@@ -77,11 +77,18 @@ $env:XGC_PLAYER = (Resolve-Path (Join-Path (Split-Path $exe) 'xgc-player.exe')).
 $env:XGC_WINDOWS_OUTPUT = "$out-parity"
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib native::desktop::shot::game_input:: -- --ignored --test-threads=1 --nocapture
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_playback.py $exe $out
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_window_steps.py $exe "$out-windows"
 ```
 
 工具栏回归要核对固定步、按键重复、碰撞进入和编辑选择。两项显卡回归必须显式运行，检查重绘前后的步数、世界哈希、编辑相机和两块纹理。用[实窗脚本](scripts/verify_playback.py)打开内置演示，在 1280、1440、1920 三档核对 Play、Pause、Step、Mute、Resume 与 Stop。暂停和单步后步数应保持稳定，停止后客户区应恢复原图。静音按钮变化只证明控制状态，实机声音需另验。
 
 另一个显卡测试必须命中一项。使用含相机、运动网格和静态 HUD 的隔离 Lua 场景，按住 W，第二步同一步内按下和释放空格，第四步放开 W。对照三档试玩位置与世界哈希，并核对播放器实窗和无头回放的 `trace.txt`。逐步比较 1280×720 游戏纹理与两路捕获的 RGBA，三档共 24 次。输出目录必须全新。实窗脚本在 96 DPI、至少 1920×1080 的主屏上运行。检查 Shift+Esc 释放、点击接管、F11 往返和 Ctrl+Shift+P 暂停，再将 Game 拖出。浮窗按住 W 后返回主窗应释放输入，仅切回浮窗不能重新接管。点击同一位置应能接管，收回后仍能停止。前台切换限定在本次启动的两个窗口。
+
+[跨窗单步](scripts/verify_window_steps.py)在两块并排的 1920×1080、96 DPI 屏幕上复验，主屏在左。脚本从 XGame 的 showcase 场景取方块和相机，为每组新建仅运行 Lua 的工程。三档分别以单窗和独立 Game 窗口启动。运行前后比对工程内所有文件的修改时间和摘要，含预建的空项目锁。
+
+- 双窗组先拖出 Game，选择、属性和撤销状态不变，预览不能产生脚本步。按住 W 至少十二步，短按空格一次。不给 W 发送抬键，返回编辑器后应释放。每组仅消费一次空格按下事件。
+- 暂停后缩放主窗、恢复原尺寸并切换焦点，脚本步数和画面保持不变。连做四次单步，每次须恰好执行一次脚本更新。方块在奇数步居左、偶数步居右，两窗应同步。恢复运行再停止，整窗回到试玩前的图像。
+- 用每组的 `launch.log` 和 `steps.json` 核对步号、模拟时间、输入和单步记录。运行阶段按实际经过时间限制步数上界。两次启动的按键时刻不同，不能直接比较暂停时的绝对步号。固定时刻的世界哈希另用上面的显卡回归核对。
 
 **待验**　按[手柄复验](#场景变换手柄)设置 XGame、截图目录。用同次构建的播放器设置 `XGC_PLAYER`。三档在另存的独立工程中去掉原生插件声明，仅运行内置系统和 Lua。检查开始试玩、释放输入、暂停、单步、最大化和停止六张截图。选择、草稿、撤销和最大化状态都应复原。用固定时钟停在第 1 步，单步到第 2 步，再恢复。另用两个碰撞体核对持续重叠仍标记第 1 步的进入事件。搜索无结果与未运行、没有记录须可区分。
 
