@@ -1,10 +1,11 @@
 //! Preferences 中的个人布局命令。入口与 Window 菜单可以共用同一组动作。
-use super::{Kind, LayoutFile, PanelId, Preset, Workspace};
+use super::{Desktop, Kind, LayoutFile, PanelId, Preset, Workspace};
 use std::{cell::Cell, rc::Rc};
 use xgc_reflect::{FieldPath, Value};
 use xgc_ui::{
     input::{Action, Phase, Reply},
     layout::{Flow, LayoutSpec, Length},
+    native::Windows,
     visual::{Face, Look},
     Button, Container, Label, WidgetId, WidgetTree,
 };
@@ -44,6 +45,28 @@ impl LayoutAction {
     }
 }
 
+impl Desktop {
+    /// 只在保存时采集实际坐标，加载整份布局成功后才允许移动原生窗口。
+    /// 文件错误交给界面原位反馈，保留会话以便用户重试。
+    pub fn layout_command<T, M: Send>(
+        &mut self,
+        windows: &mut Windows<'_, M>,
+        w: &mut Workspace<T>,
+        file: &LayoutFile,
+        action: LayoutAction,
+        init: impl FnMut(PanelId, Kind) -> T,
+    ) -> Result<&'static str, String> {
+        if action == LayoutAction::Save {
+            self.capture(windows, w)?;
+        }
+        let message = action.apply(file, w, init)?;
+        if action == LayoutAction::Load {
+            self.restore(windows, w)?;
+        }
+        Ok(message)
+    }
+}
+
 pub struct LayoutControls {
     pending: Rc<Cell<Option<LayoutAction>>>,
     buttons: Vec<(LayoutAction, WidgetId)>,
@@ -52,7 +75,11 @@ pub struct LayoutControls {
 }
 
 impl LayoutControls {
-    pub fn mount(t: &mut WidgetTree, parent: WidgetId) -> Result<Self, String> {
+    pub fn mount(
+        t: &mut WidgetTree,
+        parent: WidgetId,
+        warning: Option<&str>,
+    ) -> Result<Self, String> {
         let pending = Rc::new(Cell::new(None));
         let mut buttons = Vec::new();
         for row in [
@@ -99,12 +126,12 @@ impl LayoutControls {
                 buttons.push((action, id));
             }
         }
-        let status = t.mount(parent, Label::new(""))?;
+        let status = t.mount(parent, Label::new(warning.unwrap_or_default()))?;
         Ok(Self {
             pending,
             buttons,
             status,
-            error: false,
+            error: warning.is_some(),
         })
     }
     pub fn take(&self) -> Option<LayoutAction> {
@@ -112,6 +139,9 @@ impl LayoutControls {
     }
     pub fn button(&self, action: LayoutAction) -> WidgetId {
         self.buttons.iter().find(|(a, _)| *a == action).unwrap().1
+    }
+    pub fn status(&self) -> WidgetId {
+        self.status
     }
     pub fn feedback(
         &mut self,

@@ -19,14 +19,14 @@ user.SetThreadDpiAwarenessContext.argtypes = [win.HANDLE]
 user.SetThreadDpiAwarenessContext.restype = win.HANDLE
 
 
-def run(exe, out, width, mode, missing=False):
+def run(exe, out, width, mode, missing=False, recovery=False):
     path = out / f"{mode}.log"
     layout = out / "XGC/Editor/layout.json"
     restart = mode == "restart"
     if restart:
         saved = layout.read_bytes()
     with path.open("xb") as log:
-        proc = subprocess.Popen([str(exe), width, mode], stdout=log, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen([str(exe), width, mode], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
                                 env=dict(os.environ, LOCALAPPDATA=str(out), XDG_STATE_HOME=str(out),
                                          APPDATA=str(out), XGC_WINDOWS_OUTPUT=str(out)),
                                 creationflags=subprocess.CREATE_NO_WINDOW)
@@ -88,21 +88,96 @@ def run(exe, out, width, mode, missing=False):
             time.sleep(0.05)
         raise RuntimeError("跨屏移动后的客户区或缩放不符合预期")
 
-    def mouse(hwnd, point, end=None):
+    batch = 0
+
+    def mouse(hwnd, point, end=None, *, leave=False, cancel=False):
+        nonlocal batch
+
         def encode(x, y):
             if not (-32768 <= x < 32768 and -32768 <= y < 32768):
                 raise RuntimeError("鼠标坐标越界")
             return ((y & 65535) << 16) | (x & 65535)
         start = last = encode(*point)
-        send(hwnd, 0x200, 0, start)
-        send(hwnd, 0x201, 1, start)
         if end:
             x, y = screen(hwnd)
             last = encode(end[0] - x, end[1] - y)
-            send(hwnd, 0x200, 1, last)
-        send(hwnd, 0x202, 0, last)
+        # 真实光标可能在窗口外。先排好一组消息，避免系统跟踪的离窗事件插进按下与松开之间。
+        batch += 1
+        proc.stdin.write(b"begin\n")
+        proc.stdin.flush()
+        wait(rf"queue={batch}\b")
+        try:
+            if leave:
+                send(hwnd, 0x2A3)
+            send(hwnd, 0x200, 0, start)
+            send(hwnd, 0x201, 1, start)
+            if end:
+                send(hwnd, 0x200, 1, last)
+            if cancel:
+                send(hwnd, 0x2A3)
+            send(hwnd, 0x202, 0, last)
+        finally:
+            proc.stdin.write(b"end\n")
+            proc.stdin.flush()
+
+    def recover():
+        # 仅在当前新目录修改本次保存的格式标识。检查失败提示已经绘制才继续操作。
+        phase = "fallback" if restart else "initial"
+        pattern = r"phase={} .*?save=(\d+),(\d+) load=(\d+),(\d+)"
+        sx, sy, lx, ly = wait(pattern.format(phase))
+        main = window("XGC Floating Test")
+        if not main:
+            raise RuntimeError("找不到主窗口")
+
+        def check_frame(name):
+            if wait(pattern.format(name)) != (sx, sy, lx, ly):
+                raise RuntimeError("布局反馈导致按钮移动")
+            if owner(main) != proc.pid or window("Inspector 2"):
+                raise RuntimeError("出现多余的浮窗或主窗口被替换")
+
+        if restart:
+            if layout.read_bytes() != saved:
+                raise RuntimeError("启动时覆盖了损坏的布局")
+            # Windows 打开的只读句柄禁止替换该文件，释放后可以就地重试。
+            with layout.open("rb") as held:
+                mouse(main, (sx, sy))
+                check_frame("denied")
+                if held.read() != saved or layout.read_bytes() != saved:
+                    raise RuntimeError("保存失败后原文件已变化")
+            # 明确投递离窗，再从上次坐标入窗，防止依靠一像素偏移绕过同点重试。
+            mouse(main, (sx, sy), leave=True)
+            check_frame("saved")
+            current = layout.read_bytes()
+            model = json.loads(current)
+            if (model["format"] != "xgc-ui/workspace/1" or len(model["windows"]) != 1
+                    or model["instances"] or model["hidden"]):
+                raise RuntimeError("保存失败后未能重试并写入默认布局")
+            mouse(main, (lx, ly))
+            check_frame("loaded")
+        else:
+            # 按下后离窗应取消保存。下一批在同一位置重新进入后才能提交。
+            mouse(main, (sx, sy), cancel=True)
+            wait(r"captured=Some.*?\n.*?CursorLeft[^\n]*\n.*?captured=None.*?busy=false")
+            if layout.exists():
+                raise RuntimeError("离窗取消仍写入布局")
+            mouse(main, (sx, sy))
+            check_frame("saved")
+            data = json.loads(layout.read_bytes())
+            if data["format"] != "xgc-ui/workspace/1" or len(data["instances"]) != 1:
+                raise RuntimeError("没有保存两份检查器的当前布局")
+            data["format"] = "unsupported"
+            current = json.dumps(data).encode("utf8")
+            layout.write_bytes(current)
+            mouse(main, (lx, ly))
+            check_frame("rejected")
+        send(main, 0x10)
+        if proc.wait(timeout=25) or layout.read_bytes() != current:
+            raise RuntimeError("退出失败或自动覆盖了文件")
+        print(path.read_text(encoding="utf8"))
 
     try:
+        if recovery:
+            return recover()
         if not restart:
             point = wait(r"phase=initial point=(\d+),(\d+)")
             mouse(window("XGC Floating Test"), point, wait(r"away=(-?\d+),(-?\d+)"))
@@ -141,6 +216,7 @@ def run(exe, out, width, mode, missing=False):
         print(path.read_text(encoding="utf8"))
         return original, dpi
     finally:
+        proc.stdin.close()
         if proc.poll() is None:
             handle = window("XGC Floating Test")
             if handle:
@@ -157,16 +233,23 @@ if __name__ == "__main__":
     phases.add_argument("--prepare", action="store_true", help="保存副屏布局，退出后等待断屏")
     phases.add_argument("--disconnected", action="store_true", help="断开副屏后在原目录重启")
     phases.add_argument("--missing-name", action="store_true", help="只在新的隔离目录模拟已保存的屏幕名失效")
+    phases.add_argument("--recovery", action="store_true", help="验证手动加载、启动警告和保存失败重试")
     args = parser.parse_args()
     if not user.SetThreadDpiAwarenessContext(-4):
         raise ct.WinError(ct.get_last_error())
     folder = args.out.resolve()
-    if args.disconnected:
+    if args.recovery:
+        folder.mkdir(parents=True, exist_ok=False)
+        for mode in ("drag", "restart"):
+            run(args.exe, folder, args.width, mode, recovery=True)
+    elif args.disconnected:
         if user.GetSystemMetrics(80) != 1:
             raise RuntimeError("断屏验收要求只剩一台显示器")
         run(args.exe, folder, args.width, "restart", True)
     else:
         folder.mkdir(parents=True, exist_ok=False)
+        if user.GetSystemMetrics(80) < 2:
+            raise RuntimeError("跨屏测试需要连接第二台显示器")
         result = run(args.exe, folder, args.width, "drag")
         if args.missing_name:
             file = folder / "XGC/Editor/layout.json"

@@ -10,6 +10,8 @@ use winit::event::{ElementState, MouseScrollDelta, TouchPhase};
 #[derive(Default)]
 pub(super) struct Device {
     cursor: Option<[f32; 2]>,
+    // 鼠标和触摸共用按键路由。只允许鼠标样本在再次入窗时复用。
+    last_mouse: Option<[f32; 2]>,
     modifiers: ModifiersState,
     touch: Option<u64>,
     ime: Option<WidgetId>,
@@ -195,7 +197,17 @@ impl<M> State<M> {
             }
             WindowEvent::Ime(ime) => screen.tree.ime(ime.clone()),
             WindowEvent::CursorMoved { position, .. } => {
-                self.motion(key, [position.x as f32, position.y as f32])
+                let point = [position.x as f32, position.y as f32];
+                screen.device.last_mouse = Some(point);
+                self.motion(key, point)
+            }
+            WindowEvent::CursorEntered { .. } => {
+                // winit 会合并相同坐标的移动。离窗期间继续拒绝点击，入窗后仅恢复
+                // 本窗最后一个有效点。位置变化时随后的移动会在按键前覆盖它。
+                if screen.device.touch.is_none() {
+                    screen.device.cursor = screen.device.last_mouse.filter(|&p| screen.inside(p));
+                }
+                false
             }
             WindowEvent::CursorLeft { .. } => {
                 // 有捕获时系统也会报告移出。只保留已记录的窗外坐标。

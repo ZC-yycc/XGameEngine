@@ -126,21 +126,12 @@ impl LayoutFile {
         if bytes.len() > MAX_BYTES {
             return Err("The layout is too large. Close unused windows and try again.".into());
         }
-        xgc_store::write_atomic(self.path(), &bytes).map_err(|_| {
-            "Could not save the layout. Check the preferences folder and try again.".into()
-        })
+        xgc_store::write_atomic(self.path(), &bytes)
+            .map_err(|_| "Cannot save layout. Check folder access.".into())
     }
 
-    fn read(&self) -> Result<Option<Layout>, String> {
-        personal::read_limited(self.path(), MAX_BYTES, Layout::valid).map_err(|reason| match reason
-        {
-            ReadError::Invalid => {
-                "Invalid or unsupported layout. Use Save Layout to replace it.".into()
-            }
-            ReadError::Access => {
-                "Could not open the layout. Check the preferences folder and try again.".into()
-            }
-        })
+    fn read(&self) -> Result<Option<Layout>, ReadError> {
+        personal::read_limited(self.path(), MAX_BYTES, Layout::valid)
     }
     /// 启动时没有保存过布局属于正常情况。上层在状态栏呈现读取失败的原因。
     pub fn start<T>(
@@ -154,7 +145,8 @@ impl LayoutFile {
                 None
             }
             Ok(None) => None,
-            Err(why) => Some(format!("{why} Using the default layout.")),
+            Err(ReadError::Invalid) => Some("Invalid layout. Using defaults.".into()),
+            Err(ReadError::Access) => Some("Cannot read layout. Using defaults.".into()),
         };
         (w, message)
     }
@@ -165,7 +157,11 @@ impl LayoutFile {
         init: impl FnMut(PanelId, Kind) -> T,
     ) -> Result<(), String> {
         let layout = self
-            .read()?
+            .read()
+            .map_err(|e| match e {
+                ReadError::Invalid => "Invalid layout. Save to replace it.",
+                ReadError::Access => "Cannot open layout. Check folder access.",
+            })?
             .ok_or("No saved layout. Use Save Layout first.")?;
         w.apply_layout(layout, init);
         Ok(())

@@ -254,7 +254,7 @@ fn preferences_save_reset_debug_and_load_keep_three_active_groups_and_pending_or
         dock.sync(&mut t, &mut w, &mut measure, |_, _| true)
             .unwrap();
         let panel = dock.body(targets[1]).unwrap();
-        let actions = LayoutControls::mount(&mut t, panel).unwrap();
+        let actions = LayoutControls::mount(&mut t, panel, None).unwrap();
         for action in [
             LayoutAction::Save,
             LayoutAction::Debug,
@@ -294,4 +294,49 @@ fn preferences_save_reset_debug_and_load_keep_three_active_groups_and_pending_or
         restored.show(scene).unwrap();
         assert!(restored.open(game) && restored.open(scene));
     }
+}
+
+#[test]
+fn invalid_layout_feedback_keeps_the_same_buttons_for_an_explicit_retry() {
+    use xgc_editor::workspace::{LayoutAction, LayoutControls};
+    use xgc_ui::visual::Face;
+    let dir = Dir::new();
+    let file = dir.file();
+    let source = workspace();
+    file.save(&source).unwrap();
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&fs::read(file.path()).unwrap()).unwrap();
+    value["format"] = json!("unsupported");
+    let invalid = serde_json::to_vec(&value).unwrap();
+    fs::write(file.path(), &invalid).unwrap();
+    let (mut w, warning) = file.start(|_, _| State::default());
+    let mut t = WidgetTree::new();
+    let top = t.root();
+    let mut controls = LayoutControls::mount(&mut t, top, warning.as_deref()).unwrap();
+    let save = controls.button(LayoutAction::Save);
+    let status = controls.status();
+    assert_eq!(controls.look(status).face, Face::Error);
+    assert!(t.accessible_name(status).unwrap().contains("default"));
+    let order = w.primary(Kind::Scenes);
+    w.show(order).unwrap();
+    w.state_mut(order).query = "Draft".into();
+    let before = w.root(MAIN).cloned();
+    let load = LayoutAction::Load.apply(&file, &mut w, |_, _| panic!());
+    assert!(load.is_err());
+    controls
+        .feedback(&mut t, load.as_deref().map_err(String::as_str))
+        .unwrap();
+    assert_eq!(controls.look(status).face, Face::Error);
+    assert!(t.accessible_name(status).unwrap().contains("Save"));
+    assert_eq!(w.root(MAIN), before.as_ref());
+    assert_eq!(fs::read(file.path()).unwrap(), invalid);
+    let saved = LayoutAction::Save
+        .apply(&file, &mut w, |_, _| panic!())
+        .unwrap();
+    controls.feedback(&mut t, Ok(saved)).unwrap();
+    assert_eq!(controls.look(status).face, Face::Muted);
+    assert_eq!(t.accessible_name(status), Some(saved));
+    assert_eq!(controls.button(LayoutAction::Save), save);
+    assert_eq!(w.state(order).query, "Draft");
+    assert!(file.start(|_, _| ()).1.is_none());
 }

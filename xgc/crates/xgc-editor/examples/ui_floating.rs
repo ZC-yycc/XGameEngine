@@ -21,6 +21,11 @@ use xgc_ui::{
     visual::ControlPainter,
 };
 
+pub enum Signal {
+    Timeout,
+    Queue(u32, std::sync::mpsc::Receiver<()>),
+}
+
 struct App<'a> {
     size: [u32; 2],
     out: PathBuf,
@@ -30,8 +35,12 @@ struct App<'a> {
     view: Option<(GpuContext, Painter, Screen)>,
 }
 impl Application for App<'_> {
-    type Message = ();
-    fn event(&mut self, windows: &mut Windows<'_, ()>, event: Event<()>) -> Result<(), String> {
+    type Message = Signal;
+    fn event(
+        &mut self,
+        windows: &mut Windows<'_, Signal>,
+        event: Event<Signal>,
+    ) -> Result<(), String> {
         match event {
             Event::Started => {
                 let key = windows.open(
@@ -60,19 +69,51 @@ impl Application for App<'_> {
                 let sender = windows.sender();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(90));
-                    let _ = sender.send(());
+                    let _ = sender.send(Signal::Timeout);
+                });
+                // 只暂停验收程序的分派，等驱动把整组原生消息排入队列。
+                let sender = windows.sender();
+                std::thread::spawn(move || {
+                    use std::io::BufRead;
+                    let mut input = std::io::stdin().lock().lines();
+                    for n in 1.. {
+                        if !matches!(input.next(), Some(Ok(s)) if s == "begin") {
+                            break;
+                        }
+                        let (done, resume) = std::sync::mpsc::channel();
+                        if sender.send(Signal::Queue(n, resume)).is_err()
+                            || !matches!(input.next(), Some(Ok(s)) if s == "end")
+                            || done.send(()).is_err()
+                        {
+                            break;
+                        }
+                    }
                 });
             }
-            Event::Input(key) => self
-                .view
-                .as_mut()
-                .unwrap()
-                .2
-                .input(windows, key, self.fonts)?,
+            Event::Input(key) => {
+                let tree = windows.tree(key).unwrap();
+                println!(
+                    "input={key:?} hovered={:?} captured={:?} focus={:?} busy={}",
+                    tree.hovered(),
+                    tree.captured(),
+                    tree.focused(),
+                    tree.keyboard().pointer_busy
+                );
+                self.view
+                    .as_mut()
+                    .unwrap()
+                    .2
+                    .input(windows, key, self.fonts)?;
+            }
             Event::Window(key, event) => {
                 let s = &mut self.view.as_mut().unwrap().2;
                 if let Some(id) = s.desktop.id(key) {
                     match event {
+                        WindowEvent::CursorLeft { .. }
+                        | WindowEvent::CursorEntered { .. }
+                        | WindowEvent::CursorMoved { .. }
+                        | WindowEvent::MouseInput { .. }
+                        | WindowEvent::Focused(_) => println!("window={id:?} {event:?}"),
                         WindowEvent::CloseRequested => s.close(windows, id, self.fonts)?,
                         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                             s.sync(windows, self.fonts)?
@@ -81,7 +122,13 @@ impl Application for App<'_> {
                     }
                 }
             }
-            Event::Message(()) => return Err("Floating test timed out.".into()),
+            Event::Message(Signal::Timeout) => return Err("Floating test timed out.".into()),
+            Event::Message(Signal::Queue(n, resume)) => {
+                println!("queue={n}");
+                resume
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .map_err(|_| "Input queue timed out.")?;
+            }
             _ => {}
         }
         Ok(())
