@@ -6,11 +6,16 @@ use xgc_reflect::Component;
 use xgc_world::{ComponentData, GlobalTransform, PhysicsBody, Transform, Velocity};
 
 fn sync_pose(world: &mut World, progress: Option<&Progress>, member: &state::Member) -> bool {
-    let Some(pose) = xgc_sim::body_world_transform(world, member.key) else {
-        return false;
+    // 根的显示位姿直接取局部值。物理矩阵分解会把镜像符号折进 X 轴。
+    let root = member.parent.is_none();
+    let visual = if root {
+        world.get::<Transform>(member.key).copied()
+    } else {
+        xgc_sim::body_world_transform(world, member.key)
     };
+    let Some(visual) = visual else { return false };
     if let Some(global) = world.get_mut::<GlobalTransform>(member.key) {
-        *global = GlobalTransform::from_local(&pose);
+        *global = GlobalTransform::from_local(&visual);
     }
     if !world.has::<PhysicsBody>(member.key) {
         return false;
@@ -25,6 +30,11 @@ fn sync_pose(world: &mut World, progress: Option<&Progress>, member: &state::Mem
         // 精度修正只改空间位置，速度仍取本步实际值。
         current = crate::save::capture_entity(world, member.id, member.key);
         &current
+    };
+    let pose = if root {
+        xgc_sim::body_world_transform(world, member.key).expect("已核实根变换")
+    } else {
+        visual
     };
     world.queue_body_restore(
         member.id,
@@ -265,7 +275,8 @@ impl CellStream {
                 debug_assert_eq!(id, m.id);
                 m.key = key;
                 m.shift(shift);
-                if !progress.changed.is_empty() {
+                // 新装静态根在暂存阶段已有正确的全局值，其他分区的进度不应触发逐体计算。
+                if !progress.changed.is_empty() && (m.parent.is_some() || m.motion.is_some()) {
                     sync |= sync_pose(world, Some(progress), m);
                 }
             }

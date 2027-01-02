@@ -22,6 +22,49 @@ fn build_world(count: i32) -> World {
 }
 
 #[test]
+fn cell_root_globals_are_derived_after_overlay_and_rebase() {
+    use xgc_world::{GlobalTransform, Parent, WorldCell};
+    let mut source = World::new();
+    let root = Transform {
+        position: [1.25, -2., 3.25],
+        scale: [1., -2., 3.],
+        rotation: [0., 0.6, 0., 0.8],
+    };
+    let parent = source.spawn((root, GlobalTransform::default()));
+    let root_id = source.entity(parent).unwrap();
+    let child = source.spawn((
+        Transform::default(),
+        GlobalTransform::from_local(&root),
+        Parent { entity: root_id },
+    ));
+    let child_id = source.entity(child).unwrap();
+    let mut live = World::new();
+    let home = WorldCell { x: 73, z: -14 };
+    let origin = WorldCell { x: 72, z: -13 };
+    let staged = live.prepare_cell(home, source.world_data()).unwrap();
+    let global = |w: &World, id| *w.get::<GlobalTransform>(w.key(id).unwrap()).unwrap();
+    assert_eq!(
+        global(staged.world(), root_id),
+        GlobalTransform::from_local(&root)
+    );
+    assert_eq!(
+        global(staged.world(), child_id),
+        GlobalTransform::from_local(&root)
+    );
+    live.exchange_cells(origin, &[], vec![staged]).unwrap();
+    let local = live.get::<Transform>(live.key(root_id).unwrap()).unwrap();
+    assert_eq!(local.position, [129.25, -2., -124.75]);
+    assert_eq!(global(&live, root_id), GlobalTransform::from_local(local));
+    assert_eq!(global(&live, child_id), GlobalTransform::from_local(local));
+    assert_eq!(
+        live.get::<Transform>(live.key(child_id).unwrap())
+            .unwrap()
+            .position,
+        [0.; 3]
+    );
+}
+
+#[test]
 fn cell_removal_preserves_swap_order_and_handle_reuse() {
     fn populate() -> World {
         let mut w = build_world(15);

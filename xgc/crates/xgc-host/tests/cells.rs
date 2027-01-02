@@ -1,4 +1,6 @@
 //! 真实原生文件、可取消的后台装配与固定步交界。故障注入不使用休眠来猜测工作线程的时序。
+#[path = "cells/activation.rs"]
+mod activation;
 #[path = "cells/persistence.rs"]
 mod persistence;
 use std::{fs, path::PathBuf};

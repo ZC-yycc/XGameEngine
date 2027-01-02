@@ -123,6 +123,17 @@ impl World {
                 done.extend(visiting.drain());
             }
         }
+        // 原文里的全局位姿可能落后于存档覆盖后的局部值。独立根按列一次写好，
+        // 随后的换原点会给两列施加相同平移。子节点仍须按激活后的父链定位。
+        for arch in staged.archetypes.iter_mut() {
+            if !arch.columns.contains_key(&Parent::ID) {
+                if let (Some(locals), Some(globals)) = arch.columns.root_transforms() {
+                    for (local, global) in locals.iter().zip(globals) {
+                        *global = GlobalTransform::from_local(local);
+                    }
+                }
+            }
+        }
         Ok(PreparedCell { staged })
     }
 
