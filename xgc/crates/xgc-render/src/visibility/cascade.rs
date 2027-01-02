@@ -500,6 +500,7 @@ mod tests {
             count: 2,
             view_proj: [tilted(); 4],
             splits: [0.; 4],
+            depth_scale: [1.; 4],
             forward: [0.; 3],
             view_range: [(0., 1.); 4],
         };

@@ -101,7 +101,7 @@ def verify_replay(short, long_run):
 
 
 def capture(root, programs, surface, count, shadows=False, device=False, long_run=False, packing=False,
-            shadow_filter=False, thread=False, task_clock=False, extent=DEFAULT_EXTENT):
+            shadow_filter=False, thread=False, task_clock=False, extent=DEFAULT_EXTENT, *, lighting_pair=False):
     # 设备提交时长以对应 CPU 阶段为上界，直接调用采集函数也必须保存阴影内层。
     shadows |= device
     if len(programs) not in (1, 2) or not surface:
@@ -126,9 +126,19 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
             shadows = True
         if device:
             os.environ["XGC_GRID_DEVICE"] = "1"
-        window_shadows.measure(root, programs, count, not shadow_filter, 1 if long_run else 5, surface,
-                               long_run=long_run, surface_all=len(programs) == 2,
-                               shadow_filter=shadow_filter, extent=extent)
+        if lighting_pair:
+            if len(programs) != 2 or shadow_filter:
+                raise ValueError("照明对照要求两个独立程序，各用自己的参考")
+            window_shadows.paired_lighting(root, *programs, count, surface, extent)
+        else:
+            window_shadows.measure(root, programs, count, not shadow_filter, 1 if long_run else 5, surface,
+                                   long_run=long_run, surface_all=len(programs) == 2,
+                                   shadow_filter=shadow_filter, extent=extent)
+    for folder in ([root/p.stem for p in programs] if lighting_pair else [root]):
+        write_profile(folder, count, shadows, packing, device, thread)
+
+
+def write_profile(root, count, shadows, packing, device, thread):
     key = f"{count}-3"
     with (root / "profile.jsonl").open("x", encoding="utf8", newline="\n") as out:
         for line in (root / "samples.jsonl").read_text(encoding="utf8").splitlines():
@@ -354,7 +364,11 @@ if __name__ == "__main__":
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
     parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
     parser.add_argument("--extent", default=DEFAULT_EXTENT, choices=EXTENTS)
+    parser.add_argument("--lighting-pair", action="store_true", help="两版交替，各自用独立的受光参考图")
     args = parser.parse_args()
+    if args.lighting_pair and (not args.programs or len(args.programs) != 2 or not args.surface
+                               or args.shadow_filter or args.long):
+        parser.error("--lighting-pair 需指定两份程序和同一材质，只可采集独立参考短测")
     if args.task_clock:
         args.thread = args.packing = True
     if args.thread and (args.reference or args.neighbors or (args.programs and os.name != "nt")):
@@ -369,15 +383,19 @@ if __name__ == "__main__":
         late = verify_replay(args.reference, path)
         print("长短测 16 张回读、空间及帧间误差一致，每千帧超期数", late)
         raise SystemExit(0)
+    paths = [path]
     if args.programs:
         capture(path, args.programs, args.surface, args.count, args.shadows,
-                args.device, args.long, args.packing, args.shadow_filter, args.thread, args.task_clock, args.extent)
-        path = path / "profile.jsonl"
-    report(analyze(path, shadows=args.shadows or args.packing, device=args.device))
-    if args.packing:
-        import rigid_packing
-        rigid_packing.report(path)
-    if args.thread:
-        report_thread(thread_samples(path))
-    if args.task_clock:
-        rigid_packing.report_task_clocks(path)
+                args.device, args.long, args.packing, args.shadow_filter, args.thread, args.task_clock, args.extent,
+                lighting_pair=args.lighting_pair)
+        folders = [path/p.stem for p in args.programs] if args.lighting_pair else [path]
+        paths = [folder / "profile.jsonl" for folder in folders]
+    for profile in paths:
+        report(analyze(profile, shadows=args.shadows or args.packing, device=args.device))
+        if args.packing:
+            import rigid_packing
+            rigid_packing.report(profile)
+        if args.thread:
+            report_thread(thread_samples(profile))
+        if args.task_clock:
+            rigid_packing.report_task_clocks(profile)

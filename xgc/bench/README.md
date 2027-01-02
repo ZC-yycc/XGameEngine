@@ -1885,6 +1885,74 @@ foreach ($n in 175000,200000,250000) {
 
 用 Cpu 锁执行 `python -B -X utf8 xgc/bench/engines/test_grid.py`。核验程序与材质摘要、实际工作线程、相机和投射数量、逐帧图像及计时统计。
 
+## 画外投射体与级联深度
+
+[测量结论](../../Docs/决策记录.md#画外投射体与级联深度) · [原始记录](evidence/caster-depth/) · [受光轨迹](engines/receiver.py) · [逐帧差分](engines/depth_images.py)
+
+以 `4ab180d` 作对照。先保留它的 Release `grid_bench` 和渲染库测试程序，再重建本版。以下从仓库根执行，`$a` 和 `$b` 分别指向两版改名的 `grid-oa.exe` 和 `grid-ob.exe`，`$render` 为本版的 Release 渲染库测试程序，`$dir` 用空目录。按[同机互斥](../../tools/README.md#同机验证互斥)分开执行各组。运行程序前固定当前工作树和临时数据目录，清空探针环境变量。
+
+**Window 组核对像素。** 复测旧版可用基线检出的[原采集步骤](#球面索引与跨级投影)，保留两份湿墙与两档转向的 RGBA。修正前另执行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib offscreen_spheres_have_valid_depth_across_splits`，需要先把本轮该用例单独放到旧拟合上。新拟合必须通过相同测试和 `upstream_depth_preserves_xy_and_bias_and_caps_distant_outliers`。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+python -B -X utf8 "$eng/receiver.py" "$dir/vertical" --test $render
+python -B -X utf8 "$eng/receiver.py" "$dir/zenith" --test $render --reference
+python -B -X utf8 "$eng/receiver.py" "$dir/oblique" --test $render --oblique
+python -B -X utf8 "$eng/receiver.py" "$dir/diagonal" --test $render --oblique --reference
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 32768,24336) {
+    python -B -X utf8 "$eng/coast_turn.py" "$dir/images-$n" $b --count $n --surface $surface
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+**Cpu 组复算。** `--reference` 把墙后、横向投影不覆盖球影的远处盒子升到 1,500 米，使每级都吃满额外 120 米。核对相机切分、光向、投射球的深度并集、实际深度写入以及移除四球后的 HDR 和显示差。混合带两级都要有深度变化。以 `spans × depth_scale` 复核两个范围对应相同的受光跨度。宽范围只用于隔离深度量化与偏置的影响。
+
+```powershell
+foreach ($pair in 'vertical-zenith','oblique-diagonal') {
+    $lit,$wide = $pair.Split('-')
+    python -B -X utf8 "$eng/receiver.py" "$dir/$lit/samples.jsonl" --compare "$dir/$wide/samples.jsonl"
+    foreach ($view in 'north','empty') {
+        python -B -X utf8 "$eng/depth_images.py" "$dir/$wide" "$dir/$lit" "$dir/$pair-$view.jsonl" $view
+    }
+}
+```
+
+用相同的差分命令把第一目录换成旧版 `receiver` 或 `oblique`，对应归档名中的 `start` 或 `slant`。海岸则传入旧版和新版转向读回目录，最后一项用 `turn`。首次复算需 NumPy，逐帧检查文件大小、两端 SHA-256 和透明度，记录变化像素数、RGB 绝对差总和、最大通道差及相邻帧有符号残差变化的绝对和。仓库只保存摘要和数值，`test_grid.py` 从两端记录重查来源、顺序和数值约束。重算像素需要本机原始 RGBA 或重新采集。
+
+**Measure 组实窗。** 开启阴影后画面可能有意变化。`--lighting-pair` 同一轮起跑顺序交替，双方各自保留 16 张固定相位图和误差，五轮要求同版完全相同。对照 `order.jsonl` 检查轮次、设备及材质。另核对关闭阴影四相位同图、旧版与前次记录同图、本版长短测同图。设备时间戳与正式帧时分开。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 "$eng/coast_trace.py" "$dir/device" --programs $a $b --count 32768 --surface $surface --device --thread --extent 1920x1080 --lighting-pair
+python -B -X utf8 "$eng/coast_trace.py" "$dir/reverse" --programs $b $a --count 32768 --surface $surface --device --thread --extent 1920x1080 --lighting-pair
+foreach ($layout in 'interleaved','turn') {
+    $env:XGC_GRID_LAYOUT = $layout
+    foreach ($n in 32768,24336) {
+        $case = "$dir/$layout-$n"
+        python -B -X utf8 "$eng/window_shadows.py" $case $a $b --lighting-pair --count $n --surface $surface --extent 1920x1080
+        python -B -X utf8 "$eng/window_shadows.py" "$case/long" $b --identical --long --count $n --surface $surface --extent 1920x1080
+        python -B -X utf8 "$eng/coast_trace.py" "$case/long/samples.jsonl" --reference "$case/grid-ob/samples.jsonl"
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+python -B -X utf8 "$eng/stability.py" "$dir/model-100000" $a $b --count 100000
+foreach ($n in 175000,200000,250000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/model-$n" $a $b --count $n --threads 8
+}
+python -B -X utf8 "$eng/stability.py" "$dir/other-100000" $b $a --count 100000
+python -B -X utf8 "$eng/stability.py" "$dir/other-175000" $b $a --count 175000 --threads 8
+python -B -X utf8 "$eng/stability.py" "$dir/again-oa-100000" $a --count 100000
+python -B -X utf8 "$eng/stability.py" "$dir/again-ob-100000" $b --count 100000
+```
+
+单线程最后两个单程序批次用于反向复核长测。各自五轮短测没有交替，单独留档，不计入短测配对。
+
+完成计时后用 Cpu 锁执行 `python -B -X utf8 "$eng/depth_images.py" "$case/grid-oa" "$case/grid-ob" "$case/fixed.jsonl" fixed`。对每个场景各读两版首轮固定相位，复核 16 张原图的摘要，再让 512²、1024² 分别与另一版的 4096² 图比较。这样可以固定同一版参考观察改动，也能查出参考本身变化对指标的影响。
+
+归档按 `场景-体数-程序` 保存各自的 `samples.jsonl`，`long` 为单独 6,000 帧，`device` 和 `reverse` 使用带设备、线程分段的 `profile.jsonl`。单模型的末轮只跑最后一份程序。帧时比较使用同序号短轮的比值中位数，设备按每百帧中位数配对。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

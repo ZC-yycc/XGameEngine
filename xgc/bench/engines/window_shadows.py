@@ -116,18 +116,18 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
         pass
 
 
-def paired_lighting(folder, before, after, count, surface):
+def paired_lighting(folder, before, after, count, surface, extent=DEFAULT_EXTENT):
     """调光照时不同版本有不同的无阴影参考。两边各自保持完整的逐像素门槛，进程交错。"""
     if before.stem == after.stem or digest(before) == digest(after) or not surface:
         raise ValueError("需两份不同程序和同一份材质")
-    if os.environ.get("XGC_GRID_LAYOUT") != "interleaved":
-        raise ValueError("需使用交错海岸")
+    if os.environ.get("XGC_GRID_LAYOUT") not in ("interleaved", "turn"):
+        raise ValueError("需使用交错或转向海岸")
     folder.mkdir(parents=True)
     material = surface_digest(surface)
     device = None
     with ExitStack() as stack, (folder/"order.jsonl").open("x", encoding="utf8", newline="\n") as out:
-        trials = [stack.enter_context(closing(_trials(folder/p.stem, [p], count, True, 5, surface)))
-                  for p in (before, after)]
+        trials = [stack.enter_context(closing(_trials(
+            folder/p.stem, [p], count, True, 5, surface, extent=extent))) for p in (before, after)]
         for r in range(1, 6):
             for i in ((0, 1) if r % 2 else (1, 0)):
                 step, name, adapter, shader = next(trials[i])
@@ -263,6 +263,13 @@ if __name__ == "__main__":
     parser.add_argument("--surface-all", action="store_true", help="所有对照程序读取相同的作者材质")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动，固定首版参考并另记各版自身误差")
     parser.add_argument("--extent", default=DEFAULT_EXTENT, choices=EXTENTS)
+    parser.add_argument("--lighting-pair", action="store_true", help="两版交替，各自用独立的受光参考图")
     opts = parser.parse_args()
-    measure(opts.folder, opts.programs, opts.count, opts.identical,
-            1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter, opts.extent)
+    if opts.lighting_pair:
+        if (len(opts.programs) != 2 or not opts.surface or opts.identical or opts.long
+                or opts.rounds != 5 or opts.surface_all or opts.shadow_filter):
+            parser.error("--lighting-pair 只接受两份程序、同一材质和五对短测")
+        paired_lighting(opts.folder, *opts.programs, opts.count, opts.surface, opts.extent)
+    else:
+        measure(opts.folder, opts.programs, opts.count, opts.identical,
+                1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter, opts.extent)

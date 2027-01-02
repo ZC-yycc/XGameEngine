@@ -39,11 +39,11 @@ struct Frame {
     light_view_proj: array<mat4x4<f32>, 4>,
     // 每级的远切分距离（世界单位，沿相机视线方向）
     shadow_splits: vec4<f32>,
-    // xyz = 相机视线方向（单位向量），片元用它算视线深度选层
+    // xyz = 相机视线方向（单位向量），w = 级联层数，零表示关闭
     shadow_forward: vec4<f32>,
-    // x = 阴影是否开启，y = 深度偏置，w = 级联层数
-    shadow_params: vec4<f32>,
-    // x = 软阴影（PCSS）的灯光尺寸，y = 级间混合带宽，z = 当前单元边长（米）
+    // 受光切片和包含上游投射体的实际深度跨度之比，每级一项。
+    shadow_depth_scale: vec4<f32>,
+    // x = 软阴影（PCSS）的灯光尺寸，y = 级间混合带宽，z = 当前单元边长（米），w = 受光切片的深度偏置
     shadow_soft: vec4<f32>,
     // x = 有效光源数，y = SceneShading。紧随其后的是有符号的水平原点单元。
     light_count: vec2<f32>,
@@ -166,7 +166,8 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
         return vec2<f32>(1.0, 0.0);
     }
     // 掠射角下自遮挡更严重：偏置随 N·L 变小而放大。
-    let bias = frame.shadow_params.y * (1.0 + 2.0 * (1.0 - ndotl));
+    let scale = frame.shadow_depth_scale[cascade];
+    let bias = (frame.shadow_soft.w * scale) * (1.0 + 2.0 * (1.0 - ndotl));
     let depth = ndc.z;
     let texel = 1.0 / f32(textureDimensions(shadow_tex).x);
 
@@ -208,7 +209,7 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
         // 正交光下"遮挡物到接收面的距离"就用深度差近似（光沿 -forward 看，
         // 深度差与沿光距离差只差一个常数倍，收进 light size 里）。
         let penumbra = clamp(
-            (depth - blocker) * frame.shadow_soft.x * 12.0,
+            ((depth - blocker) / scale) * frame.shadow_soft.x * 12.0,
             texel,
             texel * 24.0,
         );
@@ -276,8 +277,8 @@ fn point_shadow_factor(world_pos: vec3<f32>, ndotl: f32) -> f32 {
 
 fn shadow_factor(world_pos: vec3<f32>, ndotl: f32) -> f32 {
     // 选层：级联按**相机视线方向的线性深度**切，splits 是世界单位。
-    let count = u32(max(frame.shadow_params.w, 0.0));
-    if (count == 0u || frame.shadow_params.x < 0.5) {
+    let count = u32(frame.shadow_forward.w);
+    if (count == 0u) {
         return 1.0;
     }
     let view_depth = dot(world_pos - frame.eye.xyz, frame.shadow_forward.xyz);

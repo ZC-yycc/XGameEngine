@@ -912,6 +912,7 @@ mod tests {
             count: 2,
             view_proj: [front, full, full, full],
             splits: [0.; 4],
+            depth_scale: [1.; 4],
             forward: [0., 0., -1.],
             view_range: [(0., 1.); 4],
         };

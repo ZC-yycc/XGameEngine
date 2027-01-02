@@ -17,6 +17,7 @@ import cell_town
 import frame_phases
 import instance_replay
 import receiver
+import depth_images
 import origin_route
 import run
 import save_phases
@@ -922,7 +923,8 @@ class GridTests(unittest.TestCase):
             order = []
             invalid = None
 
-            def fake(folder, programs, count, identical, rounds, surface):
+            def fake(folder, programs, count, identical, rounds, surface, *, extent):
+                self.assertEqual(extent, expected_extent)
                 name = programs[0].stem
                 self.assertEqual((folder.name, count, identical, rounds), (name, 32768, True, 5))
                 for i in range(1, 6):
@@ -937,8 +939,15 @@ class GridTests(unittest.TestCase):
             with patch.dict(window_shadows.os.environ, XGC_GRID_LAYOUT="interleaved"), \
                     patch.object(window_shadows, "_trials", fake), \
                     patch.object(window_shadows, "surface_digest", return_value="maps"):
+                expected_extent = window_shadows.DEFAULT_EXTENT
                 window_shadows.paired_lighting(root/"good", a, b, 32768, root)
                 self.assertEqual("".join(order), "abbaabbaab")
+                with patch.dict(window_shadows.os.environ, XGC_GRID_LAYOUT="turn"):
+                    order.clear()
+                    expected_extent = "1920x1080"
+                    window_shadows.paired_lighting(root/"turn", a, b, 32768, root, expected_extent)
+                    self.assertEqual("".join(order), "abbaabbaab")
+                expected_extent = window_shadows.DEFAULT_EXTENT
                 for invalid, reason in (("adapter", "设备"), ("image", "画面")):
                     with self.assertRaisesRegex(ValueError, reason):
                         window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
@@ -1087,6 +1096,149 @@ class GridTests(unittest.TestCase):
                             if frames == 100:
                                 reference = reference[:124] + reference[-16:]
                             self.assertEqual(row[key], reference)
+
+    DEPTH_PROGRAMS = {"grid-oa": "df5f2f588fb797d9a2b677bceb6e1a26bcbb485ea00c0160abd149983684abf4",
+                      "grid-ob": "6323eb0eabf4a87c8b22f2d2e01b3d4f548244337b12b3db74e25274d184c0a6"}
+
+    def test_caster_depth_projection_and_images(self):
+        root = EVIDENCE / "caster-depth"
+        for lit, wide, label, prior in (("vertical", "zenith", "start", "receiver"),
+                                        ("oblique", "diagonal", "slant", "oblique")):
+            source = root / f"{lit}.jsonl"
+            other = root / f"{wide}.jsonl"
+            old = EVIDENCE / f"sphere-poles/{prior}.jsonl"
+            head, *rows = map(json.loads, source.read_text().splitlines())
+            before, *initial = map(json.loads, old.read_text().splitlines())
+            self.assertEqual(head["binary"], "8272f160b3df82ac37560f0cd60dd53b353be6cbc76768813ab7e4be97798e1a")
+            self.assertEqual(head, dict(before, wide=False, binary=head["binary"]))
+            metrics = receiver.compare_ranges(source, other)
+            self.assertEqual(metrics["blend"], 24)
+            self.assertEqual(sum(metrics["layers"]), 320)
+            self.assertGreaterEqual(min(metrics["reach"]), 0)
+            self.assertLessEqual(max(metrics["reach"]), 120.0002)
+            self.assertEqual(sum(bool(r["rgb"][-1][0]) for r in initial), 57 if lit == "vertical" else 320)
+            for a, b in zip(rows, initial, strict=True):
+                for k in ("step", "distance", "layer", "splits", "sun", "blend"):
+                    self.assertEqual(a[k], b[k])
+            for tag, ref in ((label, old), (wide, other)):
+                _, *prev = map(json.loads, ref.read_text().splitlines())
+                for case in ("north", "empty"):
+                    index = receiver.CASES.index(case)
+                    report = root / f"{lit}-{tag}-{case}.jsonl"
+                    seq = [[r["rgba"][index] for r in data] for data in (prev, rows)]
+                    diff = depth_images.verify(report, *seq)
+                    if tag == wide or case == "empty":
+                        self.assertEqual(sum(diff.values()), 0)
+                    else:
+                        self.assertEqual(diff["frames"], 308 if lit == "vertical" else 216)
+                        self.assertEqual(diff["changed"], 245653 if lit == "vertical" else 132910)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "negative.jsonl"
+                for bad in (dict(rows[0], depth_scale=[1.] * 4),
+                            dict(rows[0], caster_z=[[-.01, .1]] + rows[0]["caster_z"][1:])):
+                    path.write_text("\n".join(map(json.dumps, [head, bad, *rows[1:]])), encoding="utf8")
+                    with self.assertRaises(ValueError):
+                        receiver.compare_ranges(path, other)
+                first, *tail = map(json.loads, report.read_text().splitlines())
+                for bad in (dict(first, before="f" * 64), dict(first, motion=1), dict(first, peak=256)):
+                    path.write_text("\n".join(map(json.dumps, [bad, *tail])), encoding="utf8")
+                    with self.assertRaises(ValueError):
+                        depth_images.verify(path, *seq)
+
+    def test_caster_depth_windows(self):
+        folder = "caster-depth"
+        root = EVIDENCE / folder
+        programs = self.DEPTH_PROGRAMS
+
+        def check_pair(tag, n, scene, order, device=False):
+            # 改了可见投射体，已启用阴影的各档分别对自己的基准图做确定性检查。
+            runs = {}
+            for name, binary in programs.items():
+                stem = f"{tag}-{name}"
+                path = root / f"{stem}.jsonl"
+                first, _, _ = self.check_shadow_windows(f"{folder}/{stem}", [name], {name: binary}, n, 5, "coast")
+                head, _, *data = map(json.loads, path.read_text().splitlines())
+                self.assertEqual((head["layout"], head["extent"]), (scene, "1920x1080"))
+                _, shots, ref = map(json.loads, (EVIDENCE / (f"sphere-poles/{scene}-long-{n}.jsonl"
+                                      if name == "grid-oa" else f"{folder}/{scene}-{n}-long.jsonl"))
+                                    .read_text().splitlines())
+                self.assertEqual(first, shots["rgba_sha256"])
+                for r in data:
+                    for k in ("shadow_work", "camera_culled") if scene == "turn" else ("shadow_work",):
+                        self.assertEqual(r[k], ref[k][:124] + ref[k][-16:])
+                    runs[r["round"], name] = dict(round=r["round"], side=name, device=r["device"],
+                                                   surface_sha256=head["surface_sha256"])
+                if device:
+                    for samples in (coast_trace.analyze(path, device=True), coast_trace.thread_samples(path)):
+                        self.assertEqual(list(samples), [name])
+                        self.assertEqual(len(samples[name]), 500)
+                if name == "grid-oa":
+                    old = first
+                else:
+                    for f in range(4):
+                        self.assertEqual(first[f"0-{f}"], old[f"0-{f}"])
+            self.assertEqual(len({r["device"] for r in runs.values()}), 1)
+            sequence = [runs[i, name] for i in range(1, 6) for name in (order if i % 2 else order[::-1])]
+            self.assertEqual(list(map(json.loads, (root/f"{tag}-order.jsonl").read_text().splitlines())), sequence)
+
+        for scene in ("interleaved", "turn"):
+            for n in (32768, 24336):
+                tag = f"{scene}-{n}"
+                check_pair(tag, n, scene, list(programs))
+                self.check_shadow_windows(f"{folder}/{tag}-long", ["grid-ob"], {"grid-ob": programs["grid-ob"]},
+                                          n, 1, "coast", frames=6000)
+                long_run = root/f"{tag}-long.jsonl"
+                coast_trace.verify_replay(root/f"{tag}-grid-ob.jsonl", long_run)
+                fixed = (root/f"{tag}-fixed.jsonl").read_text().splitlines()
+                for row, name, ref in zip(map(json.loads, fixed), programs, reversed(programs), strict=True):
+                    self.assertEqual((row["side"], row["reference"]), (name, ref))
+                    path = root/f"{tag}-{name}.jsonl"
+                    source = json.loads(path.read_text().splitlines()[1])
+                    self.assertEqual(row["images"], source["rgba_sha256"])
+                    ref_path = root/f"{tag}-{ref}.jsonl"
+                    high = json.loads(ref_path.read_text().splitlines()[1])["rgba_sha256"]
+                    self.assertEqual(row["errors"].keys(), source["errors"].keys())
+                    for key, values in row["errors"].items():
+                        same = source["rgba_sha256"]
+                        phase = int(key.split("-")[-1])
+                        self.assertEqual(len(values), 3 if phase else 2)
+                        self.assertGreater(min(values), 0)
+                        if same[f"4096-{phase}"] == high[f"4096-{phase}"]:
+                            self.assertEqual(values[:2], source["errors"][key][:2])
+                            if phase and same[f"4096-{phase-1}"] == high[f"4096-{phase-1}"]:
+                                self.assertEqual(values, source["errors"][key])
+                if scene == "turn":
+                    old, new = [json.loads((EVIDENCE/f"{label}/frames-{n}.jsonl").read_text())
+                                for label in ("sphere-poles", folder)]
+                    self.assertEqual((new["side"], new["binary"]), ("grid-ob", programs["grid-ob"]))
+                    for k in ("surface_sha256", "layout", "plan", "extent", "device", "camera_culled"):
+                        self.assertEqual(new[k], old[k])
+                    check_workers(f"{n}-3", new["workers"], 8, 240)
+                    last = json.loads(long_run.read_text().splitlines()[-1])
+                    for k in ("camera_culled", "shadow_work"):
+                        self.assertEqual(new[k], last[k][:264] + last[k][-16:])
+                    diff = depth_images.verify(root/f"images-{n}.jsonl", old["images"], new["images"], turn=True)
+                    self.assertEqual(diff["frames"], 175 if n == 32768 else 170)
+                    self.assertEqual(diff["changed"], 634737 if n == 32768 else 675699)
+        check_pair("device", 32768, "interleaved", list(programs), True)
+        check_pair("reverse", 32768, "interleaved", list(reversed(programs)), True)
+
+    def test_caster_depth_controls(self):
+        programs = self.DEPTH_PROGRAMS
+        images = {}
+        for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
+            trials = [("model", list(programs))]
+            if n in (100000, 175000):
+                trials.append(("other", list(reversed(programs))))
+            if workers == 1:
+                trials.extend([("again-oa", ["grid-oa"]), ("again-ob", ["grid-ob"])])
+            for label, names in trials:
+                head = self.check_dynamic(f"caster-depth/{label}-{n}", names, workers, n, images)
+                self.assertEqual(head["binaries"], {name: programs[name] for name in names})
+                self.assertEqual(head["default_threads"], workers == 1)
+            for row in map(json.loads, (EVIDENCE/f"sphere-poles/control-{n}.jsonl").read_text().splitlines()):
+                if "case" in row:
+                    self.assertEqual(images[row["case"]], row["png_sha256"])
 
     def test_cascade_receiver_motion(self):
         root = EVIDENCE / "sphere-poles"

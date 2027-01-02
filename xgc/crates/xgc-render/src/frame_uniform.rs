@@ -148,14 +148,10 @@ impl FrameLighting {
         for value in splits {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        for value in [forward[0], forward[1], forward[2], 0.0] {
+        for value in [forward[0], forward[1], forward[2], count] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        let (shadow_enabled, shadow_bias) = match cascades {
-            Some(_) => (1.0, SHADOW_DEPTH_BIAS),
-            None => (0.0, 0.0),
-        };
-        for value in [shadow_enabled, shadow_bias, 0.0, count] {
+        for value in cascades.map_or([1.; SHADOW_CASCADES], |c| c.depth_scale) {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         // 表面着色器复用帧参数的空位。单元边长与模拟层取自同一常量。
@@ -163,7 +159,7 @@ impl FrameLighting {
             self.shadow_softness,
             self.shadow_cascade_blend,
             xgc_world::CELL_METRES as f32,
-            0.0,
+            SHADOW_DEPTH_BIAS,
         ] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }

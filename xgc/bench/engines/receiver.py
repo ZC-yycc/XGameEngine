@@ -39,16 +39,17 @@ def pixels(folder, rows):
             raise ValueError("出现多余图像")
 
 
-def capture(folder, test, oblique):
+def capture(folder, test, oblique, reference):
     binary, shader = digest(test), digest(RAIN)
     route = "oblique" if oblique else "cascade"
-    subprocess.run([test, "--exact", f"shadow::tests::receiver::measure_{route}_receivers",
+    kind = "reference" if reference else "receivers"
+    subprocess.run([test, "--exact", f"shadow::tests::receiver::measure_{route}_{kind}",
                     "--ignored", "--nocapture", "--test-threads=1"], check=True, timeout=600,
                    env=dict(os.environ, XGC_RECEIVER_OUT=str(folder)))
     if binary != digest(test) or shader != digest(RAIN):
         raise ValueError("采集期间程序或着色器改变")
     header, *rows = map(json.loads, (folder/"receiver.jsonl").read_text().splitlines())
-    if len(rows) != FRAMES or header["oblique"] != oblique:
+    if len(rows) != FRAMES or header["oblique"] != oblique or header["wide"] != reference:
         raise ValueError("测试未运行或帧数不足")
     header.update(binary=binary, shader=shader)
     pixels(folder, rows)
@@ -117,14 +118,59 @@ def analyze(path):
     return result
 
 
+def compare_ranges(source, wide):
+    """同一路线在实际近面与最宽近面下的受光结果。排除地面自遮挡造成的假通过。"""
+    reports = [analyze(path) for path in (source, wide)]
+    (normal, *a), (reference, *b) = [
+        list(map(json.loads, path.read_text().splitlines())) for path in (source, wide)]
+    if normal["wide"] or reference != dict(normal, wide=True):
+        raise ValueError("光向、程序、设备或参考范围不同")
+    coverage = [0] * 4
+    reach, scales = [], []
+    for row, ref in zip(a, b, strict=True):
+        if any(row[key] != ref[key] for key in ("step", "distance", "layer", "sun", "splits", "blend")):
+            raise ValueError("投影路线变化")
+        layer = row["layer"]
+        coverage[layer] += 1
+        for sample in (row, ref):
+            if sample["rgb"][-1][0] == 0 or sample["changes"][-1][4] == 0:
+                raise ValueError("接收面或 HDR 缺少球影")
+            if sample["rgba"][0] != sample["rgba"][1] or any(sample["changes"][0]):
+                raise ValueError("完整面与实际生成器不一致")
+            for i in range(layer, layer + 1 + int(row["blend"])):
+                lo, hi = sample["caster_z"][i]
+                if not (0 <= lo < hi <= 1 and sample["changes"][-1][i] > 0):
+                    raise ValueError("当前级或融合级深度有裁剪或未写入")
+        if len(row["spans"]) != 4:
+            raise ValueError("缺少实际深度跨度")
+        for span, rate, full, reference_rate in zip(
+                row["spans"], row["depth_scale"], ref["spans"], ref["depth_scale"], strict=True):
+            if not (0 < span <= full + .0002 and 0 < reference_rate <= rate + .00001 and 0 < rate <= 1):
+                raise ValueError("扩展范围或偏置比例错误")
+            if (not math.isclose(span*rate, full*reference_rate, abs_tol=.0002)
+                    or not math.isclose(full*(1-reference_rate), 120, abs_tol=.0002)):
+                raise ValueError("受光深度跨度或上游距离上限错误")
+            reach.append(span*(1-rate))
+            scales.append(rate)
+    if not min(coverage) or not min(reach) < 119:
+        raise ValueError("未覆盖所有级或两种拟合实际相同")
+    return dict(layers=coverage, blend=reports[0]["blend"]["frames"],
+                reach=[min(reach), max(reach)], scale=[min(scales), max(scales)],
+                changed=sum(x["rgba"][1] != y["rgba"][1] for x, y in zip(a, b, strict=True)),
+                unlit_changed=sum(x["rgba"][-1] != y["rgba"][-1] for x, y in zip(a, b, strict=True)))
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("path", type=Path)
     p.add_argument("--test", type=Path)
     p.add_argument("--oblique", action="store_true", help="另采集斜向光轨迹")
+    p.add_argument("--reference", action="store_true", help="采集上游范围最大的深度对照")
+    p.add_argument("--compare", type=Path, help="已采集的最宽范围 samples.jsonl，核对逐级深度及可见覆盖")
     args = p.parse_args()
     source = args.path
     if args.test:
-        capture(args.path, args.test.resolve(strict=True), args.oblique)
+        capture(args.path, args.test.resolve(strict=True), args.oblique, args.reference)
         source = args.path/"samples.jsonl"
     print(json.dumps(analyze(source), indent=2))
+    if args.compare:
+        print(json.dumps(compare_ranges(source, args.compare), indent=2))

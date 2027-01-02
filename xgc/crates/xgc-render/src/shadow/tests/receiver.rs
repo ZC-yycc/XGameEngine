@@ -78,6 +78,117 @@ fn moving_casters_stay_out_of_view_and_project_inside_the_wall() {
     }
 }
 
+#[test]
+fn offscreen_spheres_have_valid_depth_across_splits() {
+    use crate::camera::{invert, perspective_rh_zo, transform_point};
+    use crate::shot::Bounds;
+    let inverse = invert(perspective_rh_zo(
+        45_f32.to_radians(),
+        WIDTH as f32 / HEIGHT as f32,
+        0.25,
+        240.,
+    ))
+    .unwrap();
+    let mut clipped = [0; 4];
+    for step in 0..FRAMES {
+        let (d, sun, bodies) = pose(step, false);
+        let mut scene = Bounds {
+            min: [-78., -46., -128.5 - d],
+            max: [78., 46., -d],
+        };
+        for body in bodies {
+            let radius = 0.5 * body.scale[0];
+            scene.max[1] = scene.max[1].max(body.position[1] + radius);
+            scene.max[2] = scene.max[2].max(body.position[2] + radius - d);
+        }
+        let fit = crate::shadow::cascade_shadow_matrices(
+            [0., 0., f64::from(d)],
+            inverse,
+            [0.; 3],
+            sun,
+            &scene,
+            512,
+            4,
+            0.1,
+        )
+        .unwrap();
+        let level = fit.splits.iter().position(|&s| d <= s).unwrap();
+        let end = level + usize::from(level < 3 && d > fit.splits[level] * 0.9);
+        for (i, matrix) in fit.view_proj.iter().enumerate().take(end + 1).skip(level) {
+            let dz = (matrix[2].powi(2) + matrix[6].powi(2) + matrix[10].powi(2)).sqrt();
+            for body in bodies {
+                let [x, y, z] = body.position;
+                let p = transform_point(*matrix, [x, y, z - d, 1.]);
+                assert!(p[0].abs() <= 1. && p[1].abs() <= 1.);
+                let radius = dz * 0.5 * body.scale[0];
+                if p[2] < radius || p[2] + radius > 1. {
+                    clipped[i] += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(clipped, [0; 4], "各级近面或远面裁掉的球体次数");
+}
+
+#[test]
+fn upstream_depth_preserves_xy_and_bias_and_caps_distant_outliers() {
+    use crate::camera::{invert, perspective_rh_zo, transform_point};
+    use crate::shot::Bounds;
+    let inverse = invert(perspective_rh_zo(
+        45_f32.to_radians(),
+        WIDTH as f32 / HEIGHT as f32,
+        0.25,
+        240.,
+    ))
+    .unwrap();
+    let fit = |height| {
+        let bounds = Bounds {
+            min: [-1., -1., -180.],
+            max: [1., height, 0.],
+        };
+        crate::shadow::cascade_shadow_matrices(
+            [0.; 3],
+            inverse,
+            [0.; 3],
+            [0., -1., 0.],
+            &bounds,
+            1024,
+            4,
+            0.1,
+        )
+        .unwrap()
+    };
+    let floor = fit(0.);
+    let tower = fit(100.);
+    let distant = fit(2000.);
+    assert_eq!(distant, fit(200000.));
+    assert_eq!(floor.depth_scale, [1.; 4]);
+    for fit in [tower, distant] {
+        assert_eq!(floor.splits, fit.splits);
+        for i in 0..4 {
+            let a = floor.view_proj[i];
+            let b = fit.view_proj[i];
+            for j in 0..16 {
+                if j % 4 != 2 {
+                    assert_eq!(a[j], b[j]);
+                }
+            }
+            let z = |m| transform_point(m, [0., 100., -fit.splits[i], 1.])[2];
+            assert!(z(a) < 0. && (0.0..1.0).contains(&z(b)));
+            let scale = fit.depth_scale[i];
+            assert!(scale > 0. && scale < 1.);
+            // 竖直光下，投影矩阵的 Y→Z 系数就是每米深度变化量。
+            assert!((b[6] - a[6] * scale).abs() < 1e-6);
+            let growth = b[6].abs().recip() - a[6].abs().recip();
+            if fit == distant {
+                assert!((growth - 120.).abs() < 0.001);
+            } else {
+                assert!(growth > 0. && growth < 100.);
+            }
+        }
+    }
+}
+
 fn count_changes(a: &[u8], b: &[u8], stride: usize) -> usize {
     assert_eq!(a.len(), b.len());
     if a == b {
@@ -92,13 +203,25 @@ fn count_changes(a: &[u8], b: &[u8], stride: usize) -> usize {
 #[test]
 #[ignore = "需要独占 Window、Release 和空的 XGC_RECEIVER_OUT 目录"]
 fn measure_cascade_receivers() {
-    measure(false);
+    measure(false, false);
 }
 
 #[test]
 #[ignore = "需要独占 Window、Release 和空的 XGC_RECEIVER_OUT 目录"]
 fn measure_oblique_receivers() {
-    measure(true);
+    measure(true, false);
+}
+
+#[test]
+#[ignore = "需要独占 Window、Release 和空的 XGC_RECEIVER_OUT 目录"]
+fn measure_cascade_reference() {
+    measure(false, true);
+}
+
+#[test]
+#[ignore = "需要独占 Window、Release 和空的 XGC_RECEIVER_OUT 目录"]
+fn measure_oblique_reference() {
+    measure(true, true);
 }
 
 // 从实际上传的四张正交光矩阵，求包围四个球的裁剪深度区间。上界小于零说明全部在近面以外。
@@ -120,7 +243,7 @@ fn depth_ranges(frame: &[u8], bodies: &[GlobalTransform; 4]) -> [[f32; 2]; 4] {
     })
 }
 
-fn measure(oblique: bool) {
+fn measure(oblique: bool, reference_depth: bool) {
     if cfg!(debug_assertions) {
         panic!("请使用 Release");
     }
@@ -154,10 +277,12 @@ fn measure(oblique: bool) {
         },
     ));
     // 墙面正好在 z=0。墙后的箱子使场景远端始终越过方向光的 120 米上限。
-    for (z, scale) in [(-0.25, [156., 92., 0.5]), (-128., [1.; 3])] {
+    // 把墙后箱子升到所有阴影图外，让场景包围盒触发上游距离上限，得到宽深度参考。
+    let height = if reference_depth { 1500. } else { 0. };
+    for (y, z, scale) in [(0., -0.25, [156., 92., 0.5]), (height, -128., [1.; 3])] {
         world.spawn((
             GlobalTransform {
-                position: [0., 0., z],
+                position: [0., y, z],
                 scale,
                 ..Default::default()
             },
@@ -189,7 +314,7 @@ fn measure(oblique: bool) {
         report,
         "{}",
         json!({"device":format!("{info:?}"), "extent":[WIDTH,HEIGHT],
-        "oblique":oblique, "frames":FRAMES, "diameters":SIZES,"geometry":geometry,"shadow":512,"blend":0.1})
+        "oblique":oblique, "wide":reference_depth, "frames":FRAMES, "diameters":SIZES,"geometry":geometry,"shadow":512,"blend":0.1})
     )
     .unwrap();
     let mut renderers = variants.map(|(_, mesh)| {
@@ -262,7 +387,17 @@ fn measure(oblique: bool) {
         });
         let layer = splits.iter().position(|&s| d <= s).unwrap();
         let blend = layer < 3 && d > splits[layer] * 0.9;
+        let scalar = |at: usize| f32::from_le_bytes(frame[at..at + 4].try_into().unwrap());
+        assert_eq!(scalar(540), 4.);
+        assert_eq!(scalar(572), crate::SHADOW_DEPTH_BIAS);
+        let scale: [f32; 4] = std::array::from_fn(|i| scalar(544 + i * 4));
+        let spans: [f32; 4] = std::array::from_fn(|i| {
+            let base = 256 + 64 * i + 8;
+            1. / (scalar(base).powi(2) + scalar(base + 16).powi(2) + scalar(base + 32).powi(2))
+                .sqrt()
+        });
         let row = json!({"step":step,"distance":d,"sun":sun,"splits":splits,
+            "depth_scale":scale, "spans":spans,
             "layer":layer,"blend":blend,"caster_z":depth_ranges(&frame, &bodies),"changes":errors});
         writeln!(report, "{row}").unwrap();
     }

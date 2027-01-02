@@ -200,6 +200,49 @@ fn softness_widens_the_penumbra() {
 }
 
 #[test]
+fn distant_upstream_geometry_preserves_contact_and_penumbra() {
+    let _gpu = gpu_lock();
+    if GpuContext::headless().is_err() {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    }
+    // 沿光线落到地面时已经在视野和地板之外，但这个方块会把光源近面推到上限。
+    let mut wide = scene(true);
+    wide.spawn((
+        GlobalTransform {
+            position: [0., 1500., 0.],
+            ..Default::default()
+        },
+        MeshRenderer {
+            model: "builtin://cube".to_string(),
+        },
+        Material::default(),
+    ));
+    // 大光源会把两边的半影都截到最大采样半径，掩盖深度缩放错误。
+    let settings = Some(ShadowSettings {
+        softness: 0.002,
+        cascade_blend: 0.,
+    });
+    let normal = scene(true);
+    let hard = render(&normal, None).0;
+    let soft = render(&normal, settings).0;
+    let far_hard = render(&wide, None).0;
+    let far_soft = render(&wide, settings).0;
+    let distance = |a: &[u8], b: &[u8]| -> u64 {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| u64::from(x.abs_diff(*y)))
+            .sum()
+    };
+    let signal = distance(&hard, &soft);
+    let contact = distance(&hard, &far_hard);
+    let penumbra = distance(&soft, &far_soft);
+    eprintln!("半影信号 {signal}，扩展后硬阴影差 {contact}，软阴影差 {penumbra}");
+    assert!(signal > 0);
+    assert!(contact * 20 < signal && penumbra * 20 < signal);
+}
+
+#[test]
 fn cascade_blend_changes_the_receiver_inside_the_transition_band() {
     let _gpu = gpu_lock();
     if GpuContext::headless().is_err() {

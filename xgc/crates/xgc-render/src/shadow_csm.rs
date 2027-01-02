@@ -7,7 +7,7 @@ use super::camera::{look_at_rh, mul, orthographic_rh, Mat4};
 use super::shot::Bounds;
 
 pub use xgc_base::render_settings::DEFAULT_SHADOW_RESOLUTION as SHADOW_RESOLUTION;
-/// 接收端深度偏置，单位为 NDC 深度。
+/// 接收端深度偏置，以各级受光视锥拟合时的 NDC 深度为单位。
 pub const SHADOW_DEPTH_BIAS: f32 = 0.0022;
 /// 拟合半径上限：防止"有物体飞出视野"把深度精度吃光。
 const MAX_SHADOW_DISTANCE: f32 = 120.0;
@@ -64,6 +64,8 @@ pub struct ShadowCascades {
     pub view_proj: [Mat4; SHADOW_CASCADES],
     /// 每级的远切分距离（`view_depth = dot(world - camera, forward)`）。
     pub splits: [f32; SHADOW_CASCADES],
+    /// 受光切片与实际光源深度跨度之比，维持偏置与软阴影的世界尺寸。
+    pub depth_scale: [f32; SHADOW_CASCADES],
     /// 相机视线方向（单位向量）：片元用它算视线深度来选层。
     pub forward: [f32; 3],
     /// 每级拟合框沿视线方向的深度区间（世界单位，相机为原点）。
@@ -212,10 +214,23 @@ pub fn cascade_shadow_matrices(
     let res = resolution.max(1) as f32;
     // 光轴只取决于太阳方向。用两个邻域位置相减求方向会把舍入误差放大到远处的吸附网格上。
     let axes = look_at_rh([0.; 3], dir, up);
+    // 光源视图的 +Z 轴朝向来光。场景盒在这条轴上的支撑点给出离光源最近的可能投射体。
+    let upstream = [axes[2], axes[6], axes[10]];
+    let closest = dot(
+        upstream,
+        std::array::from_fn(|i| {
+            if upstream[i] >= 0. {
+                scene.max[i]
+            } else {
+                scene.min[i]
+            }
+        }),
+    );
     let mut out = ShadowCascades {
         count,
         view_proj: [super::camera::IDENTITY; SHADOW_CASCADES],
         splits: [0.0; SHADOW_CASCADES],
+        depth_scale: [1.; SHADOW_CASCADES],
         forward,
         view_range: [(0.0, 0.0); SHADOW_CASCADES],
     };
@@ -291,13 +306,17 @@ pub fn cascade_shadow_matrices(
         };
         let (left, right) = align(0);
         let (bottom, top) = align(1);
-        // 视空间前方是 -z；glam 的正交投影要正的距离，所以 near / far 取 -max.z / -min.z。
         let pad = radius * 0.05 + 1.0;
-        let near_z = (-max[2] - pad).max(0.01);
+        let receiver_near = (-max[2] - pad).max(0.01);
         let far_z = -min[2] + pad;
-        if far_z <= near_z + 1e-3 {
+        if far_z <= receiver_near + 1e-3 {
             return None;
         }
+        // 只向上游扩展，覆盖画外遮挡物。正交光的近面允许越过虚拟光眼。
+        // 最多额外覆盖一个阴影距离，避免远处分区无限稀释本级深度精度。
+        let reach = (closest + view[14] - max[2]).clamp(0., MAX_SHADOW_DISTANCE);
+        let near_z = receiver_near - reach;
+        out.depth_scale[c] = (far_z - receiver_near) / (far_z - near_z);
         let projection = orthographic_rh(left, right, bottom, top, near_z, far_z);
         out.view_proj[c] = mul(projection, view);
         out.splits[c] = d1;

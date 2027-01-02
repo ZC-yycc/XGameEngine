@@ -1,0 +1,10 @@
+{"round":1,"side":"grid-ob","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":1,"side":"grid-oa","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":2,"side":"grid-oa","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":2,"side":"grid-ob","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":3,"side":"grid-ob","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":3,"side":"grid-oa","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":4,"side":"grid-oa","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":4,"side":"grid-ob","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":5,"side":"grid-ob","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
+{"round":5,"side":"grid-oa","device":"NVIDIA GeForce RTX 2060 Vulkan 1920x1080 vsync=0 threads=8","surface_sha256":"5c0c8e9e4d8dc2b303a2d3f3b29913e8a0a1c64a0509e2e7b6c3eb3f4e6124f3"}
