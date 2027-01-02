@@ -20,7 +20,7 @@ pub struct Desktop {
 
 enum Target {
     Dock(WindowId, Hint),
-    New(Placement),
+    Free([i32; 2]),
 }
 type Measure<'a> = dyn FnMut(&str, f64) -> [f64; 2] + 'a;
 
@@ -64,6 +64,13 @@ fn observed(window: &Window, displays: &[Display]) -> Option<Placement> {
     )
     .ok()
 }
+fn position(window: &Window, b: Bounds) {
+    window.set_maximized(false);
+    window.set_minimized(false);
+    window.set_outer_position(PhysicalPosition::<i32>::from(b.origin));
+    let _ = window.request_inner_size(PhysicalSize::<u32>::from(b.size));
+}
+
 fn mount(
     tree: &mut WidgetTree,
     top: WidgetId,
@@ -144,10 +151,7 @@ impl Desktop {
             if let Some(p) = w.placement(id) {
                 let window = windows.window(host.key).ok_or("Window unavailable.")?;
                 let b = p.resolve(&screens, window.is_decorated())?;
-                window.set_maximized(false);
-                window.set_minimized(false);
-                window.set_outer_position(PhysicalPosition::<i32>::from(b.origin));
-                let _ = window.request_inner_size(PhysicalSize::<u32>::from(b.size));
+                position(window, b);
             }
         }
         Ok(())
@@ -219,19 +223,7 @@ impl Desktop {
                 found = Some(Target::Dock(id, hint));
             }
         }
-        if found.is_some() {
-            return found;
-        }
-        let monitors = self.displays(windows);
-        let screen = Display::at(&monitors, pos)?;
-        let offset = std::array::from_fn(|i| {
-            (f64::from(pos[i]) - f64::from(screen.origin[i])) / screen.scale - [64., 42.][i]
-        });
-        Some(Target::New(Placement {
-            display: screen.name.clone(),
-            offset,
-            size: [520., 560.],
-        }))
+        Some(found.unwrap_or(Target::Free(pos)))
     }
 
     fn drop_panel<M: Send, T>(
@@ -256,14 +248,31 @@ impl Desktop {
                 }
                 w.place(panel, hint.place)?;
             }
-            Some(Target::New(place)) => {
-                let bounds = place.resolve(&self.displays(windows), true)?;
-                if from != MAIN && w.root(from).unwrap().tabs() == [panel] {
-                    windows
-                        .window(self.hosts[&from].key)
-                        .unwrap()
-                        .set_outer_position(PhysicalPosition::<i32>::from(bounds.origin));
-                    self.capture(windows, w)?;
+            Some(Target::Free(point)) => {
+                let displays = self.displays(windows);
+                let existing = if from != MAIN && w.root(from).unwrap().tabs() == [panel] {
+                    Some(
+                        windows
+                            .window(self.hosts[&from].key)
+                            .ok_or("Window unavailable.")?,
+                    )
+                } else {
+                    None
+                };
+                // 移动单页浮窗用拖动前的实际客户区，最大化时保留正常位置的尺寸。
+                let size = existing.and_then(|window| {
+                    observed(window, &displays)
+                        .as_ref()
+                        .or_else(|| w.placement(from))
+                        .map(|p| p.size)
+                });
+                let Some(place) = Placement::at_drop(&displays, point, size) else {
+                    return Ok(());
+                };
+                let bounds = place.resolve(&displays, true)?;
+                if let Some(window) = existing {
+                    position(window, bounds);
+                    w.position(from, observed(window, &displays).unwrap_or(place))?;
                 } else {
                     // 先取得可用表面，开窗失败仍保留原布局。
                     let key = Self::spawn(windows, &panel.title(), bounds)?;

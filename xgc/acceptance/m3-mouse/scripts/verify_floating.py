@@ -1,6 +1,7 @@
 """UI14 双屏验收。仅给本批自己的窗口投递消息，显式保存后重新启动。"""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -29,7 +30,7 @@ user.GetMonitorInfoW.argtypes = [win.HANDLE, ct.POINTER(MonitorInfo)]
 user.IsWindowVisible.argtypes = user.IsIconic.argtypes = [win.HWND]
 
 
-def run(exe, out, width, mode, missing=False, recovery=False):
+def run(exe, out, width, mode, missing=False, recovery=False, resized=False):
     path = out / f"{mode}.log"
     layout = out / "XGC/Editor/layout.json"
     restart = mode == "restart"
@@ -151,6 +152,56 @@ def run(exe, out, width, mode, missing=False, recovery=False):
             proc.stdin.write(b"end\n")
             proc.stdin.flush()
 
+    def drag_resized(main, floating, tab):
+        # 改变测试浮窗的客户区。之后只投递页签拖动，窗口的位置和跨屏尺寸由编辑器决定。
+        source = geometry(floating)
+        outer = win.RECT()
+        if not user.GetWindowRect(floating, ct.byref(outer)):
+            raise ct.WinError(ct.get_last_error())
+        pixels = [round(d * source["dpi"] / 96) for d in (712, 656)]
+        width = outer.right - outer.left + pixels[0] - source["client"][0]
+        height = outer.bottom - outer.top + pixels[1] - source["client"][1]
+        if not user.SetWindowPos(floating, None, 0, 0, width, height, 0x16):
+            raise ct.WinError(ct.get_last_error())
+        stop = time.monotonic() + 8
+        while geometry(floating)["client"] != pixels:
+            if time.monotonic() >= stop:
+                raise RuntimeError("浮窗未达到测试尺寸")
+            time.sleep(0.03)
+        home = geometry(main)
+        # 主窗覆盖整屏时右下角会触发停靠，改为只在副屏验证独立移动。
+        targets = [source]
+        if any(x + d < edge - 8 for x, d, edge in zip(home["origin"], home["client"], home["bounds"][2:])):
+            targets.insert(0, home)
+        for target in targets:
+            before = geometry(floating)
+            # 小屏允许缩小到能容纳标题栏和任务栏的最大客户区。返回时保留当前大小。
+            scale = target["dpi"] / 96
+            allowance = [math.ceil(d * scale) for d in (24, 96)]
+            bounds = target["bounds"]
+            expected = [min(d * target["dpi"] / before["dpi"], bounds[i + 2] - bounds[i] - allowance[i])
+                        for i, d in enumerate(before["client"])]
+            end = tuple(v - 8 for v in bounds[2:])
+            start = tuple(round(v * before["dpi"] / source["dpi"]) for v in tab)
+            mouse(floating, start, end)
+            stop = time.monotonic() + 8
+            while True:
+                current = geometry(floating)
+                if (current["origin"] != before["origin"] and current["display"] == target["display"]
+                        and current["dpi"] == target["dpi"]
+                        and all(abs(n - d) <= 1 for n, d in zip(current["client"], expected))):
+                    break
+                if time.monotonic() >= stop:
+                    raise RuntimeError(f"拖动后浮窗未保留大小或未移到目标屏 {before} -> {current}")
+                time.sleep(0.03)
+            print(f"resized target={end} observed={json.dumps(current)}")
+            check_windows(home, current, target is home)
+            for i, d in enumerate(current["client"]):
+                if bounds[i + 2] - current["origin"][i] - d > allowance[i] + 1:
+                    raise RuntimeError(f"浮窗未移到目标屏右下角 {current}")
+            if geometry(main) != home or window("Inspector 2") != floating:
+                raise RuntimeError("移动独立浮窗时主窗位置改变或浮窗被替换")
+
     def recover():
         # 仅在当前新目录修改本次保存的格式标识。检查失败提示已经绘制才继续操作。
         phase = "fallback" if restart else "initial"
@@ -228,6 +279,8 @@ def run(exe, out, width, mode, missing=False, recovery=False):
                 raise ct.WinError(ct.get_last_error())
             move(floating, (96, 80), ids[0], dpi[0])
             move(floating, (outer.left, outer.top), ids[1], dpi[1])
+            if resized:
+                drag_resized(main, floating, tab)
             current = geometry(main)
             left, top, right, bottom = current["bounds"]
             w, h = current["client"]
@@ -271,6 +324,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--width", choices=["1280", "1440", "1920"], required=True)
     phases = parser.add_mutually_exclusive_group()
+    phases.add_argument("--resized", action="store_true", help="放大现有浮窗并用页签拖至屏幕边缘")
     phases.add_argument("--prepare", action="store_true", help="保存副屏布局，退出后等待断屏")
     phases.add_argument("--disconnected", action="store_true", help="断开副屏后在原目录重启")
     phases.add_argument("--missing-name", action="store_true", help="只在新的隔离目录模拟已保存的屏幕名失效")
@@ -295,7 +349,7 @@ if __name__ == "__main__":
         folder.mkdir(parents=True, exist_ok=False)
         if user.GetSystemMetrics(80) < 2:
             raise RuntimeError("跨屏测试需要连接第二台显示器")
-        result = run(args.exe, folder, args.width, "drag")
+        result = run(args.exe, folder, args.width, "drag", resized=args.resized)
         if args.missing_name:
             file = folder / "XGC/Editor/layout.json"
             model = json.loads(file.read_bytes())

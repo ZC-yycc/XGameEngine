@@ -53,6 +53,23 @@ impl Placement {
                 .iter()
                 .all(|n| n.is_finite() && n.abs() <= 1_000_000.)
     }
+    /// 放开页签时以目标屏换算落点。只有新拆出的浮窗才采用默认大小。
+    pub(super) fn at_drop(
+        displays: &[Display],
+        point: [i32; 2],
+        size: Option<[f64; 2]>,
+    ) -> Option<Self> {
+        let screen = Display::at(displays, point)?;
+        let offset = std::array::from_fn(|i| {
+            (f64::from(point[i]) - f64::from(screen.origin[i])) / screen.scale - [64., 42.][i]
+        });
+        Some(Self {
+            display: screen.name.clone(),
+            offset,
+            size: size.unwrap_or([520., 560.]),
+        })
+    }
+
     pub fn capture(display: &Display, bounds: Bounds) -> Result<Self, String> {
         if !display.usable() {
             return Err("The display is unavailable.".into());
@@ -101,5 +118,71 @@ impl Placement {
             result.origin[i] = m.origin[i].saturating_add(x as i32);
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dragging_a_resized_float_preserves_logical_size_and_fits_the_target() {
+        let desk = Display {
+            name: "Desk".into(),
+            origin: [0, 0],
+            size: [1920, 1080],
+            scale: 1.,
+            primary: true,
+        };
+        let left = Display {
+            name: "Left".into(),
+            origin: [-2560, -180],
+            size: [2560, 1440],
+            scale: 1.5,
+            primary: false,
+        };
+        let displays = [desk, left];
+        let point = [-8, 1252];
+        let current = Placement::capture(
+            &displays[0],
+            Bounds {
+                origin: [80, 56],
+                size: [712, 656],
+            },
+        )
+        .unwrap();
+        let drop = |size| {
+            Placement::at_drop(&displays, point, size)
+                .unwrap()
+                .resolve(&displays, true)
+                .unwrap()
+        };
+        let moved = drop(Some(current.size));
+        assert_eq!(
+            moved,
+            Bounds {
+                origin: [-1104, 132],
+                size: [1068, 984]
+            }
+        );
+        assert_eq!(drop(None).size, [780, 840]);
+        let saved = Placement::capture(&displays[1], moved).unwrap();
+        assert_eq!(saved.resolve(&displays, true).unwrap(), moved);
+        let back = Placement::at_drop(&displays, [1912, 1072], Some(saved.size)).unwrap();
+        assert_eq!(
+            back.resolve(&displays, true).unwrap(),
+            Bounds {
+                origin: [1184, 328],
+                size: [712, 656]
+            }
+        );
+        assert_eq!(
+            drop(Some([2048., 1200.])),
+            Bounds {
+                origin: [-2560, -180],
+                size: [2524, 1296]
+            }
+        );
+        assert!(Placement::at_drop(&displays, [0, -1], None).is_none());
     }
 }
