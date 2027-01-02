@@ -166,6 +166,11 @@ impl EditorState {
         Some(view)
     }
 
+    /// 试玩只读取原观察机位，不把运行世界同步到作者的视图中。
+    pub(crate) fn play_observer(&self) -> Option<&Orbit> {
+        self.views.active.as_ref().map(|view| &view.orbit)
+    }
+
     /// 仅在创作时借出当前场景的视图，试玩世界不能覆盖它。
     pub fn scene_view(&mut self) -> Option<&mut View> {
         let view = self.take_synced_view()?;

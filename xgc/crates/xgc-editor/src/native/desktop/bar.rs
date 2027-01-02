@@ -1,15 +1,18 @@
 //! 工程名与状态来自同一编辑会话。菜单、按钮和快捷键只排队一次。
+#[cfg(test)]
+mod tests;
 use super::*;
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 use xgc_reflect::{FieldPath, Value};
 use xgc_ui::{
-    input::{Action, Key, ModifiersState, Phase, Reply},
+    input::{Action, Binding, Key, ModifiersState, Phase, Reply, Role},
     layout::{Flow, LayoutSpec, Length},
     Button, Choice, Container, Label,
 };
 
 #[derive(Clone, Copy)]
 pub(super) enum Command {
+    Playback(Control),
     Windows,
     Layout(LayoutAction),
     Save,
@@ -139,6 +142,31 @@ impl Bar {
                 ..Default::default()
             },
         );
+        for (title, control, icon, modifier) in [
+            (
+                "Play",
+                Control::PlayStop,
+                Icon::Play,
+                Some(ModifiersState::empty()),
+            ),
+            (
+                "Pause",
+                Control::PauseResume,
+                Icon::Pause,
+                Some(ModifiersState::SHIFT),
+            ),
+            ("Step", Control::Step, Icon::Step, Some(ModifiersState::ALT)),
+            ("Mute", Control::Mute, Icon::Sound, None),
+        ] {
+            let id = bar.button(t, row, title, Command::Playback(control), 82., Some(icon))?;
+            if let Some(modifier) = modifier {
+                t.shortcut(
+                    id,
+                    Key::Character("p".into()),
+                    ModifiersState::CONTROL | modifier,
+                )?;
+            }
+        }
         for (title, key, cmd, icon) in [
             ("Undo", "z", Command::Undo, Icon::Undo),
             ("Redo", "y", Command::Redo, Icon::Redo),
@@ -164,12 +192,56 @@ impl Bar {
         self.pending.take()
     }
 
-    pub(super) fn sync(&mut self, t: &mut Tree, state: &EditorState) -> Result<(), String> {
+    pub(super) fn sync(
+        &mut self,
+        t: &mut Tree,
+        state: &EditorState,
+        muted: bool,
+    ) -> Result<(), String> {
+        let playing = state.is_playing();
+        let paused = state.is_paused();
+        let compact = t
+            .view_metrics()
+            .is_some_and(|(size, scale, _)| f64::from(size[0]) / scale < 1024.);
         for &(id, command) in &self.buttons {
             let enabled = match command {
-                Command::Undo => state.can_undo(),
-                Command::Redo => state.can_redo(),
-                Command::Save => state.is_dirty() && state.path().is_some(),
+                Command::Playback(control) => {
+                    let (name, icon, span, enabled) = match control {
+                        Control::PlayStop if playing => ("Stop", Icon::Stop, 82., true),
+                        Control::PlayStop => ("Play", Icon::Play, 82., !self.closing),
+                        Control::PauseResume if paused => ("Resume", Icon::Play, 100., true),
+                        Control::PauseResume => ("Pause", Icon::Pause, 100., playing),
+                        Control::Step => ("Step", Icon::Step, 82., paused),
+                        Control::Mute if muted => ("Unmute", Icon::Sound, 98., true),
+                        Control::Mute => ("Mute", Icon::Sound, 98., true),
+                    };
+                    width(t, id, Length::Fixed(if compact { 32. } else { span }))?;
+                    let label = if compact { "" } else { name };
+                    if t.get::<Button>(id).unwrap().label != label {
+                        t.write(
+                            id,
+                            &FieldPath::parse("button.label").unwrap(),
+                            Value::String(label.into()),
+                        )?;
+                    }
+                    if t.accessible_name(id) != Some(name) {
+                        t.bind(
+                            id,
+                            Binding {
+                                role: Role::Button,
+                                name: name.into(),
+                                ..Default::default()
+                            },
+                        )?;
+                    }
+                    let look = self.looks.get_mut(&id).unwrap();
+                    look.icon = Some(icon);
+                    look.selected = control == Control::Mute && muted;
+                    enabled
+                }
+                Command::Undo => !playing && state.can_undo(),
+                Command::Redo => !playing && state.can_redo(),
+                Command::Save => !playing && state.is_dirty() && state.path().is_some(),
                 Command::Stay | Command::Discard => {
                     let span = if !self.closing {
                         0.
@@ -203,6 +275,16 @@ impl Bar {
             match &self.feedback {
                 Some(Err(e)) => (e.clone(), Face::Error),
                 Some(Ok(s)) => (s.clone(), Face::Normal),
+                None if playing => {
+                    let mode = if paused { "Paused" } else { "Playing" };
+                    let step = state.play_log.step;
+                    let dt = state.play.as_ref().unwrap().runner.fixed_dt() * 1000.;
+                    let audio = if muted { "    Muted" } else { "" };
+                    (
+                        format!("{mode}    Step {step}    Fixed step {dt:.2} ms{audio}"),
+                        Face::Heading,
+                    )
+                }
                 None => {
                     let count = state.world().len();
                     let noun = if count == 1 { "entity" } else { "entities" };

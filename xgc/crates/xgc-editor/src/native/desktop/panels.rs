@@ -14,6 +14,7 @@ use xgc_world::{MeshRenderer, Transform};
 
 #[derive(Default)]
 pub(super) struct Panel {
+    generation: u64,
     outline: Option<Outline<EntityId>>,
     files: Option<VirtualList<usize, Button>>,
     inspector: Option<Box<Details>>,
@@ -25,11 +26,15 @@ struct Details {
     version: u64,
     title: Id,
     form: Option<Inspector>,
+    pose: Option<Transform>,
 }
 
 pub(super) struct Document {
     pub state: EditorState,
     pub gpu: GpuContext,
+    playback: Playback,
+    hierarchy: (Option<u64>, u64),
+    generation: u64,
     names: HashMap<EntityId, String>,
     nodes: Vec<(EntityId, u32)>,
     assets: Vec<String>,
@@ -75,6 +80,9 @@ impl Document {
         let text = hud_ops::load_text(&state, xgc_host::Language::English)?;
         let renderer = native::viewport_renderer(&state, &gpu);
         Ok(Self {
+            playback: Playback::default(),
+            hierarchy: (None, state.world().hierarchy_epoch()),
+            generation: 0,
             state,
             gpu,
             names,
@@ -94,12 +102,82 @@ impl Document {
         self.version += 1;
     }
 
+    pub fn game_size(&self) -> [u32; 2] {
+        self.game
+            .as_ref()
+            .map_or(xgc_sim::DEFAULT_UI_VIEWPORT, Viewport::size)
+    }
+
+    pub fn control(&mut self, control: Control) -> Result<(), String> {
+        let size = self.game_size();
+        self.playback.command(&mut self.state, control, size)?;
+        if control == Control::PlayStop {
+            self.changed();
+        }
+        if matches!(control, Control::Step | Control::PlayStop) {
+            self.frame_changed();
+        }
+        Ok(())
+    }
+
+    pub fn update(
+        &mut self,
+        now: Instant,
+        feedback: &mut Option<Result<String, String>>,
+    ) -> (Option<Instant>, bool) {
+        let size = self.game_size();
+        let before = self.state.play_log.step;
+        let previous = feedback.take();
+        let deadline = self.playback.update(&mut self.state, size, now, feedback);
+        let message = feedback.is_some();
+        if !message {
+            *feedback = previous;
+        }
+        let stepped = before != self.state.play_log.step;
+        if stepped {
+            self.frame_changed();
+        }
+        (deadline, stepped || message)
+    }
+
+    fn frame_changed(&mut self) {
+        self.renderer
+            .set_particles(self.state.particle_quads().to_vec());
+        let identity = (
+            self.state.play_scene_generation(),
+            self.state.world().hierarchy_epoch(),
+        );
+        if self.hierarchy == identity {
+            return;
+        }
+        self.hierarchy = identity;
+        let mut outline = crate::hierarchy::outline::Outline::default();
+        outline.rebuild(self.state.world());
+        self.nodes = outline
+            .rows
+            .into_iter()
+            .map(|(key, depth, _)| (key, depth as u32))
+            .collect();
+        self.names = self
+            .state
+            .entities()
+            .into_iter()
+            .map(|e| (e.id, e.name))
+            .collect();
+        self.generation += 1;
+        self.changed();
+    }
+
     fn details(&mut self, t: &mut Tree, body: Id, p: &mut Panel) -> Result<(), String> {
         let entity = self.state.inspected();
-        if p.inspector
-            .as_ref()
-            .is_some_and(|d| d.entity != entity || d.version != self.version)
-        {
+        let world = self.state.world();
+        let pose = entity
+            .and_then(|id| world.key(id))
+            .and_then(|key| world.get::<Transform>(key))
+            .copied();
+        if p.inspector.as_ref().is_some_and(|d| {
+            d.entity != entity || d.version != self.version || d.pose.is_some() != pose.is_some()
+        }) {
             let old = p.inspector.take().unwrap();
             if let Some(form) = old.form {
                 form.remove(t)?;
@@ -111,10 +189,7 @@ impl Document {
                 .and_then(|id| self.names.get(&id))
                 .map_or("Select an entity to inspect it.", String::as_str);
             let title = t.mount(body, Label::new(title))?;
-            let form = if entity
-                .and_then(|e| self.state.world().key(e))
-                .is_some_and(|k| self.state.world().has::<Transform>(k))
-            {
+            let form = if pose.is_some() {
                 Some(Inspector::component(t, body, &self.state, Transform::ID.0)?)
             } else {
                 None
@@ -124,7 +199,15 @@ impl Document {
                 version: self.version,
                 title,
                 form,
+                pose,
             }));
+        } else if let Some(details) = &mut p.inspector {
+            if self.state.is_playing() && pose != details.pose {
+                if let Some(form) = &mut details.form {
+                    form.refresh_play_transform(t, &self.state)?;
+                }
+                details.pose = pose;
+            }
         }
         Ok(())
     }
@@ -144,6 +227,9 @@ impl Document {
                 continue;
             }
             let p = w.state_mut(id);
+            if p.generation != self.generation && id.kind() == Kind::Hierarchy {
+                continue;
+            }
             if let Some(outline) = &mut p.outline {
                 let last = outline.list().selected();
                 outline.sync(t, &mut |s, h| fonts.measure(s, h), |k| {
@@ -184,6 +270,15 @@ impl Document {
     ) -> Result<(), String> {
         let mut measure = |s: &str, px| fonts.measure(s, px);
         let (size, scale, theme) = t.view_metrics().ok_or("Arrange the workspace first.")?;
+        if kind == Kind::Hierarchy && p.generation != self.generation {
+            if let Some(old) = p.outline.take() {
+                t.destroy(old.list().view())?;
+            }
+            if let Some(label) = p.message.take() {
+                t.destroy(label)?;
+            }
+            p.generation = self.generation;
+        }
         let message = match kind {
             Kind::Scene | Kind::Game => return Ok(()),
             Kind::Hierarchy if !self.nodes.is_empty() => {
@@ -230,15 +325,29 @@ impl Document {
                 }
                 .into()
             }),
-            Kind::Log => self
-                .state
-                .play_log
-                .entries
-                .back()
-                .map_or_else(|| "No Play messages.".into(), |(_, i)| i.message.clone()),
+            Kind::Log => {
+                let log = &self.state.play_log;
+                if let Some((step, issue)) = log.entries.back() {
+                    format!("Step {step}    {}", issue.message)
+                } else if let Some((step, event)) = &log.recent {
+                    format!("{event}    Step {step}")
+                } else if self.state.is_playing() {
+                    "No events yet".into()
+                } else {
+                    "No Play messages.".into()
+                }
+            }
             _ => format!("{} is unavailable in this build.", kind.title()),
         };
-        if p.message.is_none() {
+        if let Some(id) = p.message {
+            if t.get::<Label>(id).unwrap().text != message {
+                t.write(
+                    id,
+                    &xgc_reflect::FieldPath::parse("label.text").unwrap(),
+                    xgc_reflect::Value::String(message),
+                )?;
+            }
+        } else {
             p.message = Some(t.mount(body, Label::new(message))?);
         }
         Ok(())
@@ -254,7 +363,7 @@ impl Document {
         painter: &Painter,
     ) -> Result<(), String> {
         if let Some(bar) = bar {
-            bar.sync(t, &self.state)?;
+            bar.sync(t, &self.state, self.playback.muted)?;
         }
         let (size, scale, theme) = t.view_metrics().ok_or("Arrange the workspace first.")?;
         let mut measure = |s: &str, h| fonts.measure(s, h);
@@ -302,40 +411,69 @@ impl Document {
         let forms = w
             .registered()
             .filter_map(|id| w.state(id).inspector.as_ref()?.form.as_ref());
-        self.state
-            .with_scene_view(|state, view| {
-                let world = forms
-                    .map(|form| form.view_world(state))
-                    .find(|world| !std::ptr::eq(*world, state.world()))
-                    .unwrap_or(state.world());
-                let camera = scene
-                    .map(|_| {
-                        view.scene_frame(
-                            state,
-                            &mut self.renderer,
-                            self.scene.as_ref().unwrap().target(),
-                        )
-                    })
-                    .transpose()?;
-                if game.is_some() {
-                    self.renderer
-                        .render_preview(
-                            &self.gpu,
-                            self.game.as_ref().unwrap().texture(),
-                            world,
-                            &self.text,
-                            &mut self.targets,
-                            camera,
-                        )
-                        .map(|_| ())
-                } else {
-                    self.renderer
-                        .render_view(&self.gpu, world, camera.unwrap())
-                        .map(|_| ())
-                }
-            })
-            .ok_or("Cannot open the scene view.")?
-            .map_err(|e| e.to_string())?;
+        let render = |state: &EditorState,
+                      renderer: &mut Renderer,
+                      camera: Option<xgc_render::SceneView<'_>>| {
+            let world = forms
+                .map(|form| form.view_world(state))
+                .find(|world| !std::ptr::eq(*world, state.world()))
+                .unwrap_or(state.world());
+            if game.is_some() {
+                let text = state
+                    .play
+                    .as_ref()
+                    .map_or(&self.text, |p| p.runner.game_text());
+                renderer
+                    .render_preview(
+                        &self.gpu,
+                        self.game.as_ref().unwrap().texture(),
+                        world,
+                        text,
+                        &mut self.targets,
+                        camera,
+                    )
+                    .map(|_| ())
+            } else {
+                renderer
+                    .render_view(&self.gpu, world, camera.unwrap())
+                    .map(|_| ())
+            }
+        };
+        let result = if self.state.is_playing() {
+            // 试玩只读观察机位。创作世界的显隐、待处理聚焦和层级不能投射到运行时实体。
+            let camera = if let Some(size) = scene {
+                let orbit = self
+                    .state
+                    .play_observer()
+                    .ok_or("The Scene camera is unavailable.")?;
+                let mut camera = xgc_render::SceneView::new(
+                    self.scene.as_ref().unwrap().texture(),
+                    orbit.view(size),
+                );
+                camera.shading = orbit.shading;
+                camera.selected = self.state.selected();
+                Some(camera)
+            } else {
+                None
+            };
+            render(&self.state, &mut self.renderer, camera)
+        } else {
+            self.state
+                .with_scene_view(|state, view| {
+                    let camera = scene
+                        .map(|_| {
+                            view.scene_frame(
+                                state,
+                                &mut self.renderer,
+                                self.scene.as_ref().unwrap().target(),
+                            )
+                        })
+                        .transpose()?;
+                    render(state, &mut self.renderer, camera)
+                })
+                .ok_or("Cannot open the scene view.")?
+        };
+        result.map_err(|e| e.to_string())?;
         Ok(())
     }
 

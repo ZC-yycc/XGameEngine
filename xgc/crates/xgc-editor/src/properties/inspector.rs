@@ -261,6 +261,24 @@ impl Inspector {
         Ok(changed)
     }
 
+    /// 运行时只刷新已挂载的只读变换值，保留折叠和滚动位置。
+    pub(crate) fn refresh_play_transform(
+        &mut self,
+        t: &mut Tree,
+        state: &EditorState,
+    ) -> Result<(), String> {
+        use xgc_reflect::Component;
+        let id = xgc_world::Transform::ID.0;
+        if !state.is_playing()
+            || !self.model.locked
+            || !matches!(&self.model.subject, Subject::Component { component, .. } if *component == id)
+        {
+            return Err("Select a Transform in Play.".into());
+        }
+        self.model = Model::component(state, id)?;
+        self.refresh(t)
+    }
+
     fn refresh(&self, t: &mut Tree) -> Result<(), String> {
         use values::Editor;
         for (&id, link) in &self.form.links {

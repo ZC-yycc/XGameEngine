@@ -29,7 +29,7 @@ def find(pid):
     return result
 
 
-def run(exe, root, project, restart):
+def run(exe, root, project, restart, *, exercise=None):
     layout = root / "XGC/Editor/layout.json"
     mode = "restart" if restart else "launch"
     path = root / f"{mode}.log"
@@ -194,7 +194,9 @@ def run(exe, root, project, restart):
         scale = user.GetDpiForWindow(hwnd) / 96
         wait(lambda: frame().getpixel((round(112 * scale), round(2 * scale))) == (31, 35, 42),
              "首次呈现工具栏")
-        if project:
+        if exercise is not None:
+            exercise(hwnd, root, wait, click, frame)
+        elif project:
             edit()
         elif restart:
             before = json.loads(layout.read_bytes())

@@ -43,6 +43,16 @@ pub trait Application {
         windows: &mut Windows<'_, Self::Message>,
         event: Event<Self::Message>,
     ) -> Result<(), String>;
+    /// 所有窗口分发完输入后调用一次。返回最早的下次唤醒时刻，空闲时等待系统事件。
+    /// 绘制和重试某一个窗口不单独运行应用逻辑。
+    fn update(
+        &mut self,
+        _windows: &mut Windows<'_, Self::Message>,
+        _now: Instant,
+    ) -> Result<Option<Instant>, String> {
+        Ok(None)
+    }
+
     fn draw(&mut self, frame: Frame<'_>) -> Result<(), String>;
 }
 
@@ -313,7 +323,22 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
         if !self.state.suspended {
             let changed = self.state.finish_input();
             self.notify_input(active, changed);
+            if active.exiting() {
+                return;
+            }
             let now = Instant::now();
+            let mut windows = Windows {
+                active,
+                state: &mut self.state,
+            };
+            match self.app.update(&mut windows, now) {
+                Ok(deadline) => next = deadline,
+                Err(error) => return self.fail(active, error),
+            }
+            if self.state.screens.is_empty() {
+                active.exit();
+                return;
+            }
             for screen in self.state.screens.values_mut() {
                 screen.sync_ime();
                 if let Some(deadline) = screen.retry_deadline(now) {

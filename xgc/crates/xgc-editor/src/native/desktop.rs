@@ -1,6 +1,7 @@
 //! 正式入口。每个进程维护一份编辑状态、个人布局和共享设备。
 mod bar;
 mod panels;
+mod playback;
 mod shot;
 use super::fonts;
 use crate::{
@@ -10,8 +11,10 @@ use crate::{
 };
 use bar::{Bar, Command};
 use panels::{Document, Panel};
+use playback::{Control, Playback};
 pub use shot::shot;
 use std::path::PathBuf;
+use std::time::Instant;
 use xgc_render::GpuContext;
 use xgc_ui::{
     draw::{Icon, Painter},
@@ -49,6 +52,7 @@ struct View {
     bar: Bar,
     file: LayoutFile,
     painter: Painter,
+    return_scene: bool,
 }
 
 impl View {
@@ -79,6 +83,7 @@ impl View {
             bar,
             file,
             painter,
+            return_scene: false,
         };
         view.refresh(windows, fonts)?;
         Ok(view)
@@ -115,6 +120,26 @@ impl View {
                     |_, _| Panel::default(),
                 )?;
                 self.bar.feedback = Some(Ok(message.into()));
+            }
+            Command::Playback(control) => {
+                self.doc.control(control)?;
+                if control == Control::PlayStop {
+                    let scene = self.workspace.primary(Kind::Scene);
+                    let game = self.workspace.primary(Kind::Game);
+                    if self.doc.state.is_playing() {
+                        self.return_scene = self
+                            .workspace
+                            .owner(scene)
+                            .and_then(|w| self.workspace.root(w))
+                            .is_some_and(|n| n.visible().contains(&scene));
+                        self.workspace.show(game)?;
+                    } else if self.return_scene && self.workspace.open(scene) {
+                        self.workspace.show(scene)?;
+                    }
+                }
+            }
+            Command::Save | Command::Undo | Command::Redo if self.doc.state.is_playing() => {
+                return Err("Stop Play before editing the scene.".into());
             }
             Command::Undo | Command::Redo => {
                 let changed = if matches!(cmd, Command::Undo) {
@@ -211,8 +236,11 @@ impl Application for Editor<'_> {
                         view.refresh(windows, self.fonts)?;
                     }
                     WindowEvent::CloseRequested if view.doc.state.is_dirty() => {
+                        if view.doc.state.is_playing() {
+                            view.command(windows, Command::Playback(Control::PlayStop))?;
+                        }
                         view.bar.closing = true;
-                        windows.redraw(key);
+                        view.refresh(windows, self.fonts)?;
                     }
                     WindowEvent::CloseRequested => view.exit(windows),
                     WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Resized(_) => {
@@ -224,6 +252,25 @@ impl Application for Editor<'_> {
             _ => {}
         }
         Ok(())
+    }
+
+    fn update(
+        &mut self,
+        windows: &mut Windows<'_, ()>,
+        now: Instant,
+    ) -> Result<Option<Instant>, String> {
+        let Some(view) = self.view.as_mut().filter(|v| v.doc.state.is_playing()) else {
+            return Ok(None);
+        };
+        let (deadline, changed) = view.doc.update(now, &mut view.bar.feedback);
+        if changed {
+            for id in view.workspace.windows() {
+                if let Some(key) = view.desktop.key(id) {
+                    windows.redraw(key);
+                }
+            }
+        }
+        Ok(deadline)
     }
 
     fn draw(&mut self, mut frame: Frame<'_>) -> Result<(), String> {

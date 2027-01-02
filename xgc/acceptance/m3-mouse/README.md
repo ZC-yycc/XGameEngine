@@ -61,13 +61,18 @@ Windows 从 `xgc` 运行 [verify_game_display.py](scripts/verify_game_display.py
 
 ## 试玩控制
 
-按[手柄复验](#场景变换手柄)设置 XGame、截图目录。用同次构建的播放器设置 `XGC_PLAYER`。三档在另存的独立工程中去掉原生插件声明，仅运行内置系统和 Lua。检查开始试玩、释放输入、暂停、单步、最大化和停止六张截图。选择、草稿、撤销和最大化状态都应复原。用固定时钟停在第 1 步，单步到第 2 步，再恢复。另用两个碰撞体核对持续重叠仍标记第 1 步的进入事件。搜索无结果与未运行、没有记录须可区分。
+在仓库根目录将 `$exe` 指向本树刚构建的 `xgc-editor.exe`，将 `$out` 指向不存在的独立目录。按[同机互斥](../../../tools/README.md#同机验证互斥)隔离配置、缓存和临时目录。编译和工具栏测试使用 Cpu，显卡测试及实窗使用 Window。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture play_controls_ game_window_ log_search_does_not_press_game_keys
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor --bin xgc-editor
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- native::desktop::bar::tests:: play::tests:: --test-threads=1
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib native::desktop::shot::play:: -- --ignored --test-threads=1 --nocapture
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_playback.py $exe $out
 ```
 
-[实窗复验](scripts/verify_game_view.py)沿用[同屏步骤](#scene-与-game)，额外检查暂停后左侧计数随单步变化，停止后还原编辑按钮。
+工具栏回归要核对固定步、按键重复、碰撞进入和编辑选择。两项显卡回归必须显式运行，检查重绘前后的步数、世界哈希、编辑相机和两块纹理。用[实窗脚本](scripts/verify_playback.py)打开内置演示，在 1280、1440、1920 三档核对 Play、Pause、Step、Mute、Resume 与 Stop。暂停和单步后步数应保持稳定，停止后客户区应恢复原图。静音按钮变化只证明控制状态，实机声音需另验。
+
+**待验**　按[手柄复验](#场景变换手柄)设置 XGame、截图目录。用同次构建的播放器设置 `XGC_PLAYER`。三档在另存的独立工程中去掉原生插件声明，仅运行内置系统和 Lua。检查开始试玩、释放输入、暂停、单步、最大化和停止六张截图。选择、草稿、撤销和最大化状态都应复原。用固定时钟停在第 1 步，单步到第 2 步，再恢复。另用两个碰撞体核对持续重叠仍标记第 1 步的进入事件。搜索无结果与未运行、没有记录须可区分。
 
 ## 场景辅助线与暂停碰撞
 
