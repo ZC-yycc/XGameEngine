@@ -69,8 +69,9 @@ impl Placement {
         }
         Ok(value)
     }
-    /// 屏幕消失时先选主屏。限制客户区尺寸，并为标题栏与任务栏留出空间。
-    pub fn resolve(&self, displays: &[Display]) -> Result<Bounds, String> {
+    /// 屏幕消失时先选主屏。带边框窗口给标题栏和任务栏留空间，
+    /// 无边框窗口允许使用整块屏幕，避免每次加载都缩小全屏客户区。
+    pub fn resolve(&self, displays: &[Display], decorated: bool) -> Result<Bounds, String> {
         if !self.valid() {
             return Err("Invalid window position or size.".into());
         }
@@ -85,7 +86,11 @@ impl Placement {
             size: [0; 2],
         };
         for i in 0..2 {
-            let margin = ([24., 96.][i] * m.scale).ceil() as u32;
+            let margin = if decorated {
+                ([24., 96.][i] * m.scale).ceil() as u32
+            } else {
+                0
+            };
             let cap = m.size[i].saturating_sub(margin).max(1);
             result.size[i] =
                 ((self.size[i].max([320., 200.][i]) * m.scale).round() as u32).clamp(1, cap);

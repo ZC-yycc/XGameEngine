@@ -61,10 +61,10 @@ fn relative_placement_round_trips_negative_origins_dpi_changes_and_removal() {
     };
     let p = Placement::capture(Display::at(&monitors, outer.origin).unwrap(), outer).unwrap();
     assert_eq!(p, left());
-    assert_eq!(p.resolve(&monitors).unwrap(), outer);
+    assert_eq!(p.resolve(&monitors, true).unwrap(), outer);
     monitors[1].scale = 1.25;
     monitors[1].origin = [1920, 0];
-    let resized = p.resolve(&monitors).unwrap();
+    let resized = p.resolve(&monitors, true).unwrap();
     assert_eq!(
         resized,
         Bounds {
@@ -73,11 +73,30 @@ fn relative_placement_round_trips_negative_origins_dpi_changes_and_removal() {
         }
     );
     monitors[0].size = [550, 420];
-    let fallback = p.resolve(&monitors[..1]).unwrap();
+    let fallback = p.resolve(&monitors[..1], true).unwrap();
     assert_eq!(fallback.origin, [0, 0]);
     assert_eq!(fallback.size, [526, 324]);
-    assert!(p.resolve(&[]).is_err());
+    assert!(p.resolve(&[], true).is_err());
     assert_eq!(p, left());
+}
+
+#[test]
+fn borderless_reopen_preserves_the_full_client_area_and_fits_a_smaller_desktop() {
+    let mut monitors = displays();
+    let full = Bounds {
+        origin: monitors[0].origin,
+        size: monitors[0].size,
+    };
+    let p = Placement::capture(&monitors[0], full).unwrap();
+    assert_eq!(p.resolve(&monitors, false).unwrap(), full);
+    assert_eq!(p.resolve(&monitors, true).unwrap().size, [1896, 984]);
+
+    // 副屏撤下，主屏更小时无边框主窗也必须能找回。
+    let p = left();
+    monitors[0].size = [550, 420];
+    let b = p.resolve(&monitors[..1], false).unwrap();
+    assert_eq!(b.origin, [0, 0]);
+    assert_eq!(b.size, monitors[0].size);
 }
 
 #[test]

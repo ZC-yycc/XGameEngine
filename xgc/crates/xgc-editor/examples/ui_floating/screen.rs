@@ -86,7 +86,7 @@ impl Screen {
             },
         )?;
         let controls = LayoutControls::mount(t, bar, warning.as_deref())?;
-        let desktop = Desktop::attach(key, t, root)?;
+        let desktop = Desktop::attach(windows, key, root, &w)?;
         let screens = desktop.displays(windows);
         println!("displays={screens:?}");
         if let Some(target) = screens.iter().find(|s| !s.primary) {

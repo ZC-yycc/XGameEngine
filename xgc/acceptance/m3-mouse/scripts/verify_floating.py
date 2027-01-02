@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 
+from floating_display import check_restart, check_windows, prepared, verify_prepared
 from verify_input import callback, ct, owner, user, win
 
 user.MonitorFromWindow.argtypes = [win.HWND, win.DWORD]
@@ -19,14 +20,27 @@ user.SetThreadDpiAwarenessContext.argtypes = [win.HANDLE]
 user.SetThreadDpiAwarenessContext.restype = win.HANDLE
 
 
+class MonitorInfo(ct.Structure):
+    _fields_ = [("size", win.DWORD), ("bounds", win.RECT), ("work", win.RECT),
+                ("flags", win.DWORD), ("name", win.WCHAR * 32)]
+
+
+user.GetMonitorInfoW.argtypes = [win.HANDLE, ct.POINTER(MonitorInfo)]
+user.IsWindowVisible.argtypes = user.IsIconic.argtypes = [win.HWND]
+
+
 def run(exe, out, width, mode, missing=False, recovery=False):
     path = out / f"{mode}.log"
     layout = out / "XGC/Editor/layout.json"
     restart = mode == "restart"
     if restart:
         saved = layout.read_bytes()
+    # 保存的主窗必须覆盖不同的启动尺寸，不能靠重复传入相同参数通过。
+    initial = width
+    if restart and not recovery:
+        initial = "1440" if width == "1280" else "1280"
     with path.open("xb") as log:
-        proc = subprocess.Popen([str(exe), width, mode], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen([str(exe), initial, mode], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
                                 env=dict(os.environ, LOCALAPPDATA=str(out), XDG_STATE_HOME=str(out),
                                          APPDATA=str(out), XGC_WINDOWS_OUTPUT=str(out)),
                                 creationflags=subprocess.CREATE_NO_WINDOW)
@@ -70,12 +84,29 @@ def run(exe, out, width, mode, missing=False, recovery=False):
             raise ct.WinError(ct.get_last_error())
         return p.x, p.y
 
-    def move(hwnd, origin, monitor, dpi):
-        # 只移动自己的浮窗，不激活、不改变层级或手动设置大小。跨屏缩放由原生事件循环处理。
+    def geometry(hwnd):
+        info, size = MonitorInfo(), win.RECT()
+        info.size = ct.sizeof(info)
+        if (not hwnd or owner(hwnd) != proc.pid or proc.poll() is not None
+                or not user.IsWindowVisible(hwnd) or user.IsIconic(hwnd)):
+            raise RuntimeError("窗口关闭、隐藏或已最小化")
+        if (not user.GetMonitorInfoW(user.MonitorFromWindow(hwnd, 0), ct.byref(info))
+                or not user.GetClientRect(hwnd, ct.byref(size))):
+            raise ct.WinError(ct.get_last_error())
+        r = info.bounds
+        return dict(display=info.name, bounds=[r.left, r.top, r.right, r.bottom],
+                    origin=list(screen(hwnd)), client=[size.right, size.bottom],
+                    dpi=user.GetDpiForWindow(hwnd))
+
+    def position(hwnd, origin):
+        # 仅移动自己的窗口，不激活、不改变层级或手动设置大小。
         if not hwnd or owner(hwnd) != proc.pid or proc.poll() is not None:
-            raise RuntimeError("无法确认浮窗归属")
+            raise RuntimeError("无法确认窗口归属")
         if not user.SetWindowPos(hwnd, None, *origin, 0, 0, 0x15):
             raise ct.WinError(ct.get_last_error())
+
+    def move(hwnd, origin, monitor, dpi):
+        position(hwnd, origin)
         size = win.RECT()
         stop = time.monotonic() + 8
         while time.monotonic() < stop:
@@ -191,15 +222,25 @@ def run(exe, out, width, mode, missing=False, recovery=False):
         print(f"{width} {mode} dpi={dpi} main={screen(main)} float={screen(floating)}")
         if not all(ids) or not all(dpi) or (ids[0] == ids[1]) != missing:
             raise RuntimeError("窗口所在屏幕与预期不符")
-        original = screen(floating)
-        if restart:
-            send(floating, 0x10)
-        else:
+        if not restart:
             outer = win.RECT()
             if not user.GetWindowRect(floating, ct.byref(outer)):
                 raise ct.WinError(ct.get_last_error())
             move(floating, (96, 80), ids[0], dpi[0])
             move(floating, (outer.left, outer.top), ids[1], dpi[1])
+            current = geometry(main)
+            left, top, right, bottom = current["bounds"]
+            w, h = current["client"]
+            offset = (left + max(0, min(80, right - left - w)), top + max(0, min(56, bottom - top - h)))
+            position(main, offset)
+            if screen(main) != offset:
+                raise RuntimeError("主窗没有移动至保存位置")
+        observed = dict(main=geometry(main), floating=geometry(floating))
+        print(f"initial_width={initial} observed={json.dumps(observed)}")
+        check_windows(observed["main"], observed["floating"], missing)
+        if restart:
+            send(floating, 0x10)
+        else:
             mouse(main, (sx, sy))
             wait("command=Save")
             saved = layout.read_bytes()
@@ -214,7 +255,7 @@ def run(exe, out, width, mode, missing=False, recovery=False):
         if proc.wait(timeout=25) or layout.read_bytes() != saved:
             raise RuntimeError("退出失败或自动写回了布局")
         print(path.read_text(encoding="utf8"))
-        return original, dpi
+        return observed
     finally:
         proc.stdin.close()
         if proc.poll() is None:
@@ -245,7 +286,11 @@ if __name__ == "__main__":
     elif args.disconnected:
         if user.GetSystemMetrics(80) != 1:
             raise RuntimeError("断屏验收要求只剩一台显示器")
-        run(args.exe, folder, args.width, "restart", True)
+        primary = verify_prepared(args.exe, folder, args.width)
+        after = run(args.exe, folder, args.width, "restart", True)
+        if after["main"]["display"] != primary:
+            raise RuntimeError("保留的显示器与原主屏不一致")
+        (folder / "disconnected.json").write_text(json.dumps(after, indent=2), encoding="utf8")
     else:
         folder.mkdir(parents=True, exist_ok=False)
         if user.GetSystemMetrics(80) < 2:
@@ -258,6 +303,10 @@ if __name__ == "__main__":
             file.write_text(json.dumps(model), encoding="utf8")
             print("synthetic_missing_name=true")
             run(args.exe, folder, args.width, "restart", True)
-        elif not args.prepare:
-            if run(args.exe, folder, args.width, "restart") != result:
-                raise RuntimeError("重新启动时窗口位置或 DPI 改变")
+        elif args.prepare:
+            if user.GetSystemMetrics(80) != 2:
+                raise RuntimeError("断屏准备要求恰好连接两台显示器")
+            record = prepared(args.exe, folder, args.width, result)
+            (folder / "prepared.json").write_text(json.dumps(record, indent=2), encoding="utf8")
+        else:
+            check_restart(result, run(args.exe, folder, args.width, "restart"))

@@ -77,16 +77,20 @@ fn mount(
 }
 
 impl Desktop {
-    /// 主窗口可在停靠区域外拥有工具栏和状态栏。
-    pub fn attach(
+    /// 主窗已经由入口创建，首次挂载时应用个人布局。后续刷新不覆盖用户的移动。
+    pub fn attach<T, M: Send>(
+        windows: &mut Windows<'_, M>,
         key: WindowKey,
-        tree: &mut WidgetTree,
         container: WidgetId,
+        w: &Workspace<T>,
     ) -> Result<Self, String> {
-        Ok(Self {
+        let tree = windows.tree(key).ok_or("Window unavailable.")?;
+        let desktop = Self {
             hosts: [(MAIN, mount(tree, container, MAIN, key)?)].into(),
             hint: None,
-        })
+        };
+        desktop.restore(windows, w)?;
+        Ok(desktop)
     }
     pub fn key(&self, id: WindowId) -> Option<WindowKey> {
         Some(self.hosts.get(&id)?.key)
@@ -130,16 +134,16 @@ impl Desktop {
     }
 
     /// 启动或手动载入后套用位置。断屏时以当前主屏约束原布局。
-    pub fn restore<T, M: Send>(
-        &mut self,
-        windows: &mut Windows<'_, M>,
+    pub(super) fn restore<T, M: Send>(
+        &self,
+        windows: &Windows<'_, M>,
         w: &Workspace<T>,
     ) -> Result<(), String> {
         let screens = self.displays(windows);
         for (&id, host) in &self.hosts {
             if let Some(p) = w.placement(id) {
-                let b = p.resolve(&screens)?;
                 let window = windows.window(host.key).ok_or("Window unavailable.")?;
+                let b = p.resolve(&screens, window.is_decorated())?;
                 window.set_maximized(false);
                 window.set_minimized(false);
                 window.set_outer_position(PhysicalPosition::<i32>::from(b.origin));
@@ -253,7 +257,7 @@ impl Desktop {
                 w.place(panel, hint.place)?;
             }
             Some(Target::New(place)) => {
-                let bounds = place.resolve(&self.displays(windows))?;
+                let bounds = place.resolve(&self.displays(windows), true)?;
                 if from != MAIN && w.root(from).unwrap().tabs() == [panel] {
                     windows
                         .window(self.hosts[&from].key)
@@ -287,7 +291,7 @@ impl Desktop {
                 continue;
             }
             let place = w.placement(id).ok_or("Missing window placement.")?;
-            let b = place.resolve(&self.displays(windows))?;
+            let b = place.resolve(&self.displays(windows), true)?;
             let first = w.root(id).unwrap().visible()[0];
             let key = Self::spawn(windows, &first.title(), b)?;
             self.adopt(windows, id, key)?;
