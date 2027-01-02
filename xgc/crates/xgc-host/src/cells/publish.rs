@@ -1,4 +1,4 @@
-//! 就绪数据只在固定步边界应用进度。所有可失败的重建先在暂存世界完成。
+//! 实时迁移只在固定步边界应用。所有可失败的重建先在暂存世界完成。
 use super::state::{Loaded, Progress};
 use super::*;
 use crate::save::normalized_rotation;
@@ -51,6 +51,7 @@ impl Loaded {
             return Ok(self);
         }
         let mut data = self.prepared.world().world_data();
+        drop(self.prepared);
         data.entities.retain(|e| {
             !progress.removed.contains(&e.id)
                 && !held.contains(&e.id)
@@ -213,10 +214,15 @@ impl CellStream {
         let mut additions = Vec::with_capacity(incoming.len());
         let mut members = Vec::with_capacity(incoming.len());
         for (cell, raw) in incoming {
-            let original = raw.members.len();
-            let loaded = raw.overlay(world, &self.catalog[&cell], progress, &held)?;
+            let file = &self.catalog[&cell];
+            // 预取已按源 ID 段应用进度。迁入的活物沿用句柄，只有休眠迁入行需要补建。
+            let loaded = if restoring || progress.arrivals(cell).any(|id| !held.contains(&id)) {
+                raw.overlay(world, file, progress, &held)?
+            } else {
+                raw
+            };
             resident += loaded.members.len();
-            peak += loaded.members.len().max(original);
+            peak += loaded.members.len().max(file.count);
             if peak > self.limits.entities {
                 return Err(format!("分区 {cell:?} 迁移后超出实体预算"));
             }

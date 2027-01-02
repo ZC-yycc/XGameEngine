@@ -228,7 +228,7 @@ impl CellStream {
     }
 }
 
-fn collect_materials(world: &World, names: &mut BTreeSet<String>) {
+pub(super) fn collect_materials(world: &World, names: &mut BTreeSet<String>) {
     world.for_each::<xgc_world::Material>(|_, mat| {
         if !mat.asset.is_empty() && !names.contains(&mat.asset) {
             names.insert(mat.asset.clone());
@@ -289,7 +289,7 @@ impl crate::ScriptedRunner {
                 let Ok(loaded) = result else {
                     return Arc::default();
                 };
-                collect_materials(loaded.prepared.world(), &mut names);
+                names.extend(loaded.materials.iter().cloned());
             }
             names.into_iter().collect()
         });

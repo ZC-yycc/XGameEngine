@@ -153,6 +153,26 @@ fn material_hints_follow_only_the_ready_request() {
     }
     assert!(runner.try_commit_cells().unwrap());
     assert!(runner.upcoming_cell_materials().is_none());
+    // 进度删去最后一个使用该材质的实体，预热提示仍须反映校验过的源文件。
+    let ids = [30, 31].map(EntityId::from_raw);
+    runner
+        .apply_commands(
+            ids.map(|entity| xgc_world::Command::Despawn { entity })
+                .into(),
+        )
+        .unwrap();
+    for cell in [cells[1], cells[2]] {
+        runner.cell_stream().unwrap().request(cell, [cell]).unwrap();
+        runner.cell_stream().unwrap().wait_ready().unwrap();
+        if cell == cells[2] {
+            assert_eq!(
+                runner.upcoming_cell_materials().unwrap().as_ref(),
+                ["B.mat"]
+            );
+        }
+        assert!(runner.try_commit_cells().unwrap());
+    }
+    assert!(ids.iter().all(|&id| runner.world().key(id).is_none()));
 }
 
 #[test]
@@ -410,6 +430,106 @@ fn failed_migration_keeps_the_last_commit_and_allows_a_retry() {
     enter(&mut stream, &mut sim, B);
     assert_eq!(sim.world().len(), 2);
     assert!(sim.world().key(EntityId::from_raw(1)).is_none());
+}
+
+#[test]
+fn dormant_arrivals_preserve_the_source_baseline_after_staging() {
+    let map = Map::new("dormant");
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [map.file(A, 1), map.file(B, 3), map.file(C, 5)],
+        LIMIT,
+    )
+    .unwrap();
+    let key = |sim: &Simulation, n| sim.world().key(EntityId::from_raw(n)).unwrap();
+    enter(&mut stream, &mut sim, A);
+    let root = key(&sim, 1);
+    let child = key(&sim, 2);
+    sim.world_mut().get_mut::<Transform>(root).unwrap().position[0] = 18.25;
+    assert!(sim.world_mut().despawn(child));
+    enter(&mut stream, &mut sim, B);
+    // B 的父子迁入已休眠的 A。回访 A 时，本地行先在后台改写，再与两条迁入行合并。
+    let other = key(&sim, 3);
+    sim.world_mut()
+        .get_mut::<Transform>(other)
+        .unwrap()
+        .position[0] = -128. + 27.25;
+    enter(&mut stream, &mut sim, C);
+    enter(&mut stream, &mut sim, A);
+    assert_eq!(sim.world().len(), 3);
+    assert_eq!(ray(sim.world(), 18.25), Some(1));
+    assert_eq!(ray(sim.world(), 27.25), Some(3));
+    assert_eq!(
+        sim.world()
+            .get::<GlobalTransform>(key(&sim, 4))
+            .unwrap()
+            .position[0],
+        27.75
+    );
+    // 恢复原文应删除进度，不能把上次读到的 18.25 当作新基准。
+    let reloaded = key(&sim, 1);
+    sim.world_mut()
+        .get_mut::<Transform>(reloaded)
+        .unwrap()
+        .position[0] = 8.;
+    enter(&mut stream, &mut sim, C);
+    let progress = stream.saved_progress();
+    assert_eq!(progress.removed, [2]);
+    assert_eq!(
+        progress
+            .changed
+            .iter()
+            .map(|c| c.entity.id)
+            .collect::<Vec<_>>(),
+        [3, 4]
+    );
+    enter(&mut stream, &mut sim, A);
+    assert_eq!(ray(sim.world(), 8.), Some(1));
+    assert_eq!(ray(sim.world(), 27.25), Some(3));
+}
+
+#[test]
+fn prefetched_source_accepts_the_returning_handle_and_the_latest_deletion() {
+    let map = Map::new("return");
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream = CellStream::new(
+        &asset_paths(Some(&map.0), &[]),
+        sim.world_mut(),
+        [map.file(A, 1), map.file(B, 3), map.file(C, 5)],
+        LIMIT,
+    )
+    .unwrap();
+    enter(&mut stream, &mut sim, A);
+    let car = EntityId::from_raw(1);
+    let seat = EntityId::from_raw(2);
+    let root = sim.world().key(car).unwrap();
+    let child = sim.world().key(seat).unwrap();
+    sim.world_mut().get_mut::<Transform>(root).unwrap().position[0] = 148.25;
+    enter(&mut stream, &mut sim, B);
+    assert_eq!(sim.world().len(), 4);
+    // 原分区已预取。改写目标但保留该文件，再让车辆在提交前返回，乘客同时离场。
+    stream.request(A, [A]).unwrap();
+    stream.wait_ready().unwrap();
+    stream.request(B, [A, B]).unwrap();
+    assert!(stream.poll().unwrap());
+    sim.world_mut().get_mut::<Transform>(root).unwrap().position[0] = -128. + 17.25;
+    assert!(sim.world_mut().despawn(child));
+    stream.try_commit(&mut sim).unwrap().unwrap();
+    assert_eq!(sim.world().len(), 3);
+    assert_eq!(sim.world().key(car), Some(root));
+    assert_eq!(sim.world().key(seat), None);
+    assert_eq!(ray(sim.world(), -128. + 17.25), Some(1));
+    assert_eq!(stream.saved_progress().removed, [2]);
+    assert_eq!(stream.saved_progress().changed[0].cell, A);
+    enter(&mut stream, &mut sim, C);
+    enter(&mut stream, &mut sim, A);
+    assert_eq!(sim.world().len(), 1);
+    assert!(!sim.world().is_alive(root));
+    assert_eq!(sim.world().key(seat), None);
+    assert_eq!(ray(sim.world(), 17.25), Some(1));
+    assert_eq!(stream.stats().peak_entities, 6);
 }
 
 fn enter(stream: &mut CellStream, sim: &mut Simulation, target: WorldCell) {

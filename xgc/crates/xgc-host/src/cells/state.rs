@@ -1,4 +1,4 @@
-//! 存档只记源文件之外的进度。预取保留原文，直到提交时才叠加最新状态。
+//! 存档只记源文件之外的进度。预取只合并源文件内已提交的进度，实时迁移留给固定步。
 use super::*;
 use crate::save::capture_entity;
 use xgc_world::{
@@ -111,6 +111,27 @@ pub(super) struct Change {
 }
 
 impl Progress {
+    // 只为缺席单元发任务。下次提交前，本地休眠行不会改变，迁出的原行始终应剔除。
+    // 活物若此时返回，提交会把原句柄移回来。取消或读档会废弃对应的暂存结果。
+    pub(super) fn source(&self, file: &CellFile) -> Self {
+        let mut local = Self::default();
+        if self.changed.is_empty() && self.removed.is_empty() {
+            return local;
+        }
+        let ids = file.first..EntityId::from_raw(file.range().end);
+        local
+            .removed
+            .extend(self.removed.range(ids.clone()).copied());
+        for (&id, change) in self.changed.range(ids) {
+            if change.saved.cell == file.cell {
+                local.changed.insert(id, Arc::clone(change));
+            } else {
+                local.removed.insert(id);
+            }
+        }
+        local
+    }
+
     pub(super) fn owner(&self, id: EntityId, fallback: WorldCell) -> WorldCell {
         self.changed.get(&id).map_or(fallback, |c| c.saved.cell)
     }

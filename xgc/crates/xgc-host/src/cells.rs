@@ -109,7 +109,7 @@ pub struct CellStream {
     target: Option<WorldCell>,
     wanted: BTreeSet<WorldCell>,
     waiting: VecDeque<WorldCell>,
-    ready: BTreeMap<WorldCell, Result<Loaded, String>>,
+    ready: BTreeMap<WorldCell, Result<worker::Ready, String>>,
     running: BTreeMap<u64, Ticket>,
     jobs: mpsc::Sender<Job>,
     results: mpsc::Receiver<ResultRow>,
@@ -318,6 +318,8 @@ impl CellStream {
             self.jobs
                 .send(Job {
                     serial,
+                    local: self.progress.source(&entry),
+                    collect_materials: !self.materials.is_empty(),
                     entry,
                     canceled: canceled.clone(),
                     queued: Instant::now(),
@@ -410,7 +412,7 @@ impl CellStream {
         self.upcoming.take();
         let incoming = std::mem::take(&mut self.ready)
             .into_iter()
-            .map(|(cell, raw)| raw.map(|data| (cell, data)))
+            .map(|(cell, raw)| raw.map(|data| (cell, data.loaded)))
             .collect::<Result<_, _>>()?;
         // 发布期间只读候选进度。任何失败都先撤销本步变更，再交还上次成功的进度。
         let mut progress = std::mem::take(&mut self.progress);
