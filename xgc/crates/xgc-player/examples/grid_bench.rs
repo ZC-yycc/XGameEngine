@@ -255,6 +255,12 @@ fn main() {
             .try_into()
             .unwrap();
         let mixed = moving == 3;
+        // 中灰接影墙限独立运动序列，不向正式帧时测量输出样本。
+        let grey = std::env::var("XGC_GRID_GREY_WALL").ok().map(|arg| {
+            let value = arg.parse::<u32>().unwrap();
+            assert!(mixed && matches!(value, 1024 | 2048 | 4096));
+            value
+        });
         let shadow_test = std::env::var("XGC_GRID_SHADOW_SIZE").ok().map(|arg| {
             let value = arg.parse::<u32>().unwrap();
             assert!(mixed && matches!(value, 1024 | 2048 | 4096));
@@ -309,7 +315,7 @@ fn main() {
         sun.intensity = 1.0;
         sun.casts_shadow = false;
         if mixed {
-            env = mixed_light(shadow_test.unwrap_or(1024));
+            env = mixed_light(grey.or(shadow_test).unwrap_or(1024));
             // 接影墙与动态物体都走普通实体、层级传播和游戏机位。
             world.spawn((
                 Transform {
@@ -321,7 +327,14 @@ fn main() {
                 MeshRenderer {
                     model: MODELS[0].into(),
                 },
-                Material::default(),
+                Material {
+                    base_color: if grey.is_some() {
+                        [0.18, 0.18, 0.18, 1.]
+                    } else {
+                        Material::default().base_color
+                    },
+                    ..Material::default()
+                },
             ));
         }
         world.set_environment(env);
@@ -442,6 +455,10 @@ fn main() {
             assert!(sequence && visibility.is_none() && [width, height] == [1920, 1080]);
             visibility::scan::Scan::open(&dir, PathBuf::from(source), n)
         });
+        assert!(
+            grey.is_none()
+                || (sequence && scan.is_none() && visibility.is_none() && project.is_some())
+        );
         let mut anchors = Vec::new();
         for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
@@ -516,7 +533,7 @@ fn main() {
             }
             let dx = ((f % 60).abs_diff(30) as f32 - 15.0) * 0.002 * rows as f32;
             let position = [if mixed { dx * 0.5 } else { dx }, 0.0, rows as f32];
-            if mixed && offset > 0 && offset % 4 == 0 {
+            if mixed && ((offset > 0 && offset % 4 == 0) || (frame == end && grey.is_some())) {
                 world.set_environment(mixed_light(size));
             }
             if moving == 2 && frame != 0 {
@@ -717,6 +734,20 @@ fn main() {
                 let pixels = gpu
                     .read_texture_rgba8(&target.texture, width, height)
                     .unwrap();
+                if let Some(expected) = grey.filter(|_| frame == warm) {
+                    let (_, planes) = renderer
+                        .probe_rigid_game(&gpu, &target.texture, &world, &text)
+                        .unwrap();
+                    assert_eq!(planes.shadow_size, expected);
+                    assert_eq!(planes.depth.len(), 16 * (expected as usize).pow(2));
+                    assert!(
+                        pixels
+                            == gpu
+                                .read_texture_rgba8(&target.texture, width, height)
+                                .unwrap()
+                    );
+                    fs::write(path.with_extension("grey"), planes.shadow_size.to_string()).unwrap();
+                }
                 if let Some(scan) = &mut scan {
                     let step = frame - warm;
                     scan.inspect(step, &world, &pixels);

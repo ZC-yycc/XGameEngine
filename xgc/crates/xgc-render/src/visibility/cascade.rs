@@ -3,6 +3,9 @@
 use super::{Bounds, Mat4};
 use std::ops::Range;
 
+mod receivers;
+pub(crate) use receivers::ReceiverView;
+
 /// 并行任务内的小组不能跨越任务或模型边界。
 pub(crate) const CASTER_GROUP: usize = 8;
 const _: () = assert!(crate::workers::CHUNK % CASTER_GROUP == 0);
@@ -68,9 +71,14 @@ impl Layer {
         rigid: &RigidCasters<'_>,
         spans: &[Bounds],
         capture: Option<&mut [usize]>,
+        receivers: Option<ReceiverView>,
     ) {
         if let Some(clip) = volume(matrix, rigid.scene) {
-            self.select(&clip, rigid, spans, capture);
+            if let Some(prism) = receivers.and_then(|v| v.project(matrix, &rigid.scene, &clip)) {
+                self.select(&prism, rigid, spans, capture);
+            } else {
+                self.select(&clip, rigid, spans, capture);
+            }
         }
     }
 
@@ -355,7 +363,7 @@ mod tests {
         let mut marked = vec![0; n as usize + 3];
         let mut spans = Vec::new();
         collect_spans(&rigid, &mut spans);
-        layer.prepare(tilted(), &rigid, &spans, Some(&mut marked));
+        layer.prepare(tilted(), &rigid, &spans, Some(&mut marked), None);
         let k = CASTER_GROUP as u32;
         assert_eq!(layer.slots, [0..2 * k, 2 * k..2 * k, 2 * k..2 * k + 2]);
         assert_eq!(layer.runs, [k..2 * k, 3 * k..4 * k, n..n, n + 1..n + 3]);
@@ -374,7 +382,7 @@ mod tests {
             ..rigid
         };
         collect_spans(&rigid, &mut spans);
-        layer.prepare(tilted(), &rigid, &spans, None);
+        layer.prepare(tilted(), &rigid, &spans, None, None);
         assert!(layer.runs.is_empty());
         assert_eq!(layer.slots, [k..4 * k, n..n, n + 1..n + 3]);
         assert_eq!(layer.culled, CASTER_GROUP + 2);
@@ -384,7 +392,7 @@ mod tests {
             ..rigid
         };
         collect_spans(&rigid, &mut spans);
-        layer.prepare(tilted(), &rigid, &spans, None);
+        layer.prepare(tilted(), &rigid, &spans, None, None);
         assert_eq!(layer.slots, [0..n, n..n + 1, n + 1..n + 3]);
         assert_eq!(layer.culled, 0);
     }
@@ -445,7 +453,7 @@ mod tests {
                     let clip = volume(m, scene).unwrap();
                     let mut skip = vec![0; n as usize];
                     layer.reset();
-                    layer.prepare(m, &rigid, &spans, Some(&mut skip));
+                    layer.prepare(m, &rigid, &spans, Some(&mut skip), None);
                     let packed: Vec<_> = layer.runs.iter().cloned().flatten().collect();
                     let mut expected = Vec::new();
                     let mut leaves = chunks.iter();
@@ -515,7 +523,7 @@ mod tests {
                 chunks,
             };
             let mut record = RigidPackTimings::default();
-            v.shadows(&context, c, Some(rigid), Some(&mut record));
+            v.shadows(&context, c, Some(rigid), None, Some(&mut record));
             [record.cascades[0][2], record.cascades[1][2]]
         };
         let full = [u64::from(2 * k) * 4; 2];
@@ -534,7 +542,7 @@ mod tests {
         // 同一设备缓冲改给单模型后，无论全可见或部分可见，都不能复用旧的多模型槽段。
         for boxes in [vec![Some(inside)], vec![Some(inside), Some(far)]] {
             visibility.regroup(boxes.into_iter());
-            visibility.shadows(&context, &cascades, None, None);
+            visibility.shadows(&context, &cascades, None, None, None);
             assert!(visibility.sun[0].uploaded_runs.is_empty());
             visibility.regroup(std::iter::empty());
             assert_eq!(draw(&mut visibility, &cascades, &b), full);

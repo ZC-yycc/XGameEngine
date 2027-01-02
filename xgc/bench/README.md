@@ -2237,6 +2237,61 @@ python -B -X utf8 "$eng/coast_sizes.py" "$data/sizes-turn-32768.jsonl"
 python -B -X utf8 "$eng/test_grid.py" GridTests.test_coast_device_clocks_and_uninstrumented_runs GridTests.test_camera_periods_require_aligned_sensor_samples GridTests.test_texel_rays_match_both_programs_and_all_depths GridTests.test_three_shadow_resolutions_match_order_and_images
 ```
 
+## 第四级接影范围与中灰墙
+
+[实窗记录](evidence/coast-receivers/)和[决策](../../Docs/决策记录.md#第四级接影范围与中灰墙)分开记录图像、正式帧时和设备分段。两版分别使用 `d660b61` 的 `grid-ol.exe`、本次的 `grid-on.exe`。从根目录用 Rust 1.95.0 在各自版本构建 Release 的 `xgc-player --example grid_bench`，另存到本树临时目录。不要把程序或原图入库。下列各组用[同机互斥](../../tools/README.md#同机验证互斥)并隔离游戏数据。每次新建输出目录。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$dir = 'tmp/receivers-repeat'
+$old = 'tmp/stone-route/grid-ol.exe'
+$exe = 'tmp/stone-route/grid-on.exe'
+New-Item -ItemType Directory -Path $dir
+```
+
+Cpu 组按上一轮 131 个有疑点的姿态重建实例。必须先逐字节核对投射体矩阵摘要，再统计每个模型的变化。Window 组另跑两次完整转向和六次中灰墙。修改墙面底色只允许出现在独立读回进程。
+
+```powershell
+$env:XGC_RECEIVER_OUTPUT = Join-Path (Resolve-Path $dir) 'groups.jsonl'
+cargo test --manifest-path xgc/Cargo.toml --release --locked -p xgc-render --lib replay_receiver_coverage -- --ignored
+Remove-Item Env:XGC_RECEIVER_OUTPUT
+# 切到 Window 组
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 24336,32768) {
+    python -B -X utf8 "$eng/coast_turn.py" "$dir/scan-$n" $exe --count $n --surface $surface --wall-scan "xgc/bench/evidence/coast-device-long/wall-$n.jsonl"
+    foreach ($s in 1024,2048,4096) {
+        python -B -X utf8 "$eng/coast_turn.py" "$dir/grey-$n/$s" $exe --count $n --surface $surface --grey-wall $s
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+Cpu 组把各 `scan-数量` 目录的单行 `frames.json` 与 `scan.jsonl` 顺序拼成一份文件。比较原图时对每帧三通道计算与同姿态 4096² 的绝对差和平方差，再计算相邻两帧带符号误差之差的绝对值。保留相机运动，按同一屏幕坐标比较，不能直接等同于观感闪烁。
+
+```powershell
+foreach ($n in 24336,32768) {
+    Get-Content "$dir/scan-$n/frames.json","$dir/scan-$n/scan.jsonl" | Set-Content -Encoding utf8NoBOM "$dir/scan-$n.jsonl"
+    python -B -X utf8 "$eng/receiver_motion.py" "$dir/grey-$n" --count $n --compare "$dir/grey-$n.jsonl"
+}
+python -B -X utf8 "$eng/receiver_motion.py" $dir
+```
+
+Measure 组按下列模式分别测量。每对短测先后顺序逐轮互换，反序组调换首轮起跑顺序。转向用 `turn`，横移改用 `interleaved`。两档数量分别传 24336 和 32768。长测每进程只传一份程序。计时后以对应尺寸复画相位零并保存摘要，再核对统一的四档四相位。设备分段单独运行，不参与帧时签收。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'turn'
+$n = 32768
+$s = 1024
+python -B -X utf8 "$eng/window_shadows.py" "$dir/a-turn-$n" $old $exe --count $n --extent 1920x1080 --identical --surface $surface --surface-all --shadow-size $s
+python -B -X utf8 "$eng/window_shadows.py" "$dir/b-turn-$n" $exe $old --count $n --extent 1920x1080 --identical --surface $surface --surface-all --shadow-size $s
+python -B -X utf8 "$eng/window_shadows.py" "$dir/long-turn-$n" $exe --count $n --extent 1920x1080 --identical --surface $surface --shadow-size $s --long
+python -B -X utf8 "$eng/coast_trace.py" "$dir/trace-turn-$n" --programs $old $exe --surface $surface --count $n --extent 1920x1080 --device --packing
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+在已提交记录上直接复核用 `python -B -X utf8 xgc/bench/engines/test_grid.py GridTests.test_projected_receivers_and_grey_wall_motion GridTests.test_turn_frames_are_excluded_from_timing`。新采集使用当前程序摘要。归档回归固定当次两份程序，不能用重编译后的摘要替换历史数据。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

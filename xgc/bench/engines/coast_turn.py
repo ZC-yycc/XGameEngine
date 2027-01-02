@@ -9,7 +9,8 @@ from parallel import check_workers, digest
 import window_shadows as win
 
 
-def capture(folder, exe, count, surface, extent, *, reference=None, wall_depth=False, wall_scan=None):
+def capture(folder, exe, count, surface, extent, *, reference=None, wall_depth=False, wall_scan=None,
+            grey_wall=None):
     if os.environ.get("XGC_GRID_LAYOUT") != "turn":
         raise ValueError("需要转向场景")
     plan = win.plan(count, 240)
@@ -26,7 +27,7 @@ def capture(folder, exe, count, surface, extent, *, reference=None, wall_depth=F
     with patch.dict(win.PROGRAMS, xgc=exe.resolve()):
         row = win.run(folder, "xgc", plan, 900 if wall_scan else 300, 8, surface=surface,
                       extent=extent, turn_frames=True, turn_reference=reference, wall_depth=wall_depth,
-                      wall_scan=wall_scan)
+                      wall_scan=wall_scan, grey_wall=grey_wall)
     if sha != digest(exe) or material != win.surface_digest(surface):
         raise ValueError("程序或项目材质发生变化")
     key = folder / f"{count}-3"
@@ -49,6 +50,10 @@ def capture(folder, exe, count, surface, extent, *, reference=None, wall_depth=F
                   plan=plan, extent=extent, device=row["device"], workers=workers,
                   camera_culled=json.loads(key.with_suffix(".camera").read_text()),
                   shadow_work=shadows, images=images)
+    if grey_wall is not None:
+        if int(key.with_suffix(".grey").read_text()) != grey_wall:
+            raise ValueError("中灰墙实测分辨率不符")
+        report["grey_wall"] = grey_wall
     win.check_camera(report["camera_culled"], count, 240)
     with (folder/"frames.json").open("x", encoding="utf8", newline="\n") as out:
         print(json.dumps(report, separators=(",", ":")), file=out)
@@ -165,6 +170,8 @@ if __name__ == "__main__":
     parser.add_argument("--reference", type=Path, help="旧版 240 帧转向原图目录，逐变化像素核对几何可见性")
     parser.add_argument("--wall-depth", action="store_true", help="只在无遮挡墙面变暗时重绘并检查颜色，保存帧参数与四级深度")
     parser.add_argument("--wall-scan", type=Path, help="按已核对的墙面记录反查三档阴影纹素和邻帧可见物体")
+    parser.add_argument("--grey-wall", type=int, choices=(1024, 2048, 4096), help="用 18% 中灰墙回放独立转向序列")
     args = parser.parse_args()
     capture(args.folder, args.exe, args.count, args.surface, args.extent, reference=args.reference,
-            wall_depth=args.wall_depth, wall_scan=args.wall_scan)
+            wall_depth=args.wall_depth, wall_scan=args.wall_scan,
+            grey_wall=args.grey_wall)

@@ -45,6 +45,7 @@ import town_shadow
 import coast_trace
 import coast_power
 import coast_sizes
+import receiver_motion
 import coast_turn
 import wall_scan
 import wall_filter
@@ -1284,6 +1285,84 @@ class GridTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "纹素"):
                 wall_scan.analyze(scan, n)
 
+    def test_projected_receivers_and_grey_wall_motion(self):
+        prefix = "coast-receivers"
+        root = EVIDENCE / prefix
+        old, new = "grid-ol", "grid-on"
+        programs = {old: "03e3d80afb3c3420fa70d336b6e37da18278783c2734850ee3bbc28ea3f062b5",
+                    new: "8628d984cc63eeabaca2728439899446a66a4074c5e8937dac62f6b3f737fda6"}
+        for count in (24336, 32768):
+            header = wall_filter.read_lines(root/f"scan-{count}.jsonl")[0]
+            self.assertEqual((header["side"], header["binary"]), (new, programs[new]))
+            extra, grey = receiver_motion.verify(root, count)
+            self.assertEqual((len(extra), sum(extra), sum(x > 0 for x in extra)),
+                             (240, 303778 if count == 24336 else 253440, 151))
+            self.assertEqual(grey["points"], 148 if count == 24336 else 210)
+            self.assertEqual(grey["white"], [0, 0, 0])
+            self.assertEqual(grey["improved"], [240, 240, 239])
+            self.assertEqual(grey["differences"], [35838, 1878] if count == 24336 else [58536, 3447])
+            initial, raised = grey["totals"]
+            self.assertTrue(all(b < a for a, b in zip(initial, raised, strict=True)))
+            for tag, layout in [("a", "interleaved"), ("a", "turn"), ("b", "turn"),
+                                ("hi" if count == 24336 else "trace", "turn")]:
+                size = 2048 if tag == "hi" else 1024
+                file = f"{tag}-{layout}-{count}"
+                names = [new, old] if tag == "b" else [old, new]
+                path = root/f"{file}.jsonl"
+                ref = wall_filter.read_lines(EVIDENCE/"coast-texels"/f"sizes-{layout}-{count}.jsonl")
+                images, _, _ = self.check_shadow_windows(
+                    f"{prefix}/{file}", names, programs, count, 5, "coast", surface_all=True, resolution=size)
+                self.assertEqual(images, ref[0]["image"]["rgba_sha256"])
+                meta, *rows = wall_filter.read_lines(path)
+                self.assertEqual((meta["extent"], meta["layout"]), ("1920x1080", layout))
+                work = {}
+                for row in rows:
+                    if "round" not in row:
+                        continue
+                    side = row["side"]
+                    self.assertEqual(row["device"], header["device"])
+                    if tag != "trace":
+                        self.assertEqual(row["sample_size"], size)
+                        self.assertIn(row["sample_rgba"], {r["run"]["sample_rgba"] for r in ref
+                                                          if "run" in r and r["size"] == size})
+                    steps = row["shadow_work"]
+                    window_shadows.check_cascades(layout, steps, count, 100)
+                    self.assertEqual(work.setdefault(side, steps), steps)
+                    if layout == "turn":
+                        self.assertEqual(row["camera_culled"], header["camera_culled"][:124]
+                                         + header["camera_culled"][-16:])
+                    if tag == "trace":
+                        resident = [None]*4
+                        for packing, (times, _), (_, skipped) in zip(
+                                row["packing"], row["shadow_steps"], steps[:124], strict=True):
+                            rigid_packing.cascade_cost(packing["cascades"], count+1, times[2],
+                                                       skipped, resident=resident)
+                self.assertTrue(all(a[0] == b[0] and a[1] <= b[1]
+                                    for a, b in zip(work[old], work[new], strict=True)))
+                if layout == "turn" and size == 1024:
+                    self.assertEqual(work[new], header["shadow_work"][:124]+header["shadow_work"][-16:])
+                if tag == "trace":
+                    coast_trace.analyze(path, device=True)
+                    layers = [[tuple(stage[0] for stage in sample["cascades"])
+                               for row in rows if row.get("side") == name and "round" in row
+                               for sample in row["packing"][24:]] for name in names]
+                    changes = []
+                    for before, after in zip(*layers, strict=True):
+                        self.assertEqual(before[:3], after[:3])
+                        changes.append(after[3] - before[3])
+                    self.assertEqual((len(changes), changes.count(0), sum(changes)), (500, 105, 673240))
+                if layout == "turn" and (count, tag) in ((24336, "hi"), (32768, "a")):
+                    for side in names:
+                        name = f"long-{side}-{layout}-{count}" + ("-2048" if size == 2048 else "")
+                        self.check_shadow_windows(f"{prefix}/{name}", [side], {side: programs[side]},
+                                                  count, 1, "coast", frames=6000, resolution=size)
+                        long_path = root/f"{name}.jsonl"
+                        self.assertEqual(len(coast_trace.verify_replay(path, long_path)), 6)
+                        sample, = (r for r in wall_filter.read_lines(long_path) if "round" in r)
+                        self.assertEqual(sample["sample_size"], size)
+                        self.assertEqual(sample["sample_rgba"], next(
+                            r["sample_rgba"] for r in rows if "round" in r and r["side"] == side))
+
     def test_three_shadow_resolutions_match_order_and_images(self):
         folder = EVIDENCE/"coast-texels"
         errors = wall_filter.read_lines(folder/"image-error.jsonl")
@@ -1952,6 +2031,7 @@ class GridTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_GRID_LAYOUT="turn",
                                                                XGC_GRID_TURN_FRAMES="1",
                                                                XGC_GRID_TURN_REFERENCE="stale",
+                                                               XGC_GRID_GREY_WALL="2048",
                                                                XGC_GRID_WALL_SCAN="stale",
                                                                XGC_GRID_SHADOW_SIZE="2048",
                                                                XGC_GRID_WALL_DEPTH="1"):
@@ -1963,9 +2043,19 @@ class GridTests(unittest.TestCase):
                                 60, 8, extent="1920x1080", turn_frames=enabled)
                     self.assertEqual("XGC_GRID_TURN_FRAMES" in spawn.call_args.kwargs["env"], enabled)
                     self.assertNotIn("XGC_GRID_TURN_REFERENCE", spawn.call_args.kwargs["env"])
+                    self.assertNotIn("XGC_GRID_GREY_WALL", spawn.call_args.kwargs["env"])
                     self.assertNotIn("XGC_GRID_WALL_SCAN", spawn.call_args.kwargs["env"])
                     self.assertNotIn("XGC_GRID_SHADOW_SIZE", spawn.call_args.kwargs["env"])
                     self.assertNotIn("XGC_GRID_WALL_DEPTH", spawn.call_args.kwargs["env"])
+            for enabled, grey in ((False, 1024), (True, 512)):
+                with self.assertRaises(ValueError):
+                    run.run(root/f"bad-{grey}", "xgc", window_shadows.plan(32768, 240), 60, 8, surface=root,
+                            extent="1920x1080", turn_frames=enabled, grey_wall=grey)
+            with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
+                with self.assertRaises(InterruptedError):
+                    run.run(root/"grey", "xgc", window_shadows.plan(32768, 240), 60, 8, surface=root,
+                            extent="1920x1080", turn_frames=True, grey_wall=4096)
+                self.assertEqual(spawn.call_args.kwargs["env"]["XGC_GRID_GREY_WALL"], "4096")
             for enabled, size in ((False, "1920x1080"), (True, "1280x720")):
                 with self.assertRaises(ValueError):
                     run.run(root / size, "xgc", window_shadows.plan(32768, 240), 60, 8, surface=root,
@@ -3553,7 +3643,7 @@ class GridTests(unittest.TestCase):
                 yield hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
     def check_shadow_windows(self, file, names, binaries, count=9216, rounds=5, shader=None,
-                             quality_change=False, frames=100, surface_all=False):
+                             quality_change=False, frames=100, surface_all=False, resolution=1024):
         path = EVIDENCE / f"{file}.jsonl"
         header, *data = map(json.loads, path.read_text().splitlines())
         self.assertEqual(header["binaries"], binaries)
@@ -3582,7 +3672,7 @@ class GridTests(unittest.TestCase):
                 self.assertIsNone(header["surface_sha256"])
         self.assertEqual([header[k] for k in ("threads", "bodies", "receivers", "models",
                                                "materials", "cascades", "resolution")],
-                         [8, count, 1, 3, 8, 4, 1024])
+                         [8, count, 1, 3, 8, 4, resolution])
         records = {r["side"]: r for r in data if "errors" in r}
         base, final = records[names[0]], records[names[-1]]
         for name in names[1:-1]:

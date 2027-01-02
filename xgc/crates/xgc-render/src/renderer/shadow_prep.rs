@@ -177,8 +177,20 @@ impl super::Renderer {
                         chunks: &cache.caster_chunks,
                     })
                 });
-            self.visibility
-                .shadows(context, cascades, rigid, self.markers.packing());
+            self.visibility.shadows(
+                context,
+                cascades,
+                rigid,
+                // 多采样边缘的像素中心可能在三角形外，不能假定接影插值位于场景盒内。
+                (self.scene_sample_count(context) == 1).then_some(
+                    crate::visibility::ReceiverView {
+                        camera: cameras.scene,
+                        size: sizes[0],
+                        softness: self.shadow_settings.softness,
+                    },
+                ),
+                self.markers.packing(),
+            );
             if let Some(rigid) = rigid {
                 self.visibility.mixed_camera(context, cameras.scene, &rigid);
             }

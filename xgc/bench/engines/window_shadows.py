@@ -110,9 +110,9 @@ def filter_pair(meta):
 
 
 def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
-            shadow_filter=False, extent=DEFAULT_EXTENT):
+            shadow_filter=False, extent=DEFAULT_EXTENT, *, shadow_size=None):
     for _ in _trials(folder, programs, count, identical, rounds, surface, long_run, surface_all,
-                     shadow_filter, extent):
+                     shadow_filter, extent, shadow_size=shadow_size):
         pass
 
 
@@ -269,15 +269,17 @@ if __name__ == "__main__":
     length.add_argument("--long", action="store_true", help="单进程独立测满 6,000 帧")
     parser.add_argument("--surface", type=Path, help="末项程序加载指定的可信 WGSL 或项目材质样例目录")
     parser.add_argument("--surface-all", action="store_true", help="所有对照程序读取相同的作者材质")
+    parser.add_argument("--shadow-size", type=int, choices=(1024, 2048, 4096), help="指定海岸计时档并核对实测尺寸与相位零颜色")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动，固定首版参考并另记各版自身误差")
     parser.add_argument("--extent", default=DEFAULT_EXTENT, choices=EXTENTS)
     parser.add_argument("--lighting-pair", action="store_true", help="两版交替，各自用独立的受光参考图")
     opts = parser.parse_args()
     if opts.lighting_pair:
         if (len(opts.programs) != 2 or not opts.surface or opts.identical or opts.long
-                or opts.rounds != 5 or opts.surface_all or opts.shadow_filter):
+                or opts.rounds != 5 or opts.surface_all or opts.shadow_filter or opts.shadow_size):
             parser.error("--lighting-pair 只接受两份程序、同一材质和五对短测")
         paired_lighting(opts.folder, *opts.programs, opts.count, opts.surface, opts.extent)
     else:
         measure(opts.folder, opts.programs, opts.count, opts.identical,
-                1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter, opts.extent)
+                1 if opts.long else opts.rounds, opts.surface, opts.long, opts.surface_all, opts.shadow_filter,
+                opts.extent, shadow_size=opts.shadow_size)

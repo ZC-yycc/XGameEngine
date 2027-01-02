@@ -67,7 +67,7 @@ fn capture_coast_volume_masks() {
         let clip = volume(m, scene).unwrap();
         let mut layer = Layer::default();
         let mut skipped = vec![0; 32_769];
-        layer.prepare(m, &rigid, &spans, Some(&mut skipped));
+        layer.prepare(m, &rigid, &spans, Some(&mut skipped), None);
         let packed: Vec<_> = layer.runs.iter().cloned().flatten().collect();
         let mut chunks = blocks.as_slice();
         let mut nodes = Vec::new();
@@ -109,4 +109,151 @@ fn capture_coast_volume_masks() {
     }
     assert_eq!(layers.len(), 4);
     fs::write(output, serde_json::to_vec(&layers).unwrap()).unwrap();
+}
+
+// 从已有的实窗采集重建同序矩阵，再回放全部四层。不同平台的 sin_cos 可能
+// 舍入不同，只有投射体摘要与原采集相同时才能用来衡量剔除量。
+fn coast_groups(cols: usize, rows: usize, frame: usize) -> [Vec<Mat4>; 3] {
+    use crate::camera::model_matrix;
+    use xgc_world::GlobalTransform;
+    let mut groups: [Vec<Mat4>; 3] = Default::default();
+    groups[0].push(model_matrix(&GlobalTransform {
+        position: [0., 0., -4.],
+        scale: [cols as f32 * 1.4, rows as f32 * 1.4, 0.2],
+        ..Default::default()
+    }));
+    for slot in 0..cols * rows {
+        let i = (slot % rows) * cols + slot / rows;
+        let (x, y, z) = match i {
+            0..12 => (
+                -2.5 + (i % 4) as f32,
+                -1. + (i / 4) as f32,
+                rows as f32 - 5.,
+            ),
+            12..84 => (
+                -2. + ((i - 12) % 12) as f32,
+                1. + ((i - 12) / 12) as f32,
+                rows as f32 - 14.,
+            ),
+            84..284 => (
+                -10. + ((i - 84) % 20) as f32,
+                -10. + ((i - 84) / 20) as f32,
+                rows as f32 - 30.,
+            ),
+            _ => (
+                (i % cols) as f32 - (cols - 1) as f32 * 0.5,
+                (i / cols) as f32 - (rows - 1) as f32 * 0.5,
+                0.,
+            ),
+        };
+        let (s, c) = (frame as f32 * 0.041 + (i % 47) as f32 * 0.23).sin_cos();
+        groups[i % 3].push(model_matrix(&GlobalTransform {
+            position: [x + 0.09 * c, y + 0.13 * s, z + 0.6 * c],
+            rotation: [0., s, 0., c],
+            scale: [0.72; 3],
+        }));
+    }
+    groups
+}
+
+#[test]
+#[ignore = "需同机海岸实窗的转向记录，逐步核对投射矩阵摘要"]
+fn replay_receiver_coverage() {
+    use super::ReceiverView;
+    use crate::visibility::InstanceBounds;
+    use std::io::Write;
+    let input = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bench/evidence/coast-texels");
+    let out = std::env::var_os("XGC_RECEIVER_OUTPUT").unwrap();
+    let mut file = std::io::BufWriter::new(fs::File::create_new(out).unwrap());
+    let locals = [
+        crate::Mesh::cube(),
+        crate::Mesh::cylinder(),
+        crate::Mesh::sphere(),
+    ]
+    .map(|m| InstanceBounds::new(Bounds::from_mesh(&m).unwrap()));
+    for (cols, rows, expected) in [(208, 117, 67), (256, 128, 64)] {
+        let n = cols * rows;
+        let src = fs::read_to_string(input.join(format!("scan-{n}.jsonl"))).unwrap();
+        let mut lines = src
+            .lines()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap());
+        let header = lines.next().unwrap();
+        let mut records = 0;
+        for row in lines.filter(|r| r["size"] == 1024) {
+            let frame: Vec<u8> = serde_json::from_value(row["frame"].clone()).unwrap();
+            let step = row["step"].as_u64().unwrap() as usize;
+            let index = step + 24;
+            let models = coast_groups(cols, rows, index);
+            let bytes: Vec<u8> = models
+                .iter()
+                .flatten()
+                .flatten()
+                .flat_map(|f| f.to_le_bytes())
+                .collect();
+            assert_eq!(
+                row["casters"],
+                xgc_asset::content_digest(&bytes),
+                "投射体 {n} {step}"
+            );
+            let mut start = 0;
+            let mut chunks = Vec::new();
+            let mut groups = Vec::new();
+            for (local, model) in locals.iter().zip(&models) {
+                for block in model.chunks(CASTER_GROUP) {
+                    let mut b = Bounds::EMPTY;
+                    for m in block {
+                        b.union(&local.transform(*m).unwrap());
+                    }
+                    chunks.push(b);
+                }
+                let end = start + model.len() as u32;
+                groups.push((start..end).collect::<Vec<_>>());
+                start = end;
+            }
+            let rigid = RigidCasters {
+                scene: enclose(&chunks),
+                groups: &groups,
+                chunks: &chunks,
+            };
+            let mut spans = Vec::new();
+            collect_spans(&rigid, &mut spans);
+            let mut before = [0; 4];
+            let mut removed = [0; 3];
+            for (i, slice) in frame[256..512].chunks_exact(64).enumerate() {
+                let m = matrix(slice);
+                let mut skips = vec![0; n + 1];
+                let mut full = Layer::default();
+                full.prepare(m, &rigid, &spans, Some(&mut skips), None);
+                before[i] = full.culled;
+                if i != 3 {
+                    continue;
+                }
+                let mut filtered = Layer::default();
+                let mut reduced = vec![0; n + 1];
+                let view = ReceiverView {
+                    camera: matrix(&frame[..64]),
+                    size: 1024,
+                    softness: 0.,
+                };
+                filtered.prepare(m, &rigid, &spans, Some(&mut reduced), Some(view));
+                for (j, ids) in groups.iter().enumerate() {
+                    for &id in ids {
+                        let t = id as usize;
+                        assert!(skips[t] <= reduced[t]);
+                        removed[j] += reduced[t] - skips[t];
+                    }
+                }
+                assert_eq!(filtered.culled, full.culled + removed.iter().sum::<usize>());
+            }
+            assert_eq!(
+                header["shadow_work"][index][1],
+                before.iter().sum::<usize>()
+            );
+            let item = serde_json::json!({"count":n,"step":step,"culled":before,"removed":removed,"casters":row["casters"]});
+            writeln!(file, "{item}").unwrap();
+            records += 1;
+        }
+        assert_eq!(records, expected);
+    }
+    file.flush().unwrap();
 }

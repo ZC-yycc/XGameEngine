@@ -71,7 +71,7 @@ def cpu_times(handle):
 
 def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None,
         extent=DEFAULT_EXTENT, turn_frames=False, turn_reference=None, wall_depth=False, wall_scan=None,
-        shadow_size=None):
+        shadow_size=None, grey_wall=None):
     if extent not in EXTENTS or (extent != DEFAULT_EXTENT and engine != "xgc"):
         raise ValueError("实窗分辨率不受支持")
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
@@ -103,6 +103,14 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
     env.pop("XGC_GRID_WALL_DEPTH", None)
     env.pop("XGC_GRID_WALL_SCAN", None)
     env.pop("XGC_GRID_SHADOW_SIZE", None)
+    env.pop("XGC_GRID_GREY_WALL", None)
+    if grey_wall is not None:
+        if (grey_wall not in (1024, 2048, 4096) or engine != "xgc" or not turn_frames
+                or not surface or not surface.is_dir() or extent != "1920x1080"
+                or env.get("XGC_GRID_LAYOUT") != "turn" or turn_reference is not None
+                or wall_scan is not None or wall_depth or shadow_size is not None):
+            raise ValueError("中灰墙只用于独立转向读回")
+        env["XGC_GRID_GREY_WALL"] = str(grey_wall)
     if shadow_size is not None:
         if (shadow_size not in (1024, 2048, 4096) or engine != "xgc" or turn_frames
                 or not surface or not surface.is_dir() or extent != "1920x1080"

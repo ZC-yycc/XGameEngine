@@ -14,7 +14,7 @@ mod cascade;
 pub(crate) mod regroup;
 pub(crate) use capture::CameraSource;
 pub use capture::{InstanceVisibility, ViewVisibility, VisibilityCapture};
-pub(crate) use cascade::{RigidCasters, CASTER_GROUP};
+pub(crate) use cascade::{ReceiverView, RigidCasters, CASTER_GROUP};
 
 // 对大批次按连续实例合并包围盒，机位变化时不再逐实例投影。
 // 空间相距很远的相邻行提前分组，避免一条横跨整个场景的盒子挡住剔除。
@@ -473,6 +473,7 @@ impl Visibility {
         context: &GpuContext,
         cascades: &ShadowCascades,
         rigid: Option<RigidCasters<'_>>,
+        receivers: Option<ReceiverView>,
         mut timings: Option<&mut crate::RigidPackTimings>,
     ) {
         // 每帧重新使用实际投影矩阵测试，不能沿用上一个机位的空层。
@@ -491,18 +492,24 @@ impl Visibility {
                     self.captured_skips
                         .resize(rigid.groups.iter().map(Vec::len).sum(), 0);
                 }
-                for ((layer, indices), &matrix) in self
+                for (level, ((layer, indices), &matrix)) in self
                     .rigid_sun
                     .iter_mut()
                     .zip(&mut self.sun)
                     .zip(&cascades.view_proj[..cascades.count])
+                    .enumerate()
                 {
                     let capture = self
                         .capture
                         .is_some()
                         .then_some(self.captured_skips.as_mut_slice());
                     let begin = elapsed();
-                    layer.prepare(matrix, &rigid, &self.caster_spans, capture);
+                    let view = if level == SHADOW_CASCADES - 1 {
+                        receivers
+                    } else {
+                        None
+                    };
+                    layer.prepare(matrix, &rigid, &self.caster_spans, capture, view);
                     // 光矩阵与投射体每帧重算。相同总数也可能有不同空洞，须核对全部起止槽。
                     let (written, selected, encoded, uploaded) =
                         indices.upload_runs(context, layer, &mut self.scratch, elapsed);
@@ -916,7 +923,7 @@ mod tests {
             forward: [0., 0., -1.],
             view_range: [(0., 1.); 4],
         };
-        visibility.shadows(&gpu, &shadows, None, None);
+        visibility.shadows(&gpu, &shadows, None, None, None);
         assert!(!std::ptr::eq(
             visibility.shadow(Some(0)),
             &visibility.direct
