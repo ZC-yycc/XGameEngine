@@ -48,12 +48,12 @@ def run(exe, root, project, restart):
             time.sleep(0.04)
         raise RuntimeError(f"未出现 {title}，返回 {proc.poll()}\n{path.read_text(encoding='utf8', errors='replace')}")
 
-    def send(message, wparam=0, lparam=0):
+    def send(message, wparam=0, lparam=0, *, pause=True):
         if proc.poll() is not None or owner(hwnd) != proc.pid:
             raise RuntimeError("编辑器窗口归属改变")
         if not user.PostMessageW(hwnd, message, wparam, lparam):
             raise ct.WinError(ct.get_last_error())
-        if message != 0x200 and message != 0x201:
+        if pause and message not in (0x200, 0x201):
             time.sleep(0.09)
 
     def click(x, y):
@@ -112,17 +112,21 @@ def run(exe, root, project, restart):
             im = frame()
             assert im.size == (1280, 720) and scale == 1, "此组坐标需要 1280×720 的 96 DPI 客户区"
             im.save(root / f"{name}.png")
+            return im
+
+        def drag(*, pause=True):
+            start, end = (211 << 16) | 1090, (211 << 16) | 1110
+            send(0x200, 0, start)
+            send(0x201, 1, start)
+            send(0x200, 1, end)
+            send(0x202, 0, end, pause=pause)
 
         capture("ready")
         click(48, 19)
         capture("picker")
         key(27)
         capture("dismissed")
-        start, end = (211 << 16) | 1090, (211 << 16) | 1110
-        send(0x200, 0, start)
-        send(0x201, 1, start)
-        send(0x200, 1, end)
-        send(0x202, 0, end)
+        drag()
         capture("changed")
         click(354, 54)
         capture("game")
@@ -138,7 +142,7 @@ def run(exe, root, project, restart):
         assert before == scene.read_bytes(), "保存之前写入场景"
         click(1241, 18)
         wait(lambda: scene.read_bytes() != before, "保存场景")
-        capture("saved")
+        saved = capture("saved")
         data = json.loads(scene.read_bytes())["payload"]
         assert data["revision"] == 1 and len(data["entities"]) == 24
         changed = [e for e in data["entities"] if e["revision"]]
@@ -147,6 +151,25 @@ def run(exe, root, project, restart):
         x, y, z = dict(fields)["position"]["value"]
         assert abs(x - 0.2) < 1e-7 and y == -0.5 and z == 0
         print(f"entity=12 revision=1 position={x},{y},{z}")
+
+        # 抬键后立即点另一个控件，期间不截图、不等待。一次撤销必须回到保存点。
+        disk = scene.read_bytes()
+        click(48, 19)
+        wait(lambda: frame().getpixel((277, 72)) == (22, 26, 32), "面板检索")
+        key(27)
+        drag(pause=False)
+        click(354, 54)
+        rapid = capture("rapid")
+        field = (1045, 205, 1090, 219)
+        value = saved.crop(field).tobytes()
+        changed = rapid.crop(field).tobytes() != value
+        game = rapid.getpixel((390, 42)) == (37, 76, 117)
+        print(f"rapid edited={changed} game={game}")
+        assert changed and game, "紧接松手的点击必须保留数值修改并切换到 Game"
+        click(1052, 18)
+        restored = capture("rapid-undo")
+        assert restored.crop(field).tobytes() == value, "一次撤销未回到保存值"
+        assert scene.read_bytes() == disk, "快速切页或撤销改写了场景"
 
     try:
         hwnd = wait(lambda: find(proc.pid).get("XGC Editor"), "主窗口")

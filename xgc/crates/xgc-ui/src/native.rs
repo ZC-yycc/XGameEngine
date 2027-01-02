@@ -202,6 +202,15 @@ impl<A: Application> Driver<'_, A> {
         active.exit();
     }
 
+    fn notify_input(&mut self, active: &ActiveEventLoop, changed: Vec<WindowKey>) {
+        for key in changed {
+            if let Some(screen) = self.state.screens.get(&key) {
+                screen.redraw();
+                self.dispatch(active, Event::Input(key));
+            }
+        }
+    }
+
     fn dispatch(&mut self, active: &ActiveEventLoop, event: Event<A::Message>) {
         if active.exiting() {
             return;
@@ -255,12 +264,19 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
         if active.exiting() {
             return;
         }
-        let Some((&key, screen)) = self
-            .state
-            .screens
-            .iter_mut()
-            .find(|(_, s)| s.window.id() == id)
+        let Some((&key, screen)) = self.state.screens.iter().find(|(_, s)| s.window.id() == id)
         else {
+            return;
+        };
+        if let Some(owner) = self.state.release_before_press(&screen.device, &event) {
+            let changed = self.state.finish_gesture(owner);
+            self.notify_input(active, changed);
+            if active.exiting() {
+                return;
+            }
+        }
+        // 松手回调可能已关闭窗口、转移正文或改变布局。新按下只命中仍存在的窗口。
+        let Some(screen) = self.state.screens.get_mut(&key) else {
             return;
         };
         match event {
@@ -295,12 +311,8 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
     fn about_to_wait(&mut self, active: &ActiveEventLoop) {
         let mut next = None;
         if !self.state.suspended {
-            for key in self.state.finish_input() {
-                if let Some(screen) = self.state.screens.get(&key) {
-                    screen.redraw();
-                    self.dispatch(active, Event::Input(key));
-                }
-            }
+            let changed = self.state.finish_input();
+            self.notify_input(active, changed);
             let now = Instant::now();
             for screen in self.state.screens.values_mut() {
                 screen.sync_ime();

@@ -79,7 +79,7 @@
 
 - [ ] [UI13 统一工作区与停靠树](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui13-统一工作区与停靠树) 🟨 已验待合入 [三区操作与复跑](xgc/docs/modules/编辑器.md#工作区与停靠树)，[实窗与回归](xgc/acceptance/m3-mouse/ui13.zip)覆盖同窗拆分、页签检索、最大化、取消、隐藏和找回。
 - [ ] [UI14 原生浮窗与个人布局](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui14-原生浮窗与个人布局) 🟨 部分通过 [三档实窗、布局与回归](xgc/acceptance/m3-mouse/ui14.zip)、[损坏布局与重试](xgc/acceptance/m3-mouse/ui14-recovery.zip)、[主窗和浮窗重启定位](xgc/acceptance/m3-mouse/ui14-placement.zip)、[双窗呈现与对照](xgc/acceptance/m3-mouse/ui14-presentation.zip)、[放大浮窗移至屏幕边缘](xgc/acceptance/m3-mouse/ui14-resize.zip)。缺真实混合 DPI 与断开副屏重启，见[复跑步骤](xgc/docs/modules/编辑器.md#原生浮窗与个人布局)。
-- [ ] [UI15 接通唯一编辑器入口](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui15-接通唯一编辑器入口) 🟨 [正式进程与三档截图](xgc/acceptance/m3-mouse/ui15-entry.zip)。1280×720 实窗与截图 RGB 一致，切页、关闭保护、撤销重做和保存重开已验。快速关闭面板检索后首次拖动曾有一次未生效，原时序复测 5 次通过，成因未确认。待 UI14 实机验收及首帧用例逐项核对。
+- [ ] [UI15 接通唯一编辑器入口](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui15-接通唯一编辑器入口) 🟨 [正式进程与三档截图](xgc/acceptance/m3-mouse/ui15-entry.zip) · [连续输入对照](xgc/acceptance/m3-mouse/ui15-input.zip)。1280×720 实窗与截图 RGB 一致，关闭保护、撤销重做和保存重开已验。拖动松手后立即点 Game 曾同时丢失两次操作，修复后六组都保留编辑并切页。早前单次拖动未生效、补测探针一次关窗超时仍未定因。等待关闭提示实际出现后，六组均正常退出。待 UI14 实机验收及首帧用例逐项核对。
 - [ ] [UI16 双视口与试玩时钟](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui16-双视口与试玩时钟)
 
 #### 编辑器功能迁移

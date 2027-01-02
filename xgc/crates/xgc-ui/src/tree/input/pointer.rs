@@ -217,12 +217,16 @@ impl WidgetTree {
         self.input.capture?.end
     }
 
+    pub(crate) fn release_pending(&self) -> bool {
+        self.pending().is_some()
+    }
+
     pub(crate) fn drop_window(&self) -> Option<WidgetId> {
         let (root, _, _) = self.pending()?.dest?;
         (root != self.root).then_some(root)
     }
 
-    /// 在一次事件循环结束时消费至多一个释放。原生窗口自动调用。
+    /// 一次输入批消费至多一个释放。原生窗口在新手势开始前或事件循环批末调用。
     /// 接收窗、接收控件或其代次失效时拒绝提交，不重新命中另一个目标。
     pub fn finish_input_batch(&mut self, other: Option<&mut WidgetTree>) -> bool {
         self.input.interrupted = false;

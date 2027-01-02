@@ -1,4 +1,4 @@
-//! winit 事件立即交给对应树。只有释放提交等到本批事件结束。
+//! winit 事件立即交给对应树。松手在下一次主键按下前或事件批末提交。
 use super::{surface::Screen, PhysicalPosition, PhysicalSize, State, WindowEvent, WindowKey};
 use crate::{
     input::{ModifiersState, MouseButton, Stroke},
@@ -261,35 +261,63 @@ impl<M> State<M> {
         }
     }
 
+    /// 原生事件循环可能在一次唤醒内送来两次完整手势。只在下一次有效主键按下
+    /// 之前结算已经松开的那一次。交错按键、失焦、Esc 仍走原来的取消路径。
+    pub(super) fn release_before_press(
+        &self,
+        device: &Device,
+        event: &WindowEvent,
+    ) -> Option<WindowKey> {
+        let starts = match event {
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state: ElementState::Pressed,
+                ..
+            } => device.cursor.is_some() && device.touch.is_none(),
+            WindowEvent::Touch(t) => t.phase == TouchPhase::Started && device.touch.is_none(),
+            _ => false,
+        };
+        if !starts {
+            return None;
+        }
+        self.screens
+            .iter()
+            .find_map(|(&key, s)| s.tree.release_pending().then_some(key))
+    }
+
     pub(super) fn finish_input(&mut self) -> Vec<WindowKey> {
-        let mut changed = Vec::new();
         let owner = self.capture();
         for (&key, s) in &mut self.screens {
             if Some(key) != owner {
                 s.tree.finish_input_batch(None);
             }
         }
-        if let Some(key) = owner {
-            let dest = self.screens[&key].tree.drop_window().and_then(|root| {
-                self.screens
-                    .iter()
-                    .find(|(_, s)| s.tree.root() == root)
-                    .map(|(&id, _)| id)
-            });
-            let released = if let Some(to) = dest {
-                let (a, b) = self.pair(key, to);
-                changed.push(to);
-                a.tree.finish_input_batch(Some(&mut b.tree))
-            } else {
-                self.screens
-                    .get_mut(&key)
-                    .unwrap()
-                    .tree
-                    .finish_input_batch(None)
-            };
-            if released {
-                changed.push(key);
-            }
+        owner
+            .map(|key| self.finish_gesture(key))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn finish_gesture(&mut self, key: WindowKey) -> Vec<WindowKey> {
+        let mut changed = Vec::new();
+        let dest = self.screens[&key].tree.drop_window().and_then(|root| {
+            self.screens
+                .iter()
+                .find(|(_, s)| s.tree.root() == root)
+                .map(|(&id, _)| id)
+        });
+        let released = if let Some(to) = dest {
+            let (a, b) = self.pair(key, to);
+            changed.push(to);
+            a.tree.finish_input_batch(Some(&mut b.tree))
+        } else {
+            self.screens
+                .get_mut(&key)
+                .unwrap()
+                .tree
+                .finish_input_batch(None)
+        };
+        if released {
+            changed.push(key);
         }
         changed
     }
