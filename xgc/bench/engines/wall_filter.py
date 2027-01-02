@@ -35,7 +35,7 @@ def taps(u, v, size):
     return [(x, y, a*b) for y, b in axis(v) for x, a in axis(u)]
 
 
-def footprint(frame, point):
+def footprint(frame, point, size=SIZE):
     """按 scene_shading.wgsl 的视线切分与混合计算各层四个深度比较位置。"""
     splits = frame[128:132]
     forward = frame[132:135]
@@ -52,7 +52,7 @@ def footprint(frame, point):
         x, y, d = project(frame[64+i*16:80+i*16], point)
         if abs(x) > 1 or abs(y) > 1 or not 0 <= d <= 1:
             return None
-        return i, d, bias*frame[136+i], taps(.5+.5*x, .5-.5*y, SIZE)
+        return i, d, bias*frame[136+i], taps(.5+.5*x, .5-.5*y, size)
 
     a = layer(first)
     band = splits[first]*blend

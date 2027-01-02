@@ -2162,6 +2162,81 @@ python -B -X utf8 "$eng/test_grid.py" GridTests.test_shadow_texel_weights_and_ca
 
 [复算脚本](engines/wall_filter.py)按帧核对旧图和新图摘要、独立几何分类、相机、投射和剔除工作量。每个疑点保留世界交点、各级四邻深度、前后帧及当前帧投影位置和两版 RGB。按[实际着色程序](../crates/xgc-render/src/scene_shading.wgsl)的分级、偏置、比较插值、轮廓校正和级间混合复算。最近纹素按四点中权重最大者选，等距时给出上下界。`neighbors_only` 表示最近纹素在偏置范围内始终受光，但四点过滤的遮挡系数下界大于 1%。`isolated` 只统计前后帧均能投回屏幕、且两版在这两个投影位置颜色均相同的中心变化。
 
+## 海岸阴影档位与显卡负载
+
+[决策和原始结果](../../Docs/决策记录.md#海岸阴影档位与显卡负载) · [归档](evidence/coast-texels/) · [传感器](engines/coast_power.py) · [纹素反查](engines/wall_scan.py) · [档位轮换](engines/coast_sizes.py)
+
+使用[同机互斥](../../tools/README.md#同机验证互斥)。从根目录在 Cpu 下构建 `cargo build --manifest-path xgc/Cargo.toml --locked --release -p xgc-player --example grid_bench`。先清除无关 `XGC_GRID_*` 设置。`$dir` 为新的本地输出目录，`$exe` 指向复制出的独立 Release 程序。以下各组分开执行。归档首行记录实测程序和材质摘要，不假定不同机器的重新构建能得到相同文件摘要。
+
+**设备长测。** 在 Measure 下先跑横移和转向，分别五轮 100 帧加一次 6,000 帧带采集。关闭采集按相反顺序各跑 6,000 帧。再按转向、横移顺序各做一次带采集的长测。保持四级 1024² 阴影和实际 1080p 客户区。短测与无采集长测取各自的 `samples.jsonl`，带采集长测取 `observed.jsonl`。采集需要 Windows 系统目录里的 NVML、单张 NVIDIA 显卡和功率等只读查询支持，归档复算不需要访问硬件。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+foreach ($layout in 'interleaved','turn') {
+    $env:XGC_GRID_LAYOUT = $layout
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/$layout-a-short" $exe --identical --count 32768 --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/coast_power.py" "$dir/$layout-a-observe" --program $exe --surface $surface
+}
+foreach ($layout in 'turn','interleaved') {
+    $env:XGC_GRID_LAYOUT = $layout
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/$layout-b-plain" $exe --identical --long --count 32768 --surface $surface --extent 1920x1080
+}
+foreach ($layout in 'turn','interleaved') {
+    $env:XGC_GRID_LAYOUT = $layout
+    python -B -X utf8 "$eng/coast_power.py" "$dir/$layout-c-observe" --program $exe --surface $surface
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+25 段各 240 帧，用 26 个单调时间区间夹住系统时钟采样。记录纳秒值，单个区间宽度须 ≤ 2 ms，全程两钟增量之差须 ≤ 5 ms。每段与微秒帧时之和核对，另计最多 240 μs 截断。传感器每次查询结束后等待 250 ms，只纳入完全处于该段的查询，每段至少三次。记录起止系统时间、图形和显存频率、温度、GPU 利用率、显存读写活跃比例与功率。不能把这些低频读数分派到单帧。GPU 通道时间仍只在 GPU 时钟内相减。
+
+**墙面。** 在 Window 下使用[前轮记录](evidence/coast-device-long/)中已固定的 358 个墙面交点，不重新选择有利的帧。每个姿态先核对屏幕颜色，再在包含疑点的帧重绘 1024²、2048²、4096²，核实实际深度图尺寸，最后切回 1024² 并比较全部像素。以 `frames.json` 为首行，紧接 `scan.jsonl` 的全部行存为归档。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 24336,32768) {
+    python -B -X utf8 "$eng/coast_turn.py" "$dir/scan-$n" $exe --count $n --surface $surface --wall-scan "xgc/bench/evidence/coast-device-long/wall-$n.jsonl"
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+[反查程序](../crates/xgc-player/examples/grid_bench/visibility/scan.rs)沿正交光的近面到远面构造每个纹素中心的射线，在当帧网格上独立求第一个相交三角形。记录持久 ID、模型、中心、交点和未加偏置的投影深度。另从 GPU 深度数组读四个纹素。几何交点不代替光栅化结果。重投影需落回纹素中心的 0.01 纹素以内。邻帧的屏幕射线在对应帧重建，前景命中和背景单列。
+
+**三档独立计时。** 另用 Measure，三档各六轮，每轮各 100 帧，轮换六种排列，每档在每个顺位各两次。每个进程独立预热 24 帧。只改变光源请求的阴影分辨率。计时结束后先核对四级深度实际字节数和相位零颜色，再取统一的 16 张参考图。保存 `sizes.jsonl`。原始结果中的内存峰值包含回读，不能用作稳态显存。
+
+```powershell
+foreach ($n in 24336,32768) {
+    foreach ($layout in 'interleaved','turn') {
+        $env:XGC_GRID_LAYOUT = $layout
+        python -B -X utf8 "$eng/coast_sizes.py" "$dir/$layout-$n" --program $exe --count $n --surface $surface --images "$dir/error-$layout-$n.jsonl"
+    }
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+每个布局、数量各保存一份 `sizes-<布局>-<数量>.jsonl`。每次运行在计时结束后重新按相位零绘制。六轮同档颜色须完全相同。以第一轮的 `.sample` 文件对比 4096²，核对摘要后将四份误差直方图依横移、转向各自先小后大合在 `image-error.jsonl`。1024² 另与固定参考图的全屏误差互证。直方图可复算变化像素、峰值、绝对差和平方差。另存按扫描行从左上角开始遇到的第一个峰值坐标与三档颜色。不能用它们重建原图或推断其他帧。
+
+24,336 体的 2048² 在全部短测中达到逐轮 P99 门槛后，用同一程序在 Measure 下先转向再横移，各独立跑 6,000 帧。用 `--long-2048` 指向相应的三档文件，核实相同的实际分辨率、重合帧工作量、16 幅固定图与 2048² 相位零。归档原始 `samples.jsonl` 为 `long-<布局>-24336.jsonl`。
+
+```powershell
+foreach ($layout in 'turn','interleaved') {
+    $env:XGC_GRID_LAYOUT = $layout
+    python -B -X utf8 "$eng/coast_sizes.py" "$dir/long-$layout" --program $exe --count 24336 --surface $surface --long-2048 "$dir/$layout-24336/sizes.jsonl"
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+本次先用 `grid-oj` 测长短帧时和 1024²、4096² 两档几何回放。后用增加 2048² 回放和计时分辨率参数的 `grid-ol` 重做三档几何回放并计时。前者的 `rays-*.jsonl` 与后者的 `scan-*.jsonl` 去掉 2048² 和程序标识后须完全相同。重新构建后可直接复跑完整三档。以下命令在 Cpu 下从归档检查数字、顺序和反例。
+
+```powershell
+$data = 'xgc/bench/evidence/coast-texels'
+python -B -X utf8 "$eng/coast_power.py" "$data/turn-c-observe.jsonl"
+python -B -X utf8 "$eng/wall_scan.py" "$data/scan-32768.jsonl" --count 32768
+python -B -X utf8 "$eng/coast_sizes.py" "$data/sizes-turn-32768.jsonl"
+python -B -X utf8 "$eng/test_grid.py" GridTests.test_coast_device_clocks_and_uninstrumented_runs GridTests.test_camera_periods_require_aligned_sensor_samples GridTests.test_texel_rays_match_both_programs_and_all_depths GridTests.test_three_shadow_resolutions_match_order_and_images
+```
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

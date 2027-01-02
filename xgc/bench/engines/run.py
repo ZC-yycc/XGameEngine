@@ -70,7 +70,8 @@ def cpu_times(handle):
 
 
 def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None,
-        extent=DEFAULT_EXTENT, turn_frames=False, turn_reference=None, wall_depth=False):
+        extent=DEFAULT_EXTENT, turn_frames=False, turn_reference=None, wall_depth=False, wall_scan=None,
+        shadow_size=None):
     if extent not in EXTENTS or (extent != DEFAULT_EXTENT and engine != "xgc"):
         raise ValueError("实窗分辨率不受支持")
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
@@ -100,6 +101,20 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
     env.pop("XGC_GRID_TURN_FRAMES", None)
     env.pop("XGC_GRID_TURN_REFERENCE", None)
     env.pop("XGC_GRID_WALL_DEPTH", None)
+    env.pop("XGC_GRID_WALL_SCAN", None)
+    env.pop("XGC_GRID_SHADOW_SIZE", None)
+    if shadow_size is not None:
+        if (shadow_size not in (1024, 2048, 4096) or engine != "xgc" or turn_frames
+                or not surface or not surface.is_dir() or extent != "1920x1080"
+                or env.get("XGC_GRID_LAYOUT") not in ("interleaved", "turn")
+                or "XGC_GRID_TRACE" in env or "XGC_GRID_PROBE" in env):
+            raise ValueError("只在 1080p 海岸独立计时中改变阴影尺寸")
+        env["XGC_GRID_SHADOW_SIZE"] = str(shadow_size)
+    if wall_scan is not None:
+        if (turn_reference is not None or not turn_frames or extent != "1920x1080"
+                or not surface or not surface.is_dir() or not wall_scan.is_file()):
+            raise ValueError("反查纹素需要单独的 1080p 海岸读回和墙面记录")
+        env["XGC_GRID_WALL_SCAN"] = str(wall_scan.resolve(strict=True))
     if wall_depth:
         if turn_reference is None:
             raise ValueError("墙面深度需要几何对照")

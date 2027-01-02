@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use xgc_render::{builtin_mesh, camera_view_projection_with_eye, invert, model_matrix, Mat4};
 use xgc_world::{GlobalTransform, MeshRenderer, World};
 
+#[path = "visibility/scan.rs"]
+pub(crate) mod scan;
+
 type V = [f64; 3];
 
 fn sub(a: V, b: V) -> V {
@@ -175,6 +178,8 @@ impl<T> Tree<T> {
 }
 
 struct Body {
+    entity: u64,
+    center: [f32; 3],
     inverse: Mat4,
     model: usize,
     wall: bool,
@@ -182,7 +187,7 @@ struct Body {
 
 fn objects(world: &World) -> Tree<Body> {
     let mut items = Vec::new();
-    world.for_each2::<GlobalTransform, MeshRenderer>(|_, tr, mesh| {
+    world.for_each2::<GlobalTransform, MeshRenderer>(|key, tr, mesh| {
         let model = super::MODELS.iter().position(|s| *s == mesh.model).unwrap();
         let m = model_matrix(tr);
         let inverse = invert(m).unwrap();
@@ -197,6 +202,8 @@ fn objects(world: &World) -> Tree<Body> {
         items.push((
             bounds,
             Body {
+                entity: world.entity(key).unwrap().raw(),
+                center: tr.position,
                 inverse,
                 model,
                 wall: tr.scale[0] > 1.,

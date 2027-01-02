@@ -255,6 +255,11 @@ fn main() {
             .try_into()
             .unwrap();
         let mixed = moving == 3;
+        let shadow_test = std::env::var("XGC_GRID_SHADOW_SIZE").ok().map(|arg| {
+            let value = arg.parse::<u32>().unwrap();
+            assert!(mixed && matches!(value, 1024 | 2048 | 4096));
+            value
+        });
         assert!(moving <= 3);
         let layout = std::env::var("XGC_GRID_LAYOUT").unwrap_or_default();
         let turning = layout == "turn";
@@ -304,7 +309,7 @@ fn main() {
         sun.intensity = 1.0;
         sun.casts_shadow = false;
         if mixed {
-            env = mixed_light(1024);
+            env = mixed_light(shadow_test.unwrap_or(1024));
             // 接影墙与动态物体都走普通实体、层级传播和游戏机位。
             world.spawn((
                 Transform {
@@ -425,6 +430,7 @@ fn main() {
         let mut shadow_work = Vec::with_capacity(if mixed { finish } else { 0 });
         let mut camera_skips = Vec::with_capacity(if turning { finish } else { 0 });
         let sequence = std::env::var_os("XGC_GRID_TURN_FRAMES").is_some();
+        assert!(shadow_test.is_none() || (!sequence && !trace && probe.is_none()));
         assert!(!sequence || (turning && !trace && samples == 240 && probe.is_none()));
         let mut visibility = std::env::var_os("XGC_GRID_TURN_REFERENCE").map(|previous| {
             assert!(sequence && [width, height] == [1920, 1080] && project.is_some());
@@ -432,6 +438,11 @@ fn main() {
         });
         let wall_depth = std::env::var_os("XGC_GRID_WALL_DEPTH").is_some();
         assert!(!wall_depth || visibility.is_some());
+        let mut scan = std::env::var_os("XGC_GRID_WALL_SCAN").map(|source| {
+            assert!(sequence && visibility.is_none() && [width, height] == [1920, 1080]);
+            visibility::scan::Scan::open(&dir, PathBuf::from(source), n)
+        });
+        let mut anchors = Vec::new();
         for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
             let capture = frame >= end;
@@ -464,10 +475,27 @@ fn main() {
             };
             if frame >= warm && frame <= end {
                 stamps.push(now);
+                if device_trace && samples == 6000 && (frame - warm) % 240 == 0 {
+                    // 用单调时钟夹住一次系统时间读取。只与外部传感器对齐，不换算 GPU 时间。
+                    let start = stamps[0];
+                    let before = start.elapsed().as_nanos() as u64;
+                    let wall = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_nanos() as u64;
+                    anchors.push([before, wall, start.elapsed().as_nanos() as u64]);
+                }
             }
             if device_trace && frame == end {
                 // 最后一帧的终点已记录。此后才读取设备，正式截图不占时间戳槽位。
                 let passes = gpu.finish_pass_timings().unwrap();
+                if !anchors.is_empty() {
+                    fs::write(
+                        path.with_extension("anchors"),
+                        serde_json::to_vec(&anchors).unwrap(),
+                    )
+                    .unwrap();
+                }
                 let ticks: Vec<_> = passes
                     .iter()
                     .map(|t| (t.label, t.start.as_nanos() as u64, t.end.as_nanos() as u64))
@@ -534,6 +562,25 @@ fn main() {
             }
             if moving != 2 || frame == 0 {
                 hierarchy.run(&mut world, FIXED_DT);
+            }
+            if frame == end {
+                if let Some(requested) = shadow_test {
+                    // 终点时间已记下。先核实计时所用图层和相位零画面，再回到统一的 16 张对照。
+                    let target = surface.get_current_texture().unwrap();
+                    let (_, planes) = renderer
+                        .probe_rigid_game(&gpu, &target.texture, &world, &text)
+                        .unwrap();
+                    assert_eq!(planes.shadow_size, requested);
+                    assert_eq!(planes.depth.len(), 16 * (requested as usize).pow(2));
+                    let pixels = gpu
+                        .read_texture_rgba8(&target.texture, width, height)
+                        .unwrap();
+                    fs::write(path.with_extension("sample"), pixels).unwrap();
+                    fs::write(path.with_extension("size"), planes.shadow_size.to_string()).unwrap();
+                    window.pre_present_notify();
+                    target.present();
+                    world.set_environment(mixed_light(shots[0]));
+                }
             }
             if measure {
                 points.push((frame, "hierarchy", now.elapsed().as_nanos()));
@@ -670,6 +717,39 @@ fn main() {
                 let pixels = gpu
                     .read_texture_rgba8(&target.texture, width, height)
                     .unwrap();
+                if let Some(scan) = &mut scan {
+                    let step = frame - warm;
+                    scan.inspect(step, &world, &pixels);
+                    if scan.needs_depth(step) {
+                        for resolution in [1024, 2048, 4096] {
+                            if resolution != size {
+                                world.set_environment(mixed_light(resolution));
+                            }
+                            let (_, planes) = renderer
+                                .probe_rigid_game(&gpu, &target.texture, &world, &text)
+                                .unwrap();
+                            assert_eq!(planes.shadow_size, resolution);
+                            let rgba = gpu
+                                .read_texture_rgba8(&target.texture, width, height)
+                                .unwrap();
+                            if resolution == size {
+                                assert!(pixels == rgba, "取深度时画面变化，帧 {step}");
+                            }
+                            scan.depth(step, &planes, &rgba);
+                        }
+                        world.set_environment(mixed_light(size));
+                        renderer
+                            .render_game(&gpu, &target.texture, &world, &text)
+                            .unwrap();
+                        assert!(
+                            pixels
+                                == gpu
+                                    .read_texture_rgba8(&target.texture, width, height)
+                                    .unwrap(),
+                            "恢复 1024 阴影时画面变化，帧 {step}"
+                        );
+                    }
+                }
                 if let Some(proof) = &mut visibility {
                     let step = frame - warm;
                     if proof.record(step, &world, &pixels) && wall_depth {

@@ -144,7 +144,7 @@ def paired_lighting(folder, before, after, count, surface, extent=DEFAULT_EXTENT
 
 
 def _trials(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
-            shadow_filter=False, extent=DEFAULT_EXTENT):
+            shadow_filter=False, extent=DEFAULT_EXTENT, *, shadow_size=None):
     if extent not in EXTENTS:
         raise ValueError("未知的客户区尺寸")
     if shadow_filter:
@@ -177,7 +177,7 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
 
         record(binaries=hashes, plan=cases, identical=identical, rounds=rounds, extent=extent,
                surface_sha256=shader, threads=8, bodies=count, receivers=1, models=3,
-               materials=8, cascades=4, resolution=1024, surface_all=surface_all,
+               materials=8, cascades=4, resolution=shadow_size or 1024, surface_all=surface_all,
                **({"comparison": "shadow_filter"} if shadow_filter else {}),
                **({"layout": layout} if layout else {}))
         for r in range(1, rounds + 1):
@@ -187,7 +187,9 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
                 author = surface if surface_all or name == final else None
                 if author and surface_digest(author) != shader:
                     raise ValueError("表面源码发生变化")
-                report = run(batch, "xgc", cases, 300 if long_run else 180, 8, surface=author, extent=extent)
+                options = {} if shadow_size is None else {"shadow_size": shadow_size}
+                report = run(batch, "xgc", cases, 300 if long_run else 180, 8, surface=author,
+                             extent=extent, **options)
                 if author:
                     if surface_digest(author) != shader:
                         raise ValueError("表面源码发生变化")
@@ -215,6 +217,12 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
                     raise ValueError("主绘制次数不符")
                 shots = {f"{size}-{f}": digest(batch / f"{count}-{size}-{f}.rgba")
                          for size in SIZES for f in PHASES}
+                if shadow_size is not None:
+                    report["sample_size"] = int((batch / f"{key}.size").read_text())
+                    report["sample_rgba"] = digest(batch / f"{key}.sample")
+                    if (report["sample_size"] != shadow_size or
+                            report["sample_rgba"] != shots.get(f"{shadow_size}-0", report["sample_rgba"])):
+                        raise ValueError("计时阴影图尺寸或相位零回读不符")
                 if len(set(shots.values())) != len(shots) or images.setdefault(name, shots) != shots:
                     raise ValueError("相位、阴影级别或画面确定性异常")
                 if any(shots[f"0-{f}"] != images[base][f"0-{f}"] for f in PHASES):

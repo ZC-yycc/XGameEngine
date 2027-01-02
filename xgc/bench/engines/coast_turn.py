@@ -9,7 +9,7 @@ from parallel import check_workers, digest
 import window_shadows as win
 
 
-def capture(folder, exe, count, surface, extent, *, reference=None, wall_depth=False):
+def capture(folder, exe, count, surface, extent, *, reference=None, wall_depth=False, wall_scan=None):
     if os.environ.get("XGC_GRID_LAYOUT") != "turn":
         raise ValueError("需要转向场景")
     plan = win.plan(count, 240)
@@ -24,8 +24,9 @@ def capture(folder, exe, count, surface, extent, *, reference=None, wall_depth=F
             if digest(reference/f"turn-{i}.rgba") != expected:
                 raise ValueError(f"对照原图 {i} 与记录不符")
     with patch.dict(win.PROGRAMS, xgc=exe.resolve()):
-        row = win.run(folder, "xgc", plan, 300, 8, surface=surface, extent=extent, turn_frames=True,
-                      turn_reference=reference, wall_depth=wall_depth)
+        row = win.run(folder, "xgc", plan, 900 if wall_scan else 300, 8, surface=surface,
+                      extent=extent, turn_frames=True, turn_reference=reference, wall_depth=wall_depth,
+                      wall_scan=wall_scan)
     if sha != digest(exe) or material != win.surface_digest(surface):
         raise ValueError("程序或项目材质发生变化")
     key = folder / f"{count}-3"
@@ -163,6 +164,7 @@ if __name__ == "__main__":
     parser.add_argument("--count", type=int, choices=win.GRIDS, required=True)
     parser.add_argument("--reference", type=Path, help="旧版 240 帧转向原图目录，逐变化像素核对几何可见性")
     parser.add_argument("--wall-depth", action="store_true", help="只在无遮挡墙面变暗时重绘并检查颜色，保存帧参数与四级深度")
+    parser.add_argument("--wall-scan", type=Path, help="按已核对的墙面记录反查三档阴影纹素和邻帧可见物体")
     args = parser.parse_args()
     capture(args.folder, args.exe, args.count, args.surface, args.extent, reference=args.reference,
-            wall_depth=args.wall_depth)
+            wall_depth=args.wall_depth, wall_scan=args.wall_scan)
