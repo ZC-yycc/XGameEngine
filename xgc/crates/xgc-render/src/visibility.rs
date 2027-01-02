@@ -263,6 +263,8 @@ pub(super) struct Indices {
     // 组号随实际上传的索引缓存，各机位独立持有。采样命中旧矩阵时也能逐项核对。
     groups: Vec<usize>,
     buffer: Option<wgpu::Buffer>,
+    // 只记该缓冲中最后一次压实上传的精确槽段。连续绘制借用 direct，未覆盖这里的内容。
+    uploaded_runs: Vec<Range<u32>>,
     matrix: Option<[u32; 16]>,
     // 全体可见且仍按原序绘制时，直接借用视图已有的顺序索引。
     ordered: bool,
@@ -275,6 +277,7 @@ impl Indices {
     }
 
     fn upload(&mut self, context: &GpuContext, bytes: &[u8]) {
+        self.uploaded_runs.clear();
         self.count = (bytes.len() / 4) as u32;
         let size = bytes.len().max(4) as u64;
         if self.buffer.as_ref().is_none_or(|b| b.size() < size) {
@@ -317,6 +320,8 @@ impl Indices {
         self.ordered =
             visible.len() == groups.len() && (!sort || visible.iter().copied().eq(0..groups.len()));
         if self.ordered {
+            // 单模型改用顺序索引后 count 已不再表示上一次压实数据。
+            self.uploaded_runs.clear();
             // 不能用顺序缓冲的分配容量计数，它有额外的幂次余量。
             self.count = groups.last().map_or(0, |group| group.slots.end);
             self.matrix = Some(key);
@@ -443,8 +448,10 @@ impl Visibility {
                         .then_some(self.captured_skips.as_mut_slice());
                     let begin = elapsed();
                     layer.prepare(matrix, &rigid, &self.caster_spans, capture);
+                    // 光矩阵与投射体每帧重算。相同总数也可能有不同空洞，须核对全部起止槽。
+                    let write = !layer.runs.is_empty() && layer.runs != indices.uploaded_runs;
                     let selected = elapsed();
-                    let (written, encoded, uploaded) = if !layer.runs.is_empty() {
+                    let (written, encoded, uploaded) = if write {
                         let bytes = &mut self.scratch.bytes;
                         bytes.clear();
                         for slots in &layer.runs {
@@ -452,6 +459,7 @@ impl Visibility {
                         }
                         let encoded = elapsed();
                         indices.upload(context, bytes);
+                        indices.uploaded_runs.clone_from(&layer.runs);
                         indices.matrix = None;
                         debug_assert_eq!(layer.slots.last().unwrap().end, indices.count);
                         (bytes.len() as u64, encoded, elapsed())

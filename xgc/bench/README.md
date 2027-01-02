@@ -1563,6 +1563,41 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 若 `repeat-hdr`、`repeat-rgba` 或其他差异出现，采集与离线核对都返回非零。先检查文件完整性，再保留失败以及全部发生变化的帧号。正式计时复用[项目材质管线复用](#项目材质管线复用)的海岸步骤，独立核验长短测，[回归脚本](engines/test_grid.py)检查已知失败和负例。
 
+## 级联索引复用与同帧片元
+
+从仓库根按[同机验证互斥](../../tools/README.md#同机验证互斥)执行。在各自干净源码副本按[同姿态回读](#海岸同姿态回读)的 Release 命令构建，将 `d6c154a` 和本次程序分别复制到新的本机目录 `$run`，命名 `grid-ng.exe` 和 `grid-nh.exe`。Window 下先跑 `cargo test --manifest-path xgc/Cargo.toml --release --locked -p xgc-render --lib only_identical_shadow_runs -- --nocapture`，确认实际跑到设备断言。
+
+以下为 Measure 下的分段对照。先单独采旧程序，再交换两个程序的起始顺序，各跑五对。每个进程独立记录各级最后一次写入，含 24 帧预热。汇总只取后 100 帧。对照两端必须保持每帧各级投射量、区间数和画面一致。离线可用 [cascade_samples](engines/rigid_packing.py) 从每帧最后一列取总写入字节，从第 3、4 列取编码和上传纳秒数。每进程取中位数，按轮对齐后计算候选相对基线的变化，再取十对的中位数。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+$old = "$run/grid-ng.exe"
+$new = "$run/grid-nh.exe"
+$coast = 'xgc/crates/xgc-render/examples/coast'
+$trace = 'xgc/bench/engines/coast_trace.py'
+python -B -X utf8 $trace "$run/before" --programs $old --count 32768 --task-clock --device --surface $coast
+if ($LASTEXITCODE) { throw '基线失败' }
+python -B -X utf8 $trace "$run/normal" --programs $old $new --count 32768 --task-clock --device --surface $coast
+if ($LASTEXITCODE) { throw '正序失败' }
+python -B -X utf8 $trace "$run/reverse" --programs $new $old --count 32768 --task-clock --device --surface $coast
+if ($LASTEXITCODE) { throw '反序失败' }
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+关闭探针后用[项目材质管线复用](#项目材质管线复用)中的实窗命令，把两程序变量改成 `$a = $old` 和 `$b = $new`，分区目录改成 `1-grid-nh`。独立回放按上节两档相位，用常规候选 `--runs 100/8 100/8 100/8 --layers`，省去 `--checkpoint-interval`。
+
+额外片元附件仅用于本轮交错海岸、1280 × 720、单采样与一盏方向光。另取本次提交的独立源码副本，在其根目录用 `git apply --check xgc/bench/evidence/caster-reuse/fragment.patch` 检查，再用 `git apply xgc/bench/evidence/caster-reuse/fragment.patch` 应用，按相同方式构建 `grid-ni.exe`。只在该副本使用补丁，不将程序用于计时。按上节同姿态命令改用此程序和新输出目录，去掉 `--layers`。每个采样帧额外输出 `inputs` 和 `lighting`，按采集顺序写入 `fragments.txt`。在 Cpu 锁内运行上节的灰阶重建，另对两档分别执行以下命令。
+
+```powershell
+python -B -X utf8 xgc/bench/engines/coast_fragments.py "$run/phase-$n/probe.jsonl" "$run/fragments-$n.jsonl"
+```
+
+[脚本](engines/coast_fragments.py)按帧号绑定六个原始分量及两个附件，按内容去重，逐个 32 位字比较。前两项分别是插值属性和材质求值的 32 位摘要，相同摘要不能排除碰撞。其余四项依次为法线与光方向的非负点积、阴影可见性、直接光之前与输出前的蓝色浮点值。背光跳过阴影采样时可见性槽为零。蓝色变化另记坐标、线性半精度位型和显示字节。附件改变编译结果和同步，先核对常规程序的原始 HDR 和窗口摘要，再解释差异。
+
+要拆开材质与视角，再在已应用 `fragment.patch` 的同一诊断副本中用 `git apply --check xgc/bench/evidence/caster-reuse/view.patch` 检查，通过后用 `git apply xgc/bench/evidence/caster-reuse/view.patch` 应用。另存为 `grid-nj.exe`，同参数采到新的空目录。此时六项依次为去掉视角点积后的材质摘要、片元到眼睛的单位向量三个分量、与最终法线的点积（下限 0.0001）、输出前蓝色。离线命令加 `--view`。两份程序独立调度，先比较对应 HDR 和窗口摘要，再按相同图像状态比较观测点，不能按两个进程的同一帧号配对。
+
+单模型另对 100,000 和 175,000 两档补跑一次 `stability.py`，新目录中把程序顺序交换为 `$new $old`，默认线程和 `--threads 8` 分别不变。这样第二批长测运行旧版。两组各取五对，统一用候选除以原版再减一。独立重复的视线采样改用 `--runs 6000/8 --checkpoint-interval 60`，其他条件不变。每档采 102 次，保留各自帧号和出图次序。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

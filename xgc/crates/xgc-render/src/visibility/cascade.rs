@@ -432,6 +432,68 @@ mod tests {
     }
 
     // X/Z 旋转 45°，光源 Z 压到 WebGPU 的 [0, 1]。
+    #[test]
+    fn only_identical_shadow_runs_reuse_their_own_index_buffer() {
+        use super::super::Visibility;
+        use crate::shadow::ShadowCascades;
+        use crate::{GpuContext, RigidPackTimings};
+        let Ok(context) = GpuContext::headless() else {
+            eprintln!("skip: 没有可用 GPU 适配器");
+            return;
+        };
+        let inside = slab(0.);
+        let far = slab(20.);
+        let k = CASTER_GROUP as u32;
+        let groups = [(0..4 * k).collect::<Vec<_>>()];
+        let scene = Bounds {
+            min: inside.min,
+            max: far.max,
+        };
+        let mut cascades = ShadowCascades {
+            count: 2,
+            view_proj: [tilted(); 4],
+            splits: [0.; 4],
+            forward: [0.; 3],
+            view_range: [(0., 1.); 4],
+        };
+        let a = [inside, far, inside, far];
+        let b = [far, inside, far, inside];
+        let mut visibility = Visibility::default();
+        visibility.prepare(&context, (4 * k) as usize, tilted());
+        let draw = |v: &mut Visibility, c: &ShadowCascades, chunks: &[Bounds]| {
+            let rigid = RigidCasters {
+                scene,
+                groups: &groups,
+                chunks,
+            };
+            let mut record = RigidPackTimings::default();
+            v.shadows(&context, c, Some(rigid), Some(&mut record));
+            [record.cascades[0][2], record.cascades[1][2]]
+        };
+        let full = [u64::from(2 * k) * 4; 2];
+        assert_eq!(draw(&mut visibility, &cascades, &a), full);
+        assert_eq!(draw(&mut visibility, &cascades, &a), [0; 2]);
+        assert_eq!(visibility.sun[0].uploaded_runs, [0..k, 2 * k..3 * k]);
+        assert_eq!(draw(&mut visibility, &cascades, &b), full);
+        assert_eq!(visibility.sun[0].uploaded_runs, [k..2 * k, 3 * k..4 * k]);
+        // 改变一层的投影，使其借用连续索引，另一层仍复用压实数据。
+        cascades.view_proj[0][0] = f32::NAN;
+        assert_eq!(draw(&mut visibility, &cascades, &b), [0; 2]);
+        assert_eq!(visibility.shadow(Some(0)).count, 4 * k);
+        assert_eq!(visibility.shadow(Some(1)).count, 2 * k);
+        cascades.view_proj[0] = tilted();
+        assert_eq!(draw(&mut visibility, &cascades, &b), [0; 2]);
+        // 同一设备缓冲改给单模型后，无论全可见或部分可见，都不能复用旧的多模型槽段。
+        for boxes in [vec![Some(inside)], vec![Some(inside), Some(far)]] {
+            visibility.regroup(boxes.into_iter());
+            visibility.shadows(&context, &cascades, None, None);
+            assert!(visibility.sun[0].uploaded_runs.is_empty());
+            visibility.regroup(std::iter::empty());
+            assert_eq!(draw(&mut visibility, &cascades, &b), full);
+            assert_eq!(visibility.shadow(Some(0)).count, 2 * k);
+        }
+    }
+
     fn tilted() -> Mat4 {
         let r = std::f32::consts::FRAC_1_SQRT_2;
         [

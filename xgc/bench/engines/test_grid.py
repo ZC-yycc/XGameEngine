@@ -49,6 +49,7 @@ import patrol_window
 import motion_silhouette
 import moving_panels
 import coast_probe
+import coast_fragments
 import cascade_views
 import cascade_spans
 import caster_counts
@@ -821,6 +822,249 @@ class GridTests(unittest.TestCase):
             self.assertLess(max(result["spatial"], result["motion"]), 0.05)
             self.assertLessEqual(max(f["peak"] for f in result["frames"]), 16)
             self.assertEqual(result["frames"], groups[("repeat", *cell)]["frames"])
+
+    def test_caster_reuse_tracks_exact_work_for_both_orders(self):
+        root = EVIDENCE / "caster-reuse"
+        programs = {"grid-ng": "b08954d7d3f427c9cba2b6108997e404bd0892f7f0d55ba1056f5f801db21e81",
+                    "grid-nh": "7eecb07ff37c564f947578f48694f55591e5f7426af77a55f642dd7e17849f65"}
+        for tag, names in [("before", ["grid-ng"]), ("normal", list(programs)), ("reverse", list(programs)[::-1])]:
+            source = root / f"{tag}.jsonl"
+            head, *rows = map(json.loads, source.read_text().splitlines())
+            self.assertEqual(list(head["binaries"]), names)
+            self.assertEqual(head["binaries"], {s: programs[s] for s in names})
+            self.assertEqual((head["layout"], head["bodies"], head["rounds"]), ("interleaved", 32768, 5))
+            timed = [r for r in rows if "round" in r]
+            self.assertEqual([(r["round"], r["side"]) for r in timed],
+                             [(i, s) for i in range(1, 6) for s in (names if i % 2 else names[::-1])])
+            phases = coast_trace.analyze(source, device=True)
+            samples = rigid_packing.cascade_samples(source)
+            self.assertEqual(set(rigid_packing.matched_cascades(source, device=True)), set(names))
+            self.assertEqual(set(rigid_packing.task_clocks(source)), set(names))
+            for side in names:
+                self.assertEqual([v[0] for v in samples[side]], [v[0] for v in phases[side]])
+                rows = [step["cascades"] for r in timed if r["side"] == side for step in r["packing"][24:]]
+                self.assertEqual(len(rows), 500)
+                size = sum(step[-1] for _, step in samples[side])
+                self.assertEqual(size, sum(level[2] for record in rows for level in record))
+                hits = [sum(record[k][1] > 0 and record[k][2] == 0 for record in rows) for k in range(4)]
+                if side == "grid-ng":
+                    self.assertEqual((size, hits), (74530140, [0]*4))
+                else:
+                    self.assertEqual((size, hits), (16682720, [500, 500, 500, 370]))
+
+    def test_fragment_readback_joins_hdr_by_frame(self):
+        from bisect import bisect_right
+        root = EVIDENCE / "caster-reuse"
+        table = EVIDENCE / "rigid-extents/lx-srgb.jsonl"
+        levels = json.loads(table.read_text().splitlines()[0])["thresholds"]
+        for n in (24336, 32768):
+            def read(tag):
+                return list(map(json.loads, (root/f"{tag}-{n}.jsonl").read_text().splitlines()))
+
+            capture = read("probe")
+            states = read("fragments")
+            transfers = iter(read("transfers"))
+            self.assertEqual(len(capture), 2)
+            for i, (source, record) in enumerate(zip(capture, states, strict=True)):
+                self.assertEqual(source["sha256"], "849cb054d437111cd8708403eecc17cbd2171cbcd585ebff7869899c07053b45")
+                self.assertEqual((record["program"], record["plan"], record["key"]),
+                                 (source["sha256"], source["plan"], source["key"]))
+                changes = coast_probe.checkpoint_changes(source)
+                differing = n == 32768 and i == 1
+                self.assertEqual(set(changes), {"hdr", "rgba"} if differing else set())
+                self.assertEqual(len(record["states"]), 2 if differing else 1)
+                self.assertEqual(record["states"][0]["changes"], dict.fromkeys(coast_fragments.FIELDS, 0))
+                prior = EVIDENCE/"lighting-phases"/f"ng-{n}.jsonl"
+                points = json.loads(prior.read_text().splitlines()[i])["checkpoints"]["samples"]
+                known = {(v["hashes"]["hdr"], v["hashes"]["rgba"]) for v in points}
+                for group in record["states"]:
+                    self.assertIn(tuple(group["hashes"][2:]), known)
+                if differing:
+                    other = record["states"][1]
+                    self.assertEqual(len(other["frames"]), 18)
+                    self.assertEqual(changes, dict(hdr=other["frames"], rgba=other["frames"]))
+                    self.assertEqual(list(other["changes"].values()), [0, 165352, 0, 0, 38875, 45680])
+                    blue = other["blue_changes"]
+                    self.assertEqual(len(blue), 12)
+                    display = [(a["x"], a["y"], a["blue"], b["blue"]) for a, b in blue if a["blue"] != b["blue"]]
+                    self.assertEqual(display, [(1176, 455, 39, 38), (974, 658, 200, 201)])
+                    for k, total in zip(coast_fragments.FIELDS, (0, 12, 0, 0, 10, 12), strict=True):
+                        self.assertEqual(sum(a[k] != b[k] for a, b in blue), total)
+                samples = source["checkpoints"]["samples"]
+                self.assertEqual(len(samples), (3, 52)[i])
+                frames = {v["frame"]: [v["hashes"][k] for k in ("hdr", "rgba")] for v in samples}
+                for pair in dict.fromkeys(map(tuple, frames.values())):
+                    transfer = next(transfers)
+                    self.assertEqual((transfer["hdr"], transfer["rgba"]), pair)
+                    self.assertEqual(transfer["frames"], [t for t, p in frames.items() if tuple(p) == pair])
+                    self.assertEqual(transfer["rebuilt"], pair[1])
+                    self.assertEqual(transfer["mismatches"], [0]*4)
+                    self.assertEqual(transfer["transfer_sha256"], hashlib.sha256(table.read_bytes()).hexdigest())
+                seen = {}
+                for entry in record["states"]:
+                    self.assertEqual(len(entry["hashes"]), 4)
+                    for frame in entry["frames"]:
+                        self.assertNotIn(frame, seen)
+                        seen[frame] = entry["hashes"][2:]
+                    self.assertEqual(list(entry["changes"]), list(coast_fragments.FIELDS))
+                    self.assertEqual([(p["x"], p["y"]) for p in entry["watched"]], coast_fragments.WATCH[n])
+                    for a, b in entry["blue_changes"]:
+                        self.assertEqual((a["x"], a["y"]), (b["x"], b["y"]))
+                        self.assertNotEqual(a["hdr_b"], b["hdr_b"])
+                        for point in (a, b):
+                            # 只核对这批非负样本的实测区间，不假定其他硬件的舍入方式。
+                            lo, hi = [struct.unpack("<e", struct.pack("<H", point["hdr_b"]+d))[0] for d in (0, 1)]
+                            self.assertLessEqual(lo, point["light_b"])
+                            self.assertLess(point["light_b"], hi)
+                            self.assertEqual(point["blue"], bisect_right(levels, point["hdr_b"])-1)
+                self.assertEqual(seen, frames)
+            self.assertIsNone(next(transfers, None))
+
+    def test_caster_reuse_window_and_shadow_depth(self):
+        folder = "caster-reuse"
+        root = EVIDENCE / folder
+        programs = self.check_town_grids(folder, ["grid-ng", "grid-nh"])
+        self.assertEqual(programs, json.loads((root/"normal.jsonl").read_text().splitlines()[0])["binaries"])
+        images = {}
+        for n in (100000, 175000):
+            header = self.check_dynamic(f"{folder}/back-{n}", ["grid-nh", "grid-ng"],
+                                        1 if n == 100000 else 8, n, images)
+            self.assertEqual(header["default_threads"], n == 100000)
+            self.assertEqual(header["binaries"], programs)
+            for line in (root/f"grid-{n}.jsonl").read_text().splitlines():
+                row = json.loads(line)
+                if "case" in row:
+                    self.assertEqual(images[row["case"]], row["png_sha256"])
+        for n in (24336, 32768):
+            name = f"coast-{n}"
+            stem = f"{folder}/{name}"
+            path = root / f"{name}.jsonl"
+            long_run = root / f"{name}-long.jsonl"
+            prior = json.loads((EVIDENCE/"lighting-phases"/f"ng-{n}.jsonl").read_text().splitlines()[0])
+            shots = root/f"replay-{n}.jsonl"
+            for record in map(json.loads, shots.read_text().splitlines()):
+                self.assertEqual(record["sha256"], programs["grid-nh"])
+                for field in ("planes", "layers", "shadow_work"):
+                    self.assertEqual(record[field], prior[field])
+            self.assertEqual(coast_probe.compare(shots, path), [(100, 8, [], [])]*3)
+            self.check_shadow_windows(stem, list(programs), programs, n, 5, "coast", surface_all=True)
+            self.check_shadow_windows(stem+"-long", ["grid-nh"], {"grid-nh": programs["grid-nh"]},
+                                      n, 1, "coast", frames=6000)
+            for source in (path, long_run):
+                regions = source.with_name(source.stem+"-regions.jsonl")
+                shadow_regions.verify(source, json.loads(regions.read_text()))
+            coast_trace.verify_replay(path, long_run)
+            self.assertEqual(json.loads((root/f"{name}-delta.jsonl").read_text()),
+                             {"stem": name, "changes": {}})
+
+    def test_view_readback_is_bound_to_its_own_draw(self):
+        root = EVIDENCE / "caster-reuse"
+        for n in (24336, 32768):
+            def read(tag):
+                return list(map(json.loads, (root/f"{tag}-{n}.jsonl").read_text().splitlines()))
+
+            transfers = iter(read("view-transfers"))
+            expected = read("fragments")
+            run = read("view-probe")
+            self.assertEqual(len(run), 2)
+            for i, (row, capture) in enumerate(zip(run, read("view-fragments"), strict=True)):
+                self.assertEqual(row["sha256"], "b22821ddb4ce09e2728f6d74e3e552fb3110c8b389eaf124981c98b368deec82")
+                self.assertEqual((row["sha256"], row["plan"], row["key"]),
+                                 (capture["program"], capture["plan"], capture["key"]))
+                self.assertLessEqual(set(coast_probe.checkpoint_changes(row)), {"hdr", "rgba"})
+                frames = {s["frame"]: (s["hashes"]["hdr"], s["hashes"]["rgba"])
+                          for s in row["checkpoints"]["samples"]}
+                self.assertEqual(len(frames), (3, 52)[i])
+                for pair in dict.fromkeys(frames.values()):
+                    transfer = next(transfers)
+                    self.assertEqual(transfer["frames"], [k for k, v in frames.items() if v == pair])
+                    self.assertEqual((transfer["hdr"], transfer["rgba"]), pair)
+                    self.assertEqual(transfer["rebuilt"], pair[1])
+                    self.assertEqual(transfer["mismatches"], [0]*4)
+                known = {tuple(s["hashes"][2:]): s for s in expected[i]["states"]}
+                groups = capture["states"]
+                self.assertEqual([len(s["frames"]) for s in groups], [(3, 52)[i]])
+                self.assertEqual(groups[0]["changes"], dict.fromkeys(coast_fragments.VIEW_FIELDS, 0))
+                for state in groups:
+                    key = tuple(state["hashes"][2:])
+                    for t in state["frames"]:
+                        self.assertEqual(frames.pop(t), key)
+                    self.assertEqual(list(state["changes"]), list(coast_fragments.VIEW_FIELDS))
+                    for p in state["watched"]:
+                        self.assertAlmostEqual(sum(p[c]**2 for c in ("view_x", "view_y", "view_z")), 1, places=5)
+                    self.assertIn(key, known)
+                    for a, b in zip(state["watched"], known[key]["watched"], strict=True):
+                        for component in ("x", "y", "light_b", "hdr_b", "blue"):
+                            self.assertEqual(a[component], b[component])
+                self.assertFalse(frames)
+            self.assertIsNone(next(transfers, None))
+
+    def test_two_fragment_layouts_reject_malformed_data(self):
+        with self.assertRaisesRegex(ValueError, "大小"):
+            coast_fragments.diff_counts(bytes(4), bytes(4), 4)
+        raw = [bytes(16), bytes(8), bytes(8), bytes(4)]
+        with self.assertRaisesRegex(ValueError, "视线"):
+            coast_fragments.sample(raw, 0, 0, coast_fragments.VIEW_FIELDS)
+        raw[0] = struct.pack("<IIff", 0, 0, 1.0, 2.0)
+        with self.assertRaisesRegex(ValueError, "可见性"):
+            coast_fragments.sample(raw, 0, 0, coast_fragments.FIELDS)
+
+    def test_repeat_view_readback_uses_a_new_process_and_denser_samples(self):
+        root = EVIDENCE / "caster-reuse"
+        for n in (24336, 32768):
+            def read(tag):
+                return list(map(json.loads, (root/f"repeat-{tag}-{n}.jsonl").read_text().splitlines()))
+
+            row, = read("probe")
+            record, = read("fragments")
+            self.assertEqual(row["sha256"], "b22821ddb4ce09e2728f6d74e3e552fb3110c8b389eaf124981c98b368deec82")
+            self.assertEqual((row["sha256"], row["plan"], row["key"]),
+                             (record["program"], record["plan"], record["key"]))
+            self.assertEqual(row["checkpoints"]["interval"], 60)
+            changes = coast_probe.checkpoint_changes(row)
+            self.assertLessEqual(set(changes), {"hdr", "rgba"})
+            frames = {v["frame"]: (v["hashes"]["hdr"], v["hashes"]["rgba"]) for v in row["checkpoints"]["samples"]}
+            self.assertEqual(len(frames), 102)
+            for pair, entry in zip(dict.fromkeys(frames.values()), read("transfers"), strict=True):
+                self.assertEqual((entry["hdr"], entry["rgba"]), pair)
+                self.assertEqual(entry["frames"], [k for k, v in frames.items() if v == pair])
+                self.assertEqual(entry["rebuilt"], pair[1])
+                self.assertEqual(entry["mismatches"], [0]*4)
+            prior = EVIDENCE/"lighting-phases"/f"ng-{n}.jsonl"
+            states = json.loads(prior.read_text().splitlines()[1])["checkpoints"]["samples"]
+            known = {(v["hashes"]["hdr"], v["hashes"]["rgba"]) for v in states}
+            for group in record["states"]:
+                key = tuple(group["hashes"][2:])
+                self.assertIn(key, known)
+                self.assertEqual(list(group["changes"]), list(coast_fragments.VIEW_FIELDS))
+                for t in group["frames"]:
+                    self.assertEqual(frames.pop(t), key)
+            self.assertFalse(frames)
+            if n == 24336:
+                self.assertEqual(changes, {})
+                self.assertEqual(len(record["states"]), 1)
+                continue
+            first, other = record["states"]
+            self.assertEqual(len(first["frames"]), 66)
+            self.assertEqual(len(other["frames"]), 36)
+            self.assertEqual(changes, dict(hdr=other["frames"], rgba=other["frames"]))
+            self.assertEqual(list(other["changes"].values()), [0, 0, 0, 0, 165352, 45680])
+            previous = json.loads((root/f"fragments-{n}.jsonl").read_text().splitlines()[1])
+            self.assertEqual([s["hashes"][2:] for s in record["states"]],
+                             [s["hashes"][2:] for s in previous["states"]])
+            blue = other["blue_changes"]
+            self.assertEqual(len(blue), 12)
+            for pair, ref in zip(blue, previous["states"][1]["blue_changes"], strict=True):
+                for point, old in zip(pair, ref, strict=True):
+                    for k in ("x", "y", "light_b", "hdr_b", "blue"):
+                        self.assertEqual(point[k], old[k])
+                a, b = pair
+                for k in ("surface", "view_x", "view_y", "view_z"):
+                    self.assertEqual(a[k], b[k])
+                self.assertNotEqual(a["n_dot_v"], b["n_dot_v"])
+                if a["blue"] != b["blue"]:
+                    u, v = [struct.unpack("<I", struct.pack("<f", p["n_dot_v"]))[0] for p in pair]
+                    self.assertEqual(abs(u-v), 1)
 
     def test_schlick_gpu_and_dynamic_windows(self):
         folder = "lighting-phases"
@@ -2926,6 +3170,31 @@ class GridTests(unittest.TestCase):
             bad[1][column] = invalid
             with self.assertRaises(ValueError):
                 rigid_packing.cascade_cost(bad, 33, 70, 63)
+
+    def test_compact_shadow_run_requires_prior_upload_to_the_same_layer(self):
+        cold = [[10, 4, 92, 0, 1, 2, 3], [20, 5, 52, 3, 4, 5, 6],
+                [0, 0, 0, 6, 7, 7, 7], [0, 0, 0, 7, 8, 8, 8]]
+        hit = [[10, 4, 0, 0, 1, 1, 1], [20, 5, 0, 1, 2, 2, 2],
+               [0, 0, 0, 2, 3, 3, 3], [0, 0, 0, 3, 4, 4, 4]]
+        resident = [None]*4
+
+        def cost(rows, hidden=30):
+            return rigid_packing.cascade_cost(rows, 33, 8, hidden, resident=resident)
+
+        with self.assertRaisesRegex(ValueError, "同层"):
+            cost(hit)
+        self.assertEqual(cost(cold)[-1], 144)
+        self.assertEqual(cost(hit)[-1], 0)
+        for col, value, hidden in ((0, 11, 31), (1, 6, 30), (6, 2, 30)):
+            broken = [r.copy() for r in hit]
+            broken[0][col] = value
+            with self.assertRaisesRegex(ValueError, "同层"):
+                cost(broken, hidden)
+        swapped = [r.copy() for r in hit]
+        swapped[0][:2], swapped[1][:2] = hit[1][:2], hit[0][:2]
+        with self.assertRaisesRegex(ValueError, "同层"):
+            cost(swapped)
+        self.assertEqual(cost(cold)[-1], 144)
 
     def test_cascade_pruning_cost_and_draws(self):
         prefix = "cascade-morph"

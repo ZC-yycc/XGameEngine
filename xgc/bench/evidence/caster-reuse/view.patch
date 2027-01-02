@@ -1,0 +1,38 @@
+--- a/xgc/crates/xgc-render/src/scene_shading.wgsl
++++ b/xgc/crates/xgc-render/src/scene_shading.wgsl
+@@ -341,5 +341,5 @@
+ var<private> xgc_diagnostic: XgcDiagnostic;
+
+-// 两个逐字摘要用于定位变化，摘要相同不能证明逐位相同。
++// 逐字摘要用于定位变化，摘要相同不能证明逐位相同。
+ fn xgc_fold(h: u32, value: vec3<f32>) -> u32 {
+     let v = bitcast<vec3<u32>>(value);
+@@ -407,7 +407,7 @@
+     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+     let alpha_g = roughness * roughness;
+-    let vertex = xgc_fold(xgc_fold(xgc_fold(2166136261u, input.world), input.normal), vec3<f32>(input.uv, input.position.z));
+-    let material = xgc_fold(xgc_fold(xgc_fold(2166136261u, normal), albedo), vec3<f32>(metallic, roughness, n_dot_v));
+-    xgc_diagnostic.inputs = vec4<u32>(vertex, material, 0u, 0u);
++    let material = xgc_fold(xgc_fold(xgc_fold(2166136261u, normal), albedo), vec3<f32>(metallic, roughness, 0.0));
++    xgc_diagnostic.inputs = vec4<u32>(material, bitcast<vec3<u32>>(to_camera));
++    xgc_diagnostic.lighting.x = bitcast<u32>(n_dot_v);
+     // 环境项①把全局 ambient 当作均匀环境辐射，镜面按菲涅尔加权。
+     let f_env = fresnel_schlick(n_dot_v, f0);
+@@ -431,5 +431,4 @@
+     // 只有一盏方向光时这就是老路径：`to_light = normalize(-dir)`、`atten = 1`、
+     // radiance 的乘子与阴影采样都和单光源版本逐位一致（证据帧因此逐字节不变）。
+-    xgc_diagnostic.lighting.x = bitcast<u32>(light.b);
+     let light_count = u32(max(frame.light_count.x, 0.0));
+     for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
+@@ -456,5 +455,4 @@
+         }
+         let n_dot_l = max(dot(normal, to_light), 0.0);
+-        xgc_diagnostic.inputs.z = bitcast<u32>(n_dot_l);
+         if (n_dot_l <= 0.0) {
+             // 背光面既没有贡献，也没法算半程向量（to_light + to_camera 可能抵消成零向量）。
+@@ -472,5 +470,4 @@
+         // 把 π 并进 radiance，漫反射回到「intensity × 白面 ≈ 1.0」的观感。
+         let radiance = source.color_intensity.rgb * source.color_intensity.a * atten * PI;
+-        xgc_diagnostic.inputs.w = bitcast<u32>(shade);
+         let half_dir = normalize(to_light + to_camera);
+         let n_dot_h = max(dot(normal, half_dir), 0.0);

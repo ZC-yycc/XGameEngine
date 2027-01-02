@@ -129,17 +129,25 @@ def report_task_clocks(source):
                        for i, x in enumerate(zip(*group, strict=True))])
 
 
-def cascade_cost(records, bodies, outer_ns, hidden):
+def cascade_cost(records, bodies, outer_ns, hidden, *, resident=None):
     """按刚体投射体原序，拆开段盒准备、筛选、压实槽号与设备写入。"""
     if len(records) != 4 or sum(r[0] for r in records) != hidden:
         raise ValueError("级联数量或总剔除数错误")
     prep = select = encode = upload = size = prior = 0
-    for row in records:
+    for level, row in enumerate(records):
         culled, runs, written, start, ready, filled, end = row
+        # 相机与投射模型不变的交错场景中，连续区间借用顺序缓冲，不覆盖先前压实的槽号。
+        # 记录只含数量，无法证明起止槽相同。运行时逐段比较，另以同帧深度与画面回读验证。
+        reused = runs and not written
+        if reused and (resident is None or resident[level] != (culled, runs) or ready != end):
+            raise ValueError("级联复用没有对应的同层上传或计时错误")
         if (any(type(n) is not int or n < 0 for n in row) or not prior <= start <= ready <= filled <= end <= outer_ns
-                or culled > bodies or (runs and (runs <= 3 or written != 4*(bodies-culled)))
+                or culled > bodies or (runs and (runs <= 3 or culled == bodies))
+                or (written and written != 4*(bodies-culled))
                 or (not runs and (written or end != ready))):
             raise ValueError("级联计时区间或索引数量错误")
+        if written and resident is not None:
+            resident[level] = (culled, runs)
         prep += start-prior
         select += ready-start
         encode += filled-ready
@@ -162,12 +170,14 @@ def cascade_samples(source):
         n = len(frames) + WARM
         if len(row["packing"]) != n or len(row["shadow_work"]) != n+16:
             raise ValueError("级联记录帧数错误")
-        data = [cascade_cost(record.get("cascades", []), head["bodies"]+1, stages[2], hidden)
+        resident = [None] * 4
+        data = [cascade_cost(record.get("cascades", []), head["bodies"]+1, stages[2], hidden, resident=resident)
                 for record, (stages, _), (_, hidden) in zip(row["packing"], row["shadow_steps"],
                                                              row["shadow_work"][:n], strict=True)]
-        work = (row["shadow_work"], [[part[:3] for part in rec["cascades"]] for rec in row["packing"]])
+        # 对照组与复用组允许实际上传字节不同，仍核对每级保留的槽数与区间数。
+        work = (row["shadow_work"], [[part[:2] for part in rec["cascades"]] for rec in row["packing"]])
         if comparison is not None and work != comparison:
-            raise ValueError("逐帧级联投射量、区间数或索引字节改变")
+            raise ValueError("逐帧级联投射量或区间数改变")
         comparison = work
         result.setdefault(row["side"], []).extend(zip(frames, data[WARM:], strict=True))
     if set(result) != set(head["binaries"]) or any(len(v) != head["rounds"]*100 for v in result.values()):
