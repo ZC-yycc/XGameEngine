@@ -92,7 +92,7 @@ pub enum ViewInput {
 }
 
 impl<M> State<M> {
-    pub(super) fn view_input(&self, key: WindowKey, event: &WindowEvent) -> Option<ViewInput> {
+    pub(super) fn view_input(&mut self, key: WindowKey, event: &WindowEvent) -> Option<ViewInput> {
         let device = &self.screens[&key].device;
         // 已经分配给控件的拖动（包括从另一窗拖来）和触摸绝不改派给视口。
         if device.touch.is_some() || self.capture().is_some() {
@@ -115,7 +115,12 @@ impl<M> State<M> {
                 )
             }
             WindowEvent::CursorMoved { position, .. } => {
-                ViewInput::Move(Some([position.x as f32, position.y as f32]))
+                // 视口可独占平移，即使不派给控件树也要保留下次按键的位置。
+                let point = Some([position.x as f32, position.y as f32]);
+                let device = &mut self.screens.get_mut(&key).unwrap().device;
+                device.last_mouse = point;
+                device.cursor = point;
+                ViewInput::Move(point)
             }
             WindowEvent::CursorLeft { .. } => ViewInput::Move(None),
             WindowEvent::CursorEntered { .. } => {

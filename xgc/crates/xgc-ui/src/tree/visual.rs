@@ -12,6 +12,17 @@ use crate::{
 pub use skin::{Face, Look, Palette};
 use std::{collections::HashMap, rc::Rc};
 
+/// 视口在控件自身之后、子控件与弹层之前合成。裁剪由控件树限定。
+pub trait ViewportPaint {
+    fn paint<'a>(&'a self, list: &mut DrawList<'a>, area: Pixels, theme: Theme);
+}
+
+impl ViewportPaint for crate::draw::Image {
+    fn paint<'a>(&'a self, list: &mut DrawList<'a>, area: Pixels, _: Theme) {
+        list.viewport(area, self);
+    }
+}
+
 pub struct ControlPainter<'a> {
     fonts: &'a Fonts,
     glyphs: GlyphCache,
@@ -116,7 +127,7 @@ impl<'a> ControlPainter<'a> {
         for (clip, op) in frame.ops {
             let mut outcome = Ok(());
             list.clipped(clip, |out| match op {
-                Op::Viewport(i) => out.viewport(clip, images[i]),
+                Op::Viewport(i) => images[i].paint(out, clip, theme),
                 Op::Box(r, c) => out.rect(r, c),
                 Op::Stroke(a, b, w, c) => out.line(a, b, w, c),
                 Op::Icon(r, icon, c) => out.icon(r, icon, c),

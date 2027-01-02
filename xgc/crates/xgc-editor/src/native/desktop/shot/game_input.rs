@@ -1,7 +1,7 @@
 //! 编辑器、独立播放器实窗和无头回放使用相同的按下、短按、释放序列。
 use super::super::game_input::Route;
 use super::*;
-use crate::{fixtures::static_project, game_view::GameView};
+use crate::fixtures::static_project;
 use std::{fs, process::Command, time::Duration};
 use xgc_ui::{
     input::ModifiersState,
@@ -34,6 +34,21 @@ fn physical_keys_match_player_and_replay_at_three_widths() {
         },
     ));
     let id = world.entity(object).unwrap();
+    // 静态 HUD 与逐步移动的网格同帧比较，避免仅靠世界哈希漏掉相机或合成差异。
+    world.spawn((
+        xgc_world::UiElement {
+            text: "Test".into(),
+            kind: "button".into(),
+            anchor_min: [0., 0.],
+            anchor_max: [0., 0.],
+            offset_min: [12., 12.],
+            offset_max: [158., 76.],
+            background: [0.05, 0.66, 0.23, 1.],
+            ..Default::default()
+        },
+        xgc_world::UiLayout::default(),
+        xgc_world::UiInteraction::default(),
+    ));
     fs::create_dir_all(root.join("Scripts")).unwrap();
     fs::write(
         root.join("Scripts/probe.lua"),
@@ -64,6 +79,7 @@ fn physical_keys_match_player_and_replay_at_three_widths() {
             .arg("--replay")
             .arg(&file)
             .arg(out.join(name))
+            .args(["--capture", "1,2,3,4"])
             .output()
             .unwrap();
         assert!(
@@ -92,7 +108,18 @@ fn physical_keys_match_player_and_replay_at_three_widths() {
         let before = state.world().world_data();
         let mut frame = Snapshot::new(state, gpu, &fonts, size).unwrap();
         let game = frame.workspace.primary(Kind::Game);
-        frame.workspace.show(game).unwrap();
+        if size[0] == 1280 {
+            frame.workspace.show(game).unwrap();
+        } else {
+            let scene = frame.workspace.primary(Kind::Scene);
+            frame
+                .workspace
+                .place(
+                    game,
+                    crate::workspace::Place::Split(scene, crate::workspace::Side::Right),
+                )
+                .unwrap();
+        }
         frame
             .dock
             .sync(
@@ -104,18 +131,11 @@ fn physical_keys_match_player_and_replay_at_three_widths() {
             .unwrap();
         frame.doc.control(Control::PlayStop).unwrap();
         frame.rgba().unwrap();
+        if size[0] != 1280 {
+            frame.inspect_pixels();
+        }
         assert!(frame.doc.playback.input.focus(MAIN, &mut frame.tree));
-        let area = frame
-            .tree
-            .geometry(frame.dock.body(game).unwrap())
-            .unwrap()
-            .visible;
-        let [x, y] = area.min;
-        let [w, h] = area.size();
-        let rect = [x as f32, y as f32, w as f32, h as f32];
-        let image = GameView::default()
-            .place(rect, rect, area.size(), 1., Default::default())
-            .unwrap();
+        assert_eq!(frame.doc.game_size(), xgc_sim::DEFAULT_UI_VIEWPORT);
         let at = Instant::now();
         let dt = Duration::from_secs_f32(1. / 60.);
         frame.doc.update(at, &mut frame.bar.feedback);
@@ -131,11 +151,12 @@ fn physical_keys_match_player_and_replay_at_three_widths() {
             for &(code, down) in events {
                 let event = ViewInput::Key(code, ModifiersState::empty(), down, false);
                 assert_eq!(
-                    frame
-                        .doc
-                        .playback
-                        .input
-                        .route(MAIN, &mut frame.tree, Some(&image), event),
+                    frame.doc.playback.input.route(
+                        MAIN,
+                        &mut frame.tree,
+                        frame.doc.game.placement.as_ref(),
+                        event
+                    ),
                     Route::Consumed
                 );
             }
@@ -144,6 +165,26 @@ fn physical_keys_match_player_and_replay_at_three_widths() {
                 .update(at + dt * (n as u32 + 1), &mut frame.bar.feedback);
             assert_eq!(frame.doc.state.play_log.step, n as u64 + 1);
             frame.rgba().unwrap();
+            let rgba = frame.game_pixels();
+            let mut different = Vec::new();
+            for name in ["window", "headless"] {
+                let file = out.join(name).join(format!("frame-{}.png", n + 1));
+                let mut reader = png::Decoder::new(fs::File::open(&file).unwrap())
+                    .read_info()
+                    .unwrap();
+                let mut expected = vec![0; reader.output_buffer_size()];
+                let info = reader.next_frame(&mut expected).unwrap();
+                assert_eq!([info.width, info.height], frame.doc.game_size());
+                assert_eq!(info.buffer_size(), rgba.len());
+                let changed = rgba.iter().zip(&expected).filter(|(a, b)| a != b).count();
+                eprintln!(
+                    "rgba width={} step={} reference={name} different={changed}",
+                    size[0],
+                    n + 1
+                );
+                different.push(changed);
+            }
+            assert_eq!(different, [0, 0]);
             let hash = format!("{:016x}", frame.doc.state.world().state_hash());
             assert_eq!(hash, hashes[n]);
             let pos = frame.doc.state.entity_position(id).unwrap();

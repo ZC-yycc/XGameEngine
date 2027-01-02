@@ -67,6 +67,6 @@ pub struct Look<'a> {
     pub descending: Option<bool>,
     /// 表格各列的逻辑宽度，末列自动填充剩余区域。
     pub columns: &'a [f64],
-    /// 由宿主按可见像素尺寸提供，跟随控件层序合成，子控件和弹层仍在前面。
-    pub viewport: Option<&'a crate::draw::Image>,
+    /// 视口可以直接显示纹理，也可以按宿主提供的坐标绘制。
+    pub viewport: Option<&'a dyn super::ViewportPaint>,
 }

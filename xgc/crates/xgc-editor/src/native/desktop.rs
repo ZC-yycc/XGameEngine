@@ -1,5 +1,6 @@
 //! 正式入口。每个进程维护一份编辑状态、个人布局和共享设备。
 mod bar;
+mod game_display;
 mod game_input;
 mod panels;
 mod playback;
@@ -92,6 +93,7 @@ impl View {
         Ok(view)
     }
     fn refresh(&mut self, windows: &mut Windows<'_, ()>, fonts: &Fonts) -> Result<(), String> {
+        self.doc.game.cancel();
         self.desktop
             .refresh(windows, &mut self.workspace, &mut |s, h| {
                 fonts.measure(s, h)
@@ -247,11 +249,14 @@ impl Application for Editor<'_> {
                     return Ok(());
                 };
                 match event {
-                    WindowEvent::Focused(false) | WindowEvent::Destroyed
-                        if view.doc.playback.input.owner == Some(id) =>
-                    {
-                        view.doc.playback.input.release();
-                        view.focus_changed = true;
+                    WindowEvent::Focused(false) | WindowEvent::Destroyed => {
+                        if view.workspace.owner(view.workspace.primary(Kind::Game)) == Some(id) {
+                            view.doc.game.cancel();
+                        }
+                        if view.doc.playback.input.owner == Some(id) {
+                            view.doc.playback.input.release();
+                            view.focus_changed = true;
+                        }
                     }
                     WindowEvent::CloseRequested if id != MAIN => {
                         view.workspace.recall(id)?;

@@ -260,40 +260,35 @@ impl View {
     }
 
     pub(super) fn route(&mut self, key: WindowKey, tree: &mut Tree, event: ViewInput) -> bool {
-        if !self.doc.state.is_playing() {
-            return false;
-        }
-        if self.doc.state.is_paused() {
-            tree.set_game_focus(false);
-            return false;
-        }
         let Some(id) = self.desktop.id(key) else {
             return false;
         };
         let game = self.workspace.primary(Kind::Game);
-        let image = self
+        let canvas = self
             .desktop
             .dock(id)
             .and_then(|d| d.body(game))
-            .and_then(|b| tree.geometry(b))
-            .and_then(|g| {
-                let size = g.visible.size();
-                let [x, y] = g.visible.min;
-                let rect = [x as f32, y as f32, size[0] as f32, size[1] as f32];
-                crate::game_view::GameView::default().place(
-                    rect,
-                    rect,
-                    size,
-                    1.,
-                    Default::default(),
-                )
+            .and_then(|_| self.workspace.state(game).game.as_ref())
+            .map(|tools| tools.canvas)
+            .filter(|c| {
+                tree.geometry(*c)
+                    .is_some_and(|g| !g.visible.size().contains(&0))
             });
+        if let Some(canvas) = canvas {
+            if self.doc.game.navigate(tree, canvas, event) {
+                self.doc.playback.input.release();
+                tree.set_game_focus(false);
+                self.focus_changed = true;
+                return true;
+            }
+        }
+        if !self.doc.state.is_playing() || self.doc.state.is_paused() {
+            tree.set_game_focus(false);
+            return false;
+        }
+        let image = canvas.and(self.doc.game.placement.as_ref());
         let before = self.doc.playback.input.owner;
-        let routed = self
-            .doc
-            .playback
-            .input
-            .route(id, tree, image.as_ref(), event);
+        let routed = self.doc.playback.input.route(id, tree, image, event);
         if before != self.doc.playback.input.owner {
             self.bar.feedback = None;
             self.focus_changed = true;

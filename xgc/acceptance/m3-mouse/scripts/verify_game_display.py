@@ -1,80 +1,119 @@
-"""在独立的 Ridge 副本上检查安全区、像素缩放和两侧面板。"""
+"""在独立 Ridge 副本中测试正式 Game 工具栏、裁剪、平移与输入归属。"""
 import argparse
 from pathlib import Path
 import shutil
 import time
 
-from PIL import ImageChops, ImageGrab
+from PIL import ImageChops
 
-from verify import XGC, require
-from verify_close import test_window
-from verify_game_view import game_target, game_visible
+from verify_entry import configure_display, resize_client, run, user
 from verify_projects import snapshot
 
 
+def exercise(hwnd, folder, wait, click, frame, post):
+    if user.GetDpiForWindow(hwnd) != 96:
+        raise RuntimeError("画幅坐标组需要主屏为 96 DPI")
+
+    def capture(name):
+        time.sleep(0.22)
+        image = frame().convert("RGB")
+        assert image.size == size
+        image.save(folder / f"{width}-{name}.png")
+        return image
+
+    def changed(a, b, region):
+        return ImageChops.difference(a.crop(region), b.crop(region)).getbbox()
+
+    def option(x, i, name=None):
+        click(left + x, 86)
+        if name:
+            menu = capture(name)
+        click(left + x, 113 + 26 * i)
+        if name:
+            return menu
+
+    def middle(x, y, dx, dy):
+        # 中键拖动与点击都只投递到本次编辑器，不移动桌面指针。
+        start = (y << 16) | x
+        end = ((y + dy) << 16) | (x + dx)
+        post((0x200, 0, start), (0x207, 16, start), (0x200, 16, end),
+             (0x200, 16, end), (0x208, 0, end))
+
+    click(354, 54)
+    wait(lambda: frame().getpixel((378, 42)) == (37, 76, 117), "Game")
+    for size, left, right, bottom in [
+        ((1280, 720), 261, 970, 489),
+        ((1440, 900), 293, 1092, 615),
+        ((1920, 1080), 389, 1456, 741),
+    ]:
+        width, height = size
+        resize_client(hwnd, size, wait, frame)
+        game = (left, 104, right, bottom)
+        center = (left + right) // 2
+        margin = (left + 450, 75, right - 3, 99)
+        safe_x = left + 375
+        fit = capture("fit")
+        click(safe_x, 86)
+        safe = capture("safe")
+        assert changed(fit, safe, game), "缺少画面安全区"
+        assert changed(fit, safe, margin), "缺少安全区读数"
+        click(safe_x, 86)
+        assert not changed(fit, capture("clear"), game), "关闭检查线后 Fit 不一致"
+        scales = option(222, 4, "scales")
+        assert changed(fit, scales, (left + 200, 105, left + 340, 250))
+        actual = capture("actual")
+        assert changed(fit, actual, game), "未显示 1:1 像素"
+        click(safe_x, 86)
+        inspect = capture("inspect")
+        assert changed(actual, inspect, margin)
+        click(safe_x, 86)
+        assert not changed(actual, capture("clear-actual"), game)
+        option(222, 5)
+        zoom = capture("zoom")
+        assert changed(actual, zoom, game)
+        middle(center, 250, -80, 40)
+        pan = capture("pan")
+        assert changed(zoom, pan, game), "中键未平移"
+        # 纹理坐标随平移移动，画面重叠区域逐像素相同。
+        assert zoom.crop((left + 80, 104, right, bottom - 40)).tobytes() == pan.crop(
+            (left, 144, right - 80, bottom)).tobytes(), "平移改变像素"
+        option(222, 0)
+        devices = option(43, 7, "devices")
+        diff = changed(fit, devices, (left + 4, 103, left + 165, 299))
+        assert diff and diff[3] - diff[1] > 144, "Game 缺少八档画幅选择"
+        portrait = capture("portrait")
+        assert portrait.getpixel((left + 8, 240)) == (0, 0, 0)
+        assert changed(fit, portrait, game)
+        option(43, 0)
+        final = capture("final")
+        assert not changed(fit, final, game), "返回 Fit 后游戏画面没有恢复"
+        for image in (safe, actual, inspect, zoom, pan, portrait, final):
+            for box in [(1, 85, left - 7, bottom), (right + 8, 85, width - 2, bottom),
+                        (2, bottom + 12, width - 4, height - 35)]:
+                assert not changed(fit, image, box), f"画幅操作改变其他面板 {box}"
+        print(f"width={width} fit safe actual zoom pan portrait restored", flush=True)
+
+
 def main():
+    xgc = Path(__file__).resolve().parents[3]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
+    parser.add_argument("--bin", type=Path, default=xgc / "target/debug")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    editor = args.bin.resolve() / "xgc-editor.exe"
+    source = xgc.parent / "projects/Dawnline"
     out = args.out.resolve()
-    source = (XGC.parent / "projects/Dawnline").resolve()
-    require(not out.is_relative_to(source), "输出目录不能在原工程内")
+    if out.is_relative_to(source):
+        raise ValueError("输出目录不能在原工程内")
+    configure_display()
     out.mkdir(parents=True)
     project = out / "Dawnline"
+    original = snapshot(source)
     shutil.copytree(source, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
     (project / ".xgc-project.lock").touch(exist_ok=False)
     before = snapshot(project)
-
-    with test_window(editor, out, project) as (proc, hwnd, guard, post, click):
-        def capture(name):
-            time.sleep(0.8)
-            guard()
-            im = ImageGrab.grab(window=hwnd).convert("RGB")
-            im.save(out / f"{name}.png")
-            return im
-
-        click(1242, 55)
-        click(*game_target(capture("menu")))
-        fit = capture("fit")
-        require(game_visible(fit), "未打开 Game，停止操作画幅工具栏")
-        click(650, 403)
-        safe = capture("safe")
-        # 同一控件内换一个命中点，让后台窗口重新收到移动事件。
-        click(621, 403)
-        clear = capture("clear")
-        click(506, 403)
-        capture("scales")
-        click(513, 584)
-        actual = capture("actual")
-        click(650, 403)
-        inspect = capture("inspect")
-        click(621, 403)
-        clear_actual = capture("clear-actual")
-        click(506, 403)
-        capture("reset")
-        click(515, 450)
-        final = capture("final")
-        post(0x10)
-        require(proc.wait(timeout=30) == 0, "关闭时出现未保存提示")
-
-    require(snapshot(project) == before, "检查画幅时改写了工程")
-
-    def diff(left, right, box):
-        return ImageChops.difference(left.crop(box), right.crop(box)).getbbox()
-
-    game = (289, 424, 911, 689)
-    require(not diff(fit, clear, game), "关闭安全区后没有恢复 Fit")
-    require(not diff(actual, clear_actual, game), "关闭安全区后没有恢复 1:1")
-    require(diff(fit, safe, (300, 671, 551, 689)), "未显示安全区读数")
-    require(diff(fit, actual, (290, 432, 350, 662)), "像素画面没有覆盖原黑边")
-    require(diff(actual, inspect, (300, 671, 551, 689)), "缩放后没有独立的安全区读数")
-    require(not diff(fit, final, game), "返回 Fit 后游戏画面没有恢复")
-    for image in (safe, actual, inspect, final):
-        for box in [(4, 86, 285, 682), (290, 119, 911, 373), (918, 86, 1275, 681)]:
-            require(not diff(fit, image, box), f"游戏检视越界到其他窗口 {box}")
-    print(f"安全区和像素检视复原，Scene 和侧栏未变，副本 {len(before)} 个文件不变")
+    run(args.bin.resolve(strict=True) / "xgc-editor.exe", out, project, False, exercise=exercise)
+    assert snapshot(source) == original and snapshot(project) == before, "原工程或副本发生变化"
+    print(f"source={len(original)} copy={len(before)} unchanged")
 
 
 if __name__ == "__main__":

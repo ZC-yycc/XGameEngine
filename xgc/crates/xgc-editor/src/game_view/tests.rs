@@ -117,7 +117,15 @@ fn safe_area_checks_only_visible_hud_content_and_keeps_legend_off_the_image() {
         let fitted = view
             .place(panel, panel, resolution, 1., Pan::default())
             .unwrap();
-        assert!(clip(fitted.legend.unwrap(), fitted.image).is_none());
+        // 开关安全区不改变取景。说明文字与图像的实际边界在 Game 面板测试中对照。
+        let plain = GameView::default()
+            .place(panel, panel, resolution, 1., Pan::default())
+            .unwrap();
+        assert_eq!(fitted.image, plain.image);
+        assert_eq!(fitted.visible, plain.visible);
+        let [x, y, _, _] = fitted.project([120., 240., 1., 1.]);
+        let [a, b] = fitted.pixel([x, y]).unwrap();
+        assert!((a - 120.).abs() < 0.001 && (b - 240.).abs() < 0.001);
     }
     let before = world.world_data();
     let mut outside = vec![];

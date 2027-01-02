@@ -120,6 +120,15 @@ impl Control for Toggle {
     fn measure(&self, input: &mut Measure<'_>) -> [f64; 2] {
         line(input, &self.label, input.theme.control_height * 1.5)
     }
+    fn damage(&self, change: Change<'_>) -> Damage {
+        // 勾选不改变文字、尺寸或命中区，宿主在本次输入批末仍须读取面板边界。
+        if matches!(change,Change::Property(p) if p.schema(Self::control_type().schema()).is_ok_and(|f|f.name=="checked"))
+        {
+            Damage::PAINT
+        } else {
+            Damage::TEXT
+        }
+    }
 }
 
 /// 命令菜单只发出选择意图。下拉框在同一入口写入选中项并显示该项的文字。

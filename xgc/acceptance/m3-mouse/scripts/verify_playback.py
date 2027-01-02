@@ -4,28 +4,12 @@ from pathlib import Path
 import time
 from PIL import ImageGrab
 from verify_input import owner
-from verify_entry import ct, find, run, user, win
+from verify_entry import configure_display, ct, find, resize_client, run, user, win
 
 
 def exercise(hwnd, folder, wait, click, frame, post):
     if user.GetDpiForWindow(hwnd) != 96:
         raise RuntimeError("像素坐标组需要主屏为 96 DPI")
-
-    def resized(size):
-        outer = win.RECT()
-        inner = win.RECT()
-        if not user.GetWindowRect(hwnd, ct.byref(outer)) or not user.GetClientRect(hwnd, ct.byref(inner)):
-            raise ct.WinError(ct.get_last_error())
-        w = size[0] + outer.right - outer.left - inner.right
-        h = size[1] + outer.bottom - outer.top - inner.bottom
-        # 采集会裁掉延伸到屏外的像素。把本窗口的客户区对齐主屏左上角，保持层级。
-        origin = win.POINT()
-        if not user.ClientToScreen(hwnd, ct.byref(origin)):
-            raise ct.WinError(ct.get_last_error())
-        x, y = outer.left - origin.x, outer.top - origin.y
-        if not user.SetWindowPos(hwnd, None, x, y, w, h, 0x14):
-            raise ct.WinError(ct.get_last_error())
-        wait(lambda: frame().size == size, f"客户区 {size}")
 
     def capture(name):
         time.sleep(0.22)
@@ -55,7 +39,7 @@ def exercise(hwnd, folder, wait, click, frame, post):
 
     for size in [(1280, 720), (1440, 900), (1920, 1080)]:
         width, height = size
-        resized(size)
+        resize_client(hwnd, size, wait, frame)
         play, pause, step, sound = [width - x for x in (608, 510, 415, 325)]
         # 先后都点击同一块非交互式标题，避免比较不同按钮的键盘焦点框。
         click(260, 19)
@@ -126,7 +110,7 @@ def exercise(hwnd, folder, wait, click, frame, post):
 
     # 把同一个 Game 页签拖到主窗右侧，检查两个原生客户区之间的真实焦点变化。
     width, height = size = (1280, 720)
-    resized(size)
+    resize_client(hwnd, size, wait, frame)
     click(width - 608, 19)
     moving()
     start, end = (54 << 16) | 354, (240 << 16) | 1400
@@ -150,13 +134,26 @@ def exercise(hwnd, folder, wait, click, frame, post):
         if not user.PostMessageW(floating, message, key, data):
             raise ct.WinError(ct.get_last_error())
 
-    def click_game():
-        pos = (100 << 16) | 120
+    def click_game(point):
+        x, y = point
+        pos = (y << 16) | x
         for msg, value in [(0x200, 0), (0x201, 1), (0x200, 1), (0x202, 0)]:
             forward(msg, value, pos)
 
     activate(floating)
-    click_game()
+    # 固定画幅后，原来的点击位置落在上方黑边。先检查黑边，再连续两次用同一图像坐标。
+    bar = (120, 100)
+    click_game(bar)
+    border = capture("border")
+    preview = ImageGrab.grab(window=floating).convert("RGB")
+    preview.save(folder / "game-border.png")
+    point = (preview.width // 2, preview.height * 3 // 5)
+    # 就算不扣除上方工具栏，按整个客户区适应 16:9 时也到不了这个纵坐标。
+    assert bar[1] * 2 + (preview.width * 9 + 15) // 16 < preview.height
+    assert preview.getpixel(bar) == (0, 0, 0), "原点击位置不在黑边"
+    assert preview.getpixel(point) != (0, 0, 0), "没有命中游戏图像"
+    assert focus(border) and focus(border)[2] < 150, "黑边不应取得输入"
+    click_game(point)
     first = capture("floating")
     assert focus(first)[2] > 156, "浮窗中点击 Game 未取得输入"
     ImageGrab.grab(window=floating).save(folder / "game.png")
@@ -169,7 +166,7 @@ def exercise(hwnd, folder, wait, click, frame, post):
     assert focus(capture("returned"))[2] < 150, "主窗取得焦点后 Game 仍持有输入"
     activate(floating)
     assert focus(frame())[2] < 150, "浮窗重获系统焦点不能自动重新接管输入"
-    click_game()
+    click_game(point)
     wait(lambda: focus(frame())[2] > 156, "浮窗重新点击取得输入")
     forward(0x10)
     wait(lambda: "Game" not in find(pid), "关闭并收回浮窗")
@@ -184,11 +181,7 @@ if __name__ == "__main__":
     parser.add_argument("exe", type=Path)
     parser.add_argument("out", type=Path, help="使用全新的临时目录")
     args = parser.parse_args()
-    user.SetThreadDpiAwarenessContext(-4)
-    user.ClientToScreen.argtypes = [win.HWND, ct.POINTER(win.POINT)]
-    user.GetWindowRect.argtypes = [win.HWND, ct.POINTER(win.RECT)]
-    user.GetClientRect.argtypes = [win.HWND, ct.POINTER(win.RECT)]
-    user.SetWindowPos.argtypes = [win.HWND, win.HWND, *([ct.c_int] * 4), win.UINT]
+    configure_display()
     out = args.out.resolve()
     out.mkdir()
     run(args.exe.resolve(strict=True), out, None, False, exercise=exercise)

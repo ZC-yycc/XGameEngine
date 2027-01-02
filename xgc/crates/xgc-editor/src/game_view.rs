@@ -1,4 +1,4 @@
-//! Game 显示使用逻辑点，纹理与 HUD 使用渲染像素。矩形沿用 HUD 的 [左，上，宽，高]。
+//! Game 布局与指针共用传入的坐标空间，纹理与 HUD 使用渲染像素。矩形沿用 HUD 的 [左，上，宽，高]。
 use xgc_world::{UiElement, UiLayout, UiLayoutTree, World};
 
 #[cfg(test)]
@@ -36,7 +36,6 @@ pub struct Placement {
     resolution: [u32; 2],
     pub image: [f32; 4],
     pub visible: [f32; 4],
-    pub legend: Option<[f32; 4]>,
 }
 
 impl Placement {
@@ -44,6 +43,15 @@ impl Placement {
     pub fn move_pointer(&self, input: &mut xgc_host::window::WindowInput, point: Option<[f32; 2]>) {
         input.resize(self.resolution);
         input.move_to(point.and_then(|p| self.pixel(p)));
+    }
+
+    pub(crate) fn project(&self, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
+        let [left, top, iw, ih] = self.image;
+        let [sx, sy] = [
+            iw / self.resolution[0] as f32,
+            ih / self.resolution[1] as f32,
+        ];
+        [left + x * sx, top + y * sy, w * sx, h * sy]
     }
 
     pub(crate) fn pixel(&self, [px, py]: [f32; 2]) -> Option<[f32; 2]> {
@@ -103,7 +111,7 @@ impl GameView {
         density: f32,
         pan: Pan,
     ) -> Option<Placement> {
-        let [x, y, w, mut h] = area;
+        let [x, y, w, h] = area;
         if !area.into_iter().all(f32::is_finite)
             || w <= 0.
             || h <= 0.
@@ -114,19 +122,7 @@ impl GameView {
             return None;
         }
         let [rw, rh] = size.map(|n| n as f32);
-        // 优先使用黑边。空间不足时从图像外划出说明行，不能遮住游戏按钮。
-        let legend = if self.safe && h >= 60. {
-            let fit = (w / rw).min(h / rh);
-            let left = (w - rw * fit) * 0.5;
-            if matches!(self.zoom, Zoom::Fit(_)) && left >= 99. {
-                Some([x + left - 97., y + (h - rh * fit) * 0.5, 95., 57.])
-            } else {
-                h -= 22.;
-                Some([x, y + h, w, 22.])
-            }
-        } else {
-            None
-        };
+        // 状态说明由面板工具栏布置，不占用图像或改变安全区前后的取景。
         let bounds = clip([x, y, w, h], parent)?;
         let center = [x + w * 0.5, y + h * 0.5];
         let image = match self.zoom {
@@ -173,7 +169,6 @@ impl GameView {
             resolution: size,
             image,
             visible: clip(image, bounds)?,
-            legend: legend.and_then(|r| clip(r, parent)),
         })
     }
 

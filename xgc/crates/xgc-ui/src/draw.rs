@@ -144,6 +144,10 @@ impl<'a> DrawList<'a> {
     pub fn viewport(&mut self, rect: impl Into<Rect>, image: &'a Image) {
         self.quad(rect.into(), UNIT, [1., -1.], Color::WHITE, Some(image));
     }
+    /// 整数像素检查按纹素读取，不跨越相邻像素插值。
+    pub fn pixel_viewport(&mut self, rect: Rect, image: &'a Image) {
+        self.quad(rect, UNIT, [2., -1.], Color::WHITE, Some(image));
+    }
     fn quad(
         &mut self,
         rect: Rect,

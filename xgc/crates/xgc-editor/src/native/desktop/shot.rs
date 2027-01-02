@@ -1,5 +1,7 @@
 //! 明确请求截图时才读回像素。只读快照不读个人布局，也不恢复工程事务。
 #[cfg(test)]
+mod game_display;
+#[cfg(test)]
 mod game_input;
 #[cfg(test)]
 mod play;

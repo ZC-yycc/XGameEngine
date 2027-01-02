@@ -1,6 +1,6 @@
 # M3 鼠标手势与三档窗口验收
 
-> **UI02 验收范围**　本分支已撤下旧图形入口。下文的窗口路径、坐标、截图和 `app::` 用例用于核对原操作及待恢复断言，当前不能执行。无头测试须检查实际匹配数。以[编辑器台账](../../../ROADMAP.md#编辑器-ui-框架重构)为准。
+> **UI02 验收范围**　本分支已撤下旧图形入口。下文的窗口路径、坐标、截图和 `app::` 用例用于核对原操作及待恢复断言，未标明新入口的部分仍待恢复。无头测试须检查实际匹配数。以[编辑器台账](../../../ROADMAP.md#编辑器-ui-框架重构)为准。
 
 [验收脚本](scripts/verify.py)使用原生 [LanternHarbor](../real-project/README.md) 项目。先让同一批构建的 CLI 在独立副本上读取并保存港口场景，以保存后的字节为对照。每次操作从另一份副本开始，首次保存必须与 CLI 一致。
 
@@ -51,13 +51,18 @@ Windows 从 `xgc` 运行 [verify_runtime_fields.py](scripts/verify_runtime_field
 
 ## 游戏画幅与安全区
 
-按[同屏复验](#scene-与-game)设置播放器、XGame 和截图目录。XGame 同级须有 Dawnline。运行下列测试。核对 Ridge 三档的 `fit`、`scale`、`actual`、`safe`、`devices`、`portrait`，检查越界框、竖向渲染尺寸和关闭检查线后的游戏纹理。放大至两倍，平移后点中原按钮，移到隔壁视口时游戏没有光标坐标。由 Game 打开 Gizmos，核对画面和步号。双视图单步前切入原像素并打开安全区，与播放器逐帧对照。
+从仓库根目录按[试玩控制](#试玩控制)构建，使用同一组隔离设置。令 `$exe` 指向该编辑器，`$out` 指向工程外尚不存在的本树目录。第一条用 Cpu，后续用 Window，主屏 96 DPI、至少 1920×1080。先由[实窗脚本](scripts/verify_game_display.py)复制 Dawnline，再把副本交给显卡测试。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture game_display_ game_window_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- native::desktop::game_display:: game_view::tests:: native::desktop::game_input:: --test-threads=1
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_game_display.py --bin (Split-Path $exe) --out $out
+$env:XGC_RIDGE = (Resolve-Path (Join-Path $out 'Dawnline')).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib native::desktop::shot::game_display:: -- --ignored --test-threads=1 --nocapture
 ```
 
-Windows 从 `xgc` 运行 [verify_game_display.py](scripts/verify_game_display.py)，以 `--bin` 指向同次构建目录，`--out` 指向全新目录。对照 Ridge 独立副本的像素和文件摘要，说明文字不得盖住游戏或其他面板。
+核对 12 项常规测试和两项显卡测试。实窗按 1280×720、1440×900、1920×1080 各留 12 张图。Ridge 的安全区读数在图像外，勾选一次即显示检查线，关闭后还原画面。两倍像素下向左平移 80、向下 40，重叠区域应逐像素一致。切到 720×1560 检查黑边，返回默认画幅后对照原图、相邻面板以及源工程与副本的文件摘要。
+
+显卡测试另读游戏纹理，检查越界框只影响最后合成。分屏中在横、竖两种画幅分别按适应窗口与放大平移后的位置点按钮。黑边和相邻视口不能接管游戏输入。由 Game 打开 Gizmos、双视口暂停单步时切换安全区和像素倍率仍待复验。
 
 ## 试玩控制
 
@@ -76,7 +81,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_playback.py $exe $out
 
 工具栏回归要核对固定步、按键重复、碰撞进入和编辑选择。两项显卡回归必须显式运行，检查重绘前后的步数、世界哈希、编辑相机和两块纹理。用[实窗脚本](scripts/verify_playback.py)打开内置演示，在 1280、1440、1920 三档核对 Play、Pause、Step、Mute、Resume 与 Stop。暂停和单步后步数应保持稳定，停止后客户区应恢复原图。静音按钮变化只证明控制状态，实机声音需另验。
 
-另一个显卡测试必须命中一项。使用隔离的双实体 Lua 场景，按住 W，第二步同一步内按下和释放空格，第四步放开 W。对照三档试玩位置与世界哈希，并核对播放器实窗和无头回放的 `trace.txt`。输出目录必须全新。实窗脚本在 96 DPI、至少 1920×1080 的主屏上运行。检查 Shift+Esc 释放、点击接管、F11 往返和 Ctrl+Shift+P 暂停，再将 Game 拖出。浮窗按住 W 后返回主窗应释放输入，仅切回浮窗不能重新接管。点击同一位置应能接管，收回后仍能停止。前台切换限定在本次启动的两个窗口。
+另一个显卡测试必须命中一项。使用含相机、运动网格和静态 HUD 的隔离 Lua 场景，按住 W，第二步同一步内按下和释放空格，第四步放开 W。对照三档试玩位置与世界哈希，并核对播放器实窗和无头回放的 `trace.txt`。逐步比较 1280×720 游戏纹理与两路捕获的 RGBA，三档共 24 次。输出目录必须全新。实窗脚本在 96 DPI、至少 1920×1080 的主屏上运行。检查 Shift+Esc 释放、点击接管、F11 往返和 Ctrl+Shift+P 暂停，再将 Game 拖出。浮窗按住 W 后返回主窗应释放输入，仅切回浮窗不能重新接管。点击同一位置应能接管，收回后仍能停止。前台切换限定在本次启动的两个窗口。
 
 **待验**　按[手柄复验](#场景变换手柄)设置 XGame、截图目录。用同次构建的播放器设置 `XGC_PLAYER`。三档在另存的独立工程中去掉原生插件声明，仅运行内置系统和 Lua。检查开始试玩、释放输入、暂停、单步、最大化和停止六张截图。选择、草稿、撤销和最大化状态都应复原。用固定时钟停在第 1 步，单步到第 2 步，再恢复。另用两个碰撞体核对持续重叠仍标记第 1 步的进入事件。搜索无结果与未运行、没有记录须可区分。
 

@@ -13,6 +13,31 @@ user.IsWindowVisible.argtypes = [win.HWND]
 user.GetDpiForWindow.argtypes = [win.HWND]
 
 
+def configure_display():
+    user.SetThreadDpiAwarenessContext(-4)
+    user.ClientToScreen.argtypes = [win.HWND, ct.POINTER(win.POINT)]
+    user.GetWindowRect.argtypes = [win.HWND, ct.POINTER(win.RECT)]
+    user.GetClientRect.argtypes = [win.HWND, ct.POINTER(win.RECT)]
+    user.SetWindowPos.argtypes = [win.HWND, win.HWND, *([ct.c_int] * 4), win.UINT]
+
+
+def resize_client(hwnd, size, wait, frame):
+    outer = win.RECT()
+    inner = win.RECT()
+    if not user.GetWindowRect(hwnd, ct.byref(outer)) or not user.GetClientRect(hwnd, ct.byref(inner)):
+        raise ct.WinError(ct.get_last_error())
+    w = size[0] + outer.right - outer.left - inner.right
+    h = size[1] + outer.bottom - outer.top - inner.bottom
+    # 采集会裁掉延伸到屏外的像素。把本窗口的客户区对齐主屏左上角，保持层级。
+    origin = win.POINT()
+    if not user.ClientToScreen(hwnd, ct.byref(origin)):
+        raise ct.WinError(ct.get_last_error())
+    x, y = outer.left - origin.x, outer.top - origin.y
+    if not user.SetWindowPos(hwnd, None, x, y, w, h, 0x14):
+        raise ct.WinError(ct.get_last_error())
+    wait(lambda: frame().size == size, f"客户区 {size}")
+
+
 def find(pid):
     result = {}
 

@@ -131,8 +131,11 @@ fn toggle_respects_disabled_and_handled_and_group_arrows() {
     let group = t
         .mount(t.root(), TreeRow::group("Transform", true))
         .unwrap();
+    arrange(&mut t);
+    let bounds = *t.geometry(id).unwrap();
     click(&mut t, id);
     assert!(t.get::<Toggle>(id).unwrap().checked);
+    assert_eq!(t.geometry(id), Some(&bounds));
     arrange(&mut t);
     assert!(t.focus(Some(disabled)).is_err());
     let p = t.geometry(disabled).unwrap().visible.min;

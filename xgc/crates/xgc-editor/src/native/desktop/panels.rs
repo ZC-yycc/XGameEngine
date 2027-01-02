@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod first_frame;
 
+use super::game_display::{Display, Tools};
 use super::*;
 use crate::{hud_ops, native::Viewport, properties::inspector::Inspector};
 use std::collections::HashMap;
@@ -19,6 +20,7 @@ pub(super) struct Panel {
     files: Option<VirtualList<usize, Button>>,
     inspector: Option<Box<Details>>,
     message: Option<Id>,
+    pub game: Option<Tools>,
 }
 
 struct Details {
@@ -44,7 +46,7 @@ pub(super) struct Document {
     targets: ViewTargets,
     text: GameText,
     scene: Option<Viewport>,
-    game: Option<Viewport>,
+    pub game: Display,
 }
 
 fn region(tree: &Tree, id: Id) -> Option<[u32; 2]> {
@@ -94,7 +96,7 @@ impl Document {
             targets: Default::default(),
             text,
             scene: None,
-            game: None,
+            game: Display::default(),
         })
     }
 
@@ -103,9 +105,7 @@ impl Document {
     }
 
     pub fn game_size(&self) -> [u32; 2] {
-        self.game
-            .as_ref()
-            .map_or(xgc_sim::DEFAULT_UI_VIEWPORT, Viewport::size)
+        self.game.resolution()
     }
 
     pub fn control(&mut self, control: Control) -> Result<(), String> {
@@ -229,6 +229,13 @@ impl Document {
             let p = w.state_mut(id);
             if p.generation != self.generation && id.kind() == Kind::Hierarchy {
                 continue;
+            }
+            if let Some(tools) = &p.game {
+                if self.game.read(t, tools) {
+                    self.playback.input.release();
+                    t.set_game_focus(false);
+                    changed = true;
+                }
             }
             if let Some(outline) = &mut p.outline {
                 let last = outline.list().selected();
@@ -382,7 +389,19 @@ impl Document {
             };
             match id.kind() {
                 Kind::Scene => scene = Some(area),
-                Kind::Game => game = Some(area),
+                Kind::Game => {
+                    let panel = w.state_mut(id);
+                    if panel.game.is_none() {
+                        panel.game = Some(Tools::mount(t, body, &self.game)?);
+                    }
+                    let tools = panel.game.as_ref().unwrap();
+                    tools.arrange(t, area[0] as f64 / scale, theme)?;
+                    t.layout(size, scale, theme, &mut measure)?;
+                    if self.game.prepare(t, tools, self.state.world())? {
+                        game = Some(self.game.resolution());
+                    }
+                    t.layout(size, scale, theme, &mut measure)?;
+                }
                 kind => {
                     self.sync(
                         t,
@@ -411,7 +430,7 @@ impl Document {
             resize(&mut self.scene, size)?;
         }
         if let Some(size) = game {
-            resize(&mut self.game, size)?;
+            resize(&mut self.game.texture, size)?;
         }
         let forms = w
             .registered()
@@ -431,7 +450,7 @@ impl Document {
                 renderer
                     .render_preview(
                         &self.gpu,
-                        self.game.as_ref().unwrap().texture(),
+                        self.game.texture.as_ref().unwrap().texture(),
                         world,
                         text,
                         &mut self.targets,
@@ -507,17 +526,23 @@ impl Document {
                 }
                 for &(id, body) in &bodies {
                     let p = w.state(id);
-                    if item == body {
-                        let viewport = match id.kind() {
-                            Kind::Scene => self.scene.as_ref(),
-                            Kind::Game => self.game.as_ref(),
-                            _ => None,
-                        };
-                        if let Some(v) = viewport {
+                    if item == body && id.kind() == Kind::Scene {
+                        if let Some(v) = &self.scene {
                             return Look {
                                 viewport: Some(v.image()),
                                 ..Default::default()
                             };
+                        }
+                    }
+                    if let Some(tools) = &p.game {
+                        if item == tools.canvas {
+                            return Look {
+                                viewport: Some(&self.game),
+                                ..Default::default()
+                            };
+                        }
+                        if let Some(look) = tools.look(item, &self.game) {
+                            return look;
                         }
                     }
                     if let Some(look) = p.look(item) {

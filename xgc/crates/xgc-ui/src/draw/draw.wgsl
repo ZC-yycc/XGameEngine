@@ -22,6 +22,11 @@ struct Vertex {
         return v.tint * clamp(v.shape.y + 0.5 - distance(v.local, nearest), 0., 1.);
     }
     if v.shape.y < 0. {
+        if v.shape.x == 2. {
+            let size = vec2<i32>(textureDimensions(source));
+            let p = clamp(vec2<i32>(v.local * vec2<f32>(size)), vec2(0), size - vec2(1));
+            return vec4(textureLoad(source, p, 0).rgb, 1.);
+        }
         let texel = textureSampleLevel(source, filtering, v.local, 0.);
         if v.shape.x > 0. { return vec4(texel.rgb, 1.); }
         return texel * v.tint;
