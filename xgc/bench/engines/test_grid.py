@@ -948,14 +948,17 @@ class GridTests(unittest.TestCase):
         self.check_moving_controls("batch-bounds", {"grid-ns": programs["grid-ns"],
             "grid-nu": "23bb06d3d17f01e60318ab803f7cecd1d158ec345dbc385b910beab40cef2864"})
 
+        self.check_moving_controls("block-scratch", {"grid-ns": programs["grid-ns"],
+            "grid-nv": "3e4c321f599dd0da85bd73a9ac2469203ef88d8e398eb3651722aee1a07465d3"})
+
     def check_moving_controls(self, folder, programs):
         previous = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122"}
         images = {}
         for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
-            if folder == "batch-bounds" and n not in (100000, 200000):
+            if folder != "moving-blocks" and n not in (100000, 200000):
                 continue
             orders = [("control", list(programs))]
-            if folder != "batch-bounds":
+            if folder == "moving-blocks":
                 orders.append(("reverse", list(reversed(programs))))
             for kind, order in orders:
                 head = self.check_dynamic(f"{folder}/{kind}-{n}", order, workers, n, images)
@@ -967,8 +970,8 @@ class GridTests(unittest.TestCase):
             if n not in (100000, 200000):
                 continue
             profiles = programs | (previous if n == 200000 else {})
-            if folder == "batch-bounds":
-                profiles = {"grid-nu": programs["grid-nu"]}
+            if folder != "moving-blocks":
+                profiles = {k: v for k, v in programs.items() if k != "grid-ns"}
             for name, sha in profiles.items():
                 file = EVIDENCE/f"{folder}/phase-{n}-{name}.jsonl"
                 h, s = map(json.loads, file.read_text().splitlines())
@@ -991,18 +994,20 @@ class GridTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         list(frame_phases.thread_spans(dict(s, thread=wrong)))
 
-
     def test_moving_blocks_match_320_full_frames_with_history(self):
         row = json.loads((EVIDENCE/"moving-blocks/motion.jsonl").read_text())
         self.assertEqual(row["binary"], "8642b9f2c0577fb47ddde773e9cdfe5ea424491bf1c7ea7711cf53afeb0aa54b")
         staged = json.loads((EVIDENCE/"batch-bounds/motion.jsonl").read_text())
         self.assertEqual(staged["binary"], "b54a8285dae64f393bcdd9ea4358939f0b07e8b6ae9f3279c69096f56828a961")
-        self.assertEqual(row["images"], staged["images"])
-        # 实际工作线程数由调度器决定。除此以外，逐帧工作量也须相同。
-        for a, b in zip(row["work"], staged["work"], strict=True):
-            self.assertEqual(a[:13] + a[14:], b[:13] + b[14:])
-        for capture in (row, staged):
+        current = json.loads((EVIDENCE/"block-scratch/motion.jsonl").read_text())
+        self.assertEqual(current["binary"], "aba1785bb4ddbed42072ea898c592166750964ec21bbfd8995ba33b89578e084")
+        self.check_moving_frames(row)
+        for capture in (staged, current):
             self.check_moving_frames(capture)
+            self.assertEqual(row["images"], capture["images"])
+            # 实际工作线程数由调度器决定。除此以外，逐帧工作量也须相同。
+            for a, b in zip(row["work"], capture["work"], strict=True):
+                self.assertEqual(a[:13] + a[14:], b[:13] + b[14:])
 
     def check_moving_frames(self, row):
         self.assertIn("Vulkan", row["device"])

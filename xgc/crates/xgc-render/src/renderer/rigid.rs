@@ -188,15 +188,16 @@ impl StaticDrawCache {
                 workers.mark();
             }
             let mut changed_basis = false;
-            let records = chunk
-                .items
-                .iter_mut()
-                .zip(&self.rows[block.rows.clone()])
-                .zip(chunk.shapes)
-                .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
-                .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES));
-            block.build(
-                records.map(|((((item, &(group, row)), shape), position), record)| {
+            block.build(|rows, boxes| {
+                for (((((item, &(group, row)), bounds), shape), position), record) in chunk
+                    .items
+                    .iter_mut()
+                    .zip(&self.rows[rows])
+                    .zip(boxes)
+                    .zip(chunk.shapes)
+                    .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
+                    .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES))
+                {
                     let tr = &transforms[group as usize][row as usize];
                     let rotation = tr.rotation.map(f32::to_bits);
                     let scale = tr.scale.map(f32::to_bits);
@@ -217,9 +218,9 @@ impl StaticDrawCache {
                             word.copy_from_slice(&x.to_le_bytes());
                         }
                     }
-                    shape.translated(tr.position)
-                }),
-            );
+                    *bounds = shape.translated(tr.position);
+                }
+            });
             changed_basis
         };
         markers.mark("mapping");
@@ -234,10 +235,7 @@ impl StaticDrawCache {
             InstanceState::PositionsOnly
         };
         markers.mark("rigid");
-        visibility.merge_moving(|i| {
-            let (group, row) = self.rows[i];
-            self.shapes[i].translated(transforms[group as usize][row as usize].position)
-        });
+        visibility.merge_moving();
         markers.mark("clusters");
         true
     }
