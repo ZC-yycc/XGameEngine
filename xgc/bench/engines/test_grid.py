@@ -942,13 +942,22 @@ class GridTests(unittest.TestCase):
                         window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
 
     def test_moving_blocks_thread_positions_and_window_controls(self):
-        folder = "moving-blocks"
         programs = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f",
                     "grid-nt": "0f628fab61e7c8bbaf96fafa1a566ed1722a221ccbc363c5e6077d6fdfc45e5f"}
+        self.check_moving_controls("moving-blocks", programs)
+        self.check_moving_controls("batch-bounds", {"grid-ns": programs["grid-ns"],
+            "grid-nu": "23bb06d3d17f01e60318ab803f7cecd1d158ec345dbc385b910beab40cef2864"})
+
+    def check_moving_controls(self, folder, programs):
         previous = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122"}
         images = {}
         for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
-            for kind, order in (("control", list(programs)), ("reverse", list(reversed(programs)))):
+            if folder == "batch-bounds" and n not in (100000, 200000):
+                continue
+            orders = [("control", list(programs))]
+            if folder != "batch-bounds":
+                orders.append(("reverse", list(reversed(programs))))
+            for kind, order in orders:
                 head = self.check_dynamic(f"{folder}/{kind}-{n}", order, workers, n, images)
                 self.assertEqual(head["binaries"], programs)
                 self.assertEqual(head["default_threads"], workers == 1)
@@ -957,7 +966,10 @@ class GridTests(unittest.TestCase):
                     self.assertEqual(images[r["case"]], r["png_sha256"])
             if n not in (100000, 200000):
                 continue
-            for name, sha in (programs | (previous if n == 200000 else {})).items():
+            profiles = programs | (previous if n == 200000 else {})
+            if folder == "batch-bounds":
+                profiles = {"grid-nu": programs["grid-nu"]}
+            for name, sha in profiles.items():
                 file = EVIDENCE/f"{folder}/phase-{n}-{name}.jsonl"
                 h, s = map(json.loads, file.read_text().splitlines())
                 self.assertEqual((h["binary"], h["plan"]), (sha, run.plan([f"{n}d"], 24, 6000)))
@@ -983,6 +995,16 @@ class GridTests(unittest.TestCase):
     def test_moving_blocks_match_320_full_frames_with_history(self):
         row = json.loads((EVIDENCE/"moving-blocks/motion.jsonl").read_text())
         self.assertEqual(row["binary"], "8642b9f2c0577fb47ddde773e9cdfe5ea424491bf1c7ea7711cf53afeb0aa54b")
+        staged = json.loads((EVIDENCE/"batch-bounds/motion.jsonl").read_text())
+        self.assertEqual(staged["binary"], "b54a8285dae64f393bcdd9ea4358939f0b07e8b6ae9f3279c69096f56828a961")
+        self.assertEqual(row["images"], staged["images"])
+        # 实际工作线程数由调度器决定。除此以外，逐帧工作量也须相同。
+        for a, b in zip(row["work"], staged["work"], strict=True):
+            self.assertEqual(a[:13] + a[14:], b[:13] + b[14:])
+        for capture in (row, staged):
+            self.check_moving_frames(capture)
+
+    def check_moving_frames(self, row):
         self.assertIn("Vulkan", row["device"])
         n = 8221
         self.assertEqual((row["instances"], row["size"]), (n, [192, 108]))

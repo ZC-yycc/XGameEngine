@@ -13,14 +13,23 @@ impl Block {
     pub(crate) fn build(&mut self, mut boxes: impl ExactSizeIterator<Item = Option<Bounds>>) {
         debug_assert_eq!(boxes.len(), self.rows.len());
         self.groups.clear();
-        Cluster::append(
-            &mut self.groups,
-            boxes.by_ref(),
-            self.rows.start as u32,
-            None,
-        );
-        // 无效盒子会让 append 提前返回，后续行仍须写完矩阵、材质和平移。
-        boxes.for_each(drop);
+        // 把逐行变换与依赖前一行结果的合并分开。每个任务只暂存一小段，不保留全场的盒子。
+        let mut batch = [None; 128];
+        for start in self.rows.clone().step_by(batch.len()) {
+            let count = (self.rows.end - start).min(batch.len());
+            let part = &mut batch[..count];
+            for (dst, bounds) in part.iter_mut().zip(&mut boxes) {
+                *dst = bounds;
+            }
+            // 批次边界不能截断空间组。沿用最后一组，和整列依次合并的结果相同。
+            let tail = self.groups.pop();
+            Cluster::append(&mut self.groups, part.iter().copied(), start as u32, tail);
+            if self.groups.is_empty() {
+                // 无效盒子会清空整块，但剩余行的矩阵、材质和平移仍须写完。
+                boxes.for_each(drop);
+                break;
+            }
+        }
     }
 }
 
@@ -120,6 +129,9 @@ mod tests {
         renderer.set_parallel_threads(4).unwrap();
         let mut view = Visibility::default();
         for (n, row_width, offset) in [
+            (127, 23, 0),
+            (128, 23, 0),
+            (129, 23, 0),
             (8191, 513, 0),
             (8192, 8192, 0),
             (8217, 1, 0),
@@ -151,7 +163,10 @@ mod tests {
                 });
             }
             compare(&mut view, &boxes, &renderer.workers);
-            for index in [0, CHUNK - 1, CHUNK, n - 1] {
+            for index in [0, 127, 128, 129, CHUNK - 1, CHUNK, n - 1]
+                .into_iter()
+                .filter(|&i| i < n)
+            {
                 let valid = boxes[index].take();
                 compare(&mut view, &boxes, &renderer.workers);
                 assert!(view.groups.is_empty());

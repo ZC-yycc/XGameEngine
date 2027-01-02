@@ -1777,6 +1777,10 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 用 Window 运行 `python -B -X utf8 "$eng/instance_replay.py" "$dir/temporal" $motion`，保存 320 帧的全量、默认和八线程 RGBA 与可见性。读回任务只验画面。仓库保留摘要、工作量和原始计时，原图及回放输入在本机。用 Cpu 运行 `python -B -X utf8 xgc/bench/engines/test_grid.py -k test_moving_blocks` 复核。
 
+### 每 128 行合并当前范围
+
+[第二版实窗与回放](evidence/batch-bounds/)仍用 `4815a49` 作基线。第一版 `d99f504` 用于定位单线程回退。按上节方法编译第二版作 `grid-nu.exe`，用新目录重跑10 万与 20 万单模型的第一组五对、候选长测和 320 帧运动。分段仅取第二版的 10 万与 20 万，对照第一组中保存的基线。两档分开计时。因单线程仍有回退，停止扩大这版的测试范围。用上节的 Cpu 命令复核两版计时和逐帧画面。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)
