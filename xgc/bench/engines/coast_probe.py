@@ -304,7 +304,20 @@ def compare(source, reference):
         raise ValueError("没有诊断记录")
     first = rows[0]
     shots_by_side = [t for t in trials if "rgba_sha256" in t]
-    if shots.filter_pair(meta):
+    if len(meta["binaries"]) == 1 and not meta["surface_all"]:
+        # 光照实现可能有意改变无投影画面。此时用相同程序、设备和材质的完整五轮短测。
+        name = first["program"]
+        runs = [r for r in trials if "round" in r]
+        if (meta["binaries"] != {name: first["sha256"]} or not meta["identical"]
+                or not meta.get("surface_sha256") or meta["plan"] != shots.plan(count)
+                or meta["rounds"] < 5 or len(shots_by_side) != 1 or shots_by_side[0]["side"] != name
+                or set(shots_by_side[0]["rgba_sha256"]) != KEYS
+                or [r["round"] for r in runs] != list(range(1, meta["rounds"]+1))
+                or any(r["side"] != name or len(r["frame_us"]) != 100 or r["device"] != first["device"]
+                       for r in runs) or any(r["device"] != first["device"] for r in rows)):
+            raise ValueError("单程序对照要求同版本、同设备、同材质且有完整短测")
+        reference_images = shots_by_side[0]["rgba_sha256"]
+    elif shots.filter_pair(meta):
         # 两种过滤有意改变阴影，复现诊断只能使用被测程序自己的正式画面。
         if (first["program"] not in meta["binaries"] or len(shots_by_side) != 2
                 or {r["side"] for r in shots_by_side} != set(meta["binaries"])
@@ -378,7 +391,7 @@ def compare(source, reference):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("path", type=Path)
-    p.add_argument("reference", type=Path, help="两端相同作者材质的短测记录")
+    p.add_argument("reference", type=Path, help="同一程序或两端相同作者材质的短测记录")
     p.add_argument("--exe", type=Path)
     p.add_argument("--surface", type=Path)
     p.add_argument("--key", help="采样分辨率和相位，如 512-0")

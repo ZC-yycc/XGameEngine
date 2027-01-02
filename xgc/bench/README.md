@@ -1598,6 +1598,71 @@ python -B -X utf8 xgc/bench/engines/coast_fragments.py "$run/phase-$n/probe.json
 
 单模型另对 100,000 和 175,000 两档补跑一次 `stability.py`，新目录中把程序顺序交换为 `$new $old`，默认线程和 `--threads 8` 分别不变。这样第二批长测运行旧版。两组各取五对，统一用候选除以原版再减一。独立重复的视线采样改用 `--runs 6000/8 --checkpoint-interval 60`，其他条件不变。每档采 102 次，保留各自帧号和出图次序。
 
+## 法线与视线点积复验
+
+从仓库根按[同机验证互斥](../../tools/README.md#同机验证互斥)执行。基线源为 `9b483be`，旧版 `d6c154a`。在 Cpu 锁下按[同姿态回读](#海岸同姿态回读)构建 Release，常规程序复制到新的本机目录 `$run`。先在无诊断的旧版编译 `grid-ng.exe`，再从基线源先后构建 `grid-nh.exe`、`grid-nk.exe`。独立重编基线可用两份干净的目标目录，保留两次不同的构建时间，禁止手改程序。归档的两份基线程序是在两次临时诊断之间对相同源码构建的。检查实测程序的内容摘要、PE 分段和差异字节位置，详见 [sections.jsonl](evidence/view-dot/sections.jsonl) 与 [headers.jsonl](evidence/view-dot/headers.jsonl)。
+
+单模型在 Measure 下分两组各跑五轮，轮内顺序正反交替，各组最后只测末项的 6,000 帧。预热 24 帧，目标场景与切场对照全部测 500 帧。两次指令的对比均保持原版在中间，交换两份同源码程序。
+
+```powershell
+$exe = @("$run/grid-nk.exe", "$run/grid-ng.exe", "$run/grid-nh.exe")
+Remove-Item Env:XGC_GRID_LAYOUT -ErrorAction SilentlyContinue
+foreach ($tag in 'grid','back') {
+    if ($tag -eq 'back') { [array]::Reverse($exe) }
+    foreach ($n in 100000,175000) {
+        $threads = @()
+        if ($n -eq 175000) { $threads = @('--threads','8') }
+        python -B -X utf8 xgc/bench/engines/stability.py "$run/$tag-$n" @exe --frames 500 --count $n @threads
+        if ($LASTEXITCODE) { throw "对照失败 $tag $n" }
+    }
+}
+```
+
+实窗片元只用于检查画面。另取基线源副本，使用[本轮补丁](evidence/view-dot/fragment.patch)，先用 `git apply --check` 验证再用 `git apply` 应用。构建后单独保存为 `grid-nl.exe`。投影、海岸材质、相位和尺寸沿用[上轮](#级联索引复用与同帧片元)，仅用于单采样、1280 × 720 的交错海岸。每次片元计算都让两个整型附件与主颜色同时接受深度测试。第一个存法线三个分量和视角点积，第二个存片元记录槽号和蓝色输出。三个已知位置的片元按执行顺序申请储存槽，主颜色最终对应哪个槽由同一次绘制留下的编号决定。零值、溢出、坐标错位、法线、点积或蓝色与附件不一致都拒收。三个位置共享 256 个槽。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($n in 32768,24336) {
+    $phase = if ($n -eq 32768) { 0 } else { 3 }
+    python -B -X utf8 xgc/bench/engines/coast_probe.py "$run/dot-$n" "xgc/bench/evidence/surface-variants/coast-$n.jsonl" --exe "$run/grid-nl.exe" --surface xgc/crates/xgc-render/examples/coast --key "1024-$phase" --runs 100/8 6000/8 --checkpoint-interval 60
+    "采集 $n 退出码 $LASTEXITCODE"
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+采集或离线比较出现差异时保持非零退出码，核对每个进程的 `probe.jsonl` 和原始文件完整性，记录变化的帧号。在 Cpu 锁内对每档执行 `python -B -X utf8 xgc/bench/engines/coast_dot.py "$run/dot-$n/probe.jsonl" "$run/dot-$n.jsonl"`。同一绘制的三个观察点用有理数复算。枚举首项先舍入、第二项与第三项分别选择独立乘法舍入（r）或与当前和融合（f）的 24 种顺序。`ideal` 是三个乘积精确相加后取最近偶数单精度并应用 0.0001 下限的结果。多个顺序可产生同一位型，匹配不能证明驱动使用了某条指令。
+
+整幅图还要使用上轮的 `grid-nj` 同姿态视线采样。在 Cpu 锁下运行 `rustc --edition 2021 -D warnings -O xgc/bench/engines/view_dot.rs -o "$run/view-dot.exe"`。按帧参数、实例、投射体和深度摘要对齐，核对视线附件在该采样序列中唯一。把两份各 1280 × 720 × 16 字节的 `.inputs` 路径依次传给 `& "$run/view-dot.exe" $normal $view`。新诊断给出法线和实际点积，上轮附件提供视线的三个浮点分量。输出为方法名、有效像素数、与实际点积逐位相同的数量、最接近双精度参考的数量、最大绝对误差及均方根误差。只在支持的相同硬件和相位组合上比较，跨进程数据和同绘制观察点分别报告。第三个可选参数是上轮 `grid-nj` 的 `.lighting`，用于复算当时观察到的每一种点积结果。
+
+**验证改动。** 在新代码上按相同方式分别构建无附件的 `grid-nm.exe` 和带本轮补丁的 `grid-nn.exe`。后者复用上述片元命令与全图校验，更换程序名与输出目录。另在 Window 锁下两次执行 `cargo test --manifest-path xgc/Cargo.toml --release --locked -p xgc-render --lib instanced::fresnel:: -- --test-threads=1 --nocapture`，确认日志里有 `XGC_VIEW_COSINE` 和 `XGC_SCHLICK`。视角样本的首三项取自观察点，其余 65,536 项为按角度生成的向量，结果数组依次对应生产函数和内置点积。以 GPU 实际参与计算的输入复算双精度参考。
+
+以下实窗只用常规程序。光照公式变化可同时影响有阴影与无阴影输出。按轮交替两个程序，每个程序独立对照自身的 4096 参考，保留五轮内全部 16 张回读的严格一致性。跨程序另用 [differences](engines/coast_trace.py) 逐张列出每个变化通道的坐标与原值。按 [verify_replay](engines/coast_trace.py) 另验同程序长短测，任何差异都要保留并单报。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+@'
+import sys
+from pathlib import Path
+sys.path.insert(0, 'xgc/bench/engines')
+import window_shadows as w
+root = Path(sys.argv[1])
+a, b = root/'grid-nh.exe', root/'grid-nm.exe'
+surface = Path('xgc/crates/xgc-render/examples/coast')
+for n in (32768, 24336):
+    folder = root/f'mixed-{n}'
+    w.paired_lighting(folder, a, b, n, surface)
+    w.measure(folder/'long', [b], n, True, 1, surface, long_run=True)
+'@ | python -B -X utf8 - $run
+if ($LASTEXITCODE) { throw '海岸实窗失败' }
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+另起一组，先跑 24,336 体，再跑 32,768 体。把上段的 `mixed-` 改成 `invert-`，调用改为 `w.paired_lighting(folder, b, a, n, surface)` 和 `w.measure(folder/'long', [a], n, True, 1, surface, long_run=True)`。合计十对，配对时始终用新程序相对旧程序的变化。两组分别以同侧短测复核长测，不改动早期短测基准。用 [shadow_regions](engines/shadow_regions.py) 的 `capture` 和 `verify` 核对投影内外误差。
+
+常规候选的单模型保留三档，按前述 `stability.py` 的方法改用新目录和程序数组 `@("$run/grid-nh.exe", "$run/grid-nm.exe")`，只跑第一组。参数去掉 `--frames 500`，使用常规 100 帧，追加 200,000 体的 8 线程档位。
+
+在 Measure 下对常规程序重复上面的同姿态采集。将命令的短测参考改为 `"$run/mixed-$n/grid-nm/samples.jsonl"`。单程序短测只允许相同程序名和摘要、相同设备与材质、完整五轮或更多轮的结果。第一次保持 `--runs 100/8 6000/8 --checkpoint-interval 60`，两次之间插入一次基线 `grid-nh.exe` 的 `--runs 6000/8 --checkpoint-interval 60`，对应短测目录改为 `grid-nh`。第二次对 `grid-nm.exe` 在新目录用 `--runs 6000/8 --checkpoint-interval 120`。本次采集时脚本仅接受多程序对照，先与历史参考比较，增加单程序核验后用同一批采集文件离线重跑。按[同姿态回读](#海岸同姿态回读)重建显示字节。每次采集均核对帧参数、实例、阴影投射体、深度、HDR 和窗口颜色，并检查不同相位的全部画面。历史图与新版差异单独保存。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

@@ -104,6 +104,14 @@ fn smith_visibility(n_dot_v: f32, n_dot_l: f32, alpha: f32) -> f32 {
     return gv * gl;
 }
 
+// 视角余弦同时影响环境、直接光和反射。显式指定乘加次序，
+// 避免同一视角的微小舍入差异在半精度输出处跨越色阶。
+// WGSL 允许设备拆分乘加，实际稳定性仍以相同姿态的实窗读回为准。
+fn view_cosine(n: vec3<f32>, v: vec3<f32>) -> f32 {
+    let xy = fma(n.x, v.x, n.y * v.y);
+    return max(fma(n.z, v.z, xy), 1e-4);
+}
+
 fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - clamp(cos_theta, 0.0, 1.0), 5.0);
 }
@@ -375,7 +383,7 @@ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
         }
         default: {}
     }
-    let n_dot_v = max(dot(normal, to_camera), 1e-4);
+    let n_dot_v = view_cosine(normal, to_camera);
     // 绝缘体的基础反射率 4%；金属的 F0 = 自身反照率（有色镜面反射）。
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let alpha_g = roughness * roughness;

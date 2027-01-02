@@ -50,6 +50,7 @@ import motion_silhouette
 import moving_panels
 import coast_probe
 import coast_fragments
+import coast_dot
 import cascade_views
 import cascade_spans
 import caster_counts
@@ -822,6 +823,408 @@ class GridTests(unittest.TestCase):
             self.assertLess(max(result["spatial"], result["motion"]), 0.05)
             self.assertLessEqual(max(f["peak"] for f in result["frames"]), 16)
             self.assertEqual(result["frames"], groups[("repeat", *cell)]["frames"])
+
+    def check_dot_records(self, tag, n, exe):
+        root = EVIDENCE / "view-dot"
+        def rows(name):
+            return list(map(json.loads, (root/f"{tag}{name}-{n}.jsonl").read_text().splitlines()))
+
+        probe, records, metrics = rows("probe"), rows("dot"), rows("reference")
+        self.assertEqual(len(probe), 2)
+        self.assertEqual(len(metrics), len({s["hashes"][0] for r in records for s in r["states"]}))
+        normal = {row["normal"]: row for row in metrics}
+        transfers = iter(rows("transfers"))
+        before = json.loads((EVIDENCE/f"caster-reuse/repeat-fragments-{n}.jsonl").read_text())
+        views = {r["hashes"][0] for r in before["states"]}
+        self.assertEqual(len(views), 1)
+        names = {method+"-"+mode for method in ("xyz", "xzy", "yxz", "yzx", "zxy", "zyx")
+                 for mode in ("rr", "rf", "fr", "ff")} | {"gpu"}
+        for row in metrics:
+            self.assertIn(row["view"], views)
+            self.assertEqual(row["count"], 1280*720)
+            self.assertEqual(set(row["measures"]), names)
+            for exact, closest, max_error, rms in row["measures"].values():
+                self.assertTrue(0 <= exact <= row["count"] and 0 <= closest <= row["count"])
+                self.assertTrue(0 <= rms <= max_error < 2e-7)
+        for i, (source, record) in enumerate(zip(probe, records, strict=True)):
+            self.assertEqual(source["sha256"], exe)
+            self.assertEqual((record["program"], record["plan"]), (exe, source["plan"]))
+            self.assertLessEqual(set(coast_probe.checkpoint_changes(source)), {"hdr", "rgba"})
+            points = source["checkpoints"]["samples"]
+            self.assertEqual(len(points), (4, 102)[i])
+            states = record["states"]
+            self.assertEqual({k for t, k in record["series"]}, set(range(len(states))))
+            pairs = {}
+            for (t, index), point in zip(record["series"], points, strict=True):
+                self.assertEqual(t, point["frame"])
+                images = tuple(point["hashes"][key] for key in ("hdr", "rgba"))
+                self.assertEqual(tuple(states[index]["hashes"][-2:]), images)
+                pairs.setdefault(images, []).append(t)
+            for pair, times in pairs.items():
+                check = next(transfers)
+                self.assertEqual((check["hdr"], check["rgba"]), pair)
+                self.assertEqual(check["rebuilt"], pair[1])
+                self.assertEqual(check["frames"], times)
+                self.assertEqual(check["mismatches"], [0]*4)
+            for state in states:
+                self.assertEqual(len(state["hashes"]), 5)
+                self.assertEqual(state["changes"], [0]*5)
+                row = normal[state["hashes"][0]]
+                self.assertEqual([(p["x"], p["y"]) for p in state["points"]], coast_fragments.WATCH[n])
+                for point in state["points"]:
+                    result = coast_dot.reference(point)
+                    self.assertEqual(result, {key: point[key] for key in ("ideal", "matching")})
+                    self.assertLessEqual(abs(coast_dot.value(point["dot"])-coast_dot.value(point["ideal"])), 2e-7)
+                    self.assertTrue(all(k in point["matching"] for k, v in row["measures"].items()
+                                        if k != "gpu" and v[0] == row["count"]))
+                    self.assertEqual(point["view"], [coast_dot.bits(p) for p in self.eye_at(before, point)])
+        self.assertIsNone(next(transfers, None))
+        return metrics, records
+
+    @staticmethod
+    def eye_at(before, point):
+        watch = next(p for p in before["states"][0]["watched"] if (p["x"], p["y"]) == (point["x"], point["y"]))
+        return watch["view_x"], watch["view_y"], watch["view_z"]
+
+    def test_same_fragment_normal_and_view_reference(self):
+        root = EVIDENCE / "view-dot"
+        for n in (32768, 24336):
+            metrics, records = self.check_dot_records("", n, "7dca071c964c98de2ef8e0a06478ff93cec01809f78961d4f69169843d41466e")
+            self.assertEqual(len(metrics), 1)
+            baseline = metrics[0]
+            self.assertEqual(baseline["measures"]["xyz-rr"], baseline["measures"]["gpu"])
+            paired = list(map(json.loads, (root/f"paired-{n}.jsonl").read_text().splitlines()))
+            before = json.loads((EVIDENCE/f"caster-reuse/repeat-fragments-{n}.jsonl").read_text())
+            for row, state, path in zip(paired, before["states"], ["xyz-fr", "yxz-ff"][:len(paired)], strict=True):
+                self.assertEqual((row["view"], row["lighting"]), tuple(state["hashes"][:2]))
+                self.assertEqual(row["normal"], baseline["normal"])
+                self.assertEqual(row["count"], baseline["count"])
+                self.assertEqual(row["measures"][path], row["measures"]["gpu"])
+                for k, values in baseline["measures"].items():
+                    if k != "gpu":
+                        self.assertEqual(row["measures"][k][1:], values[1:])
+            delta = json.loads((root/f"probe-delta-{n}.jsonl").read_text())
+            for record in records:
+                for state in record["states"]:
+                    self.assertEqual(state["hashes"][-1], before["states"][0]["hashes"][-1])
+                    self.assertEqual(delta["hashes"], [before["states"][0]["hashes"][-2], state["hashes"][-2]])
+            self.assertEqual(len(delta["pixels"]), {32768: 3, 24336: 6}[n])
+
+    def test_lighting_pair_keeps_separate_strict_image_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            a, b = root/"a", root/"b"
+            a.write_bytes(b"before")
+            b.write_bytes(b"after")
+            order = []
+            invalid = None
+
+            def fake(folder, programs, count, identical, rounds, surface):
+                name = programs[0].stem
+                self.assertEqual((folder.name, count, identical, rounds), (name, 32768, True, 5))
+                for i in range(1, 6):
+                    order.append(name)
+                    if name == "b" and i == 4 and invalid == "adapter":
+                        yield i, name, "other", "maps"
+                    else:
+                        yield i, name, "device", "maps"
+                if invalid == "image" and name == "b":
+                    raise ValueError("末轮画面不符")
+
+            with patch.dict(window_shadows.os.environ, XGC_GRID_LAYOUT="interleaved"), \
+                    patch.object(window_shadows, "_trials", fake), \
+                    patch.object(window_shadows, "surface_digest", return_value="maps"):
+                window_shadows.paired_lighting(root/"good", a, b, 32768, root)
+                self.assertEqual("".join(order), "abbaabbaab")
+                for invalid, reason in (("adapter", "设备"), ("image", "画面")):
+                    with self.assertRaisesRegex(ValueError, reason):
+                        window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
+
+    def test_view_cosine_long_frame_breakdown(self):
+        root = EVIDENCE / "view-dot"
+        for tag, expected in [("long", (464, 1, 901, 895, 12081, 16966, 20051)),
+                              ("invert-long", (508, 0, 899, 893.5, 12147, 17046, 19971))]:
+            header, shots, sample = map(json.loads, (root/f"{tag}-32768.jsonl").read_text().splitlines())
+            times, updates = sample["frame_us"], sample["update_us"]
+            typical, cost = median(times), median(updates)
+            late, fast = [], []
+            for elapsed, update in zip(times, updates, strict=True):
+                (late if elapsed*60 > 1_000_000 else fast).append((elapsed, update))
+            above = sum(2*(u-cost) >= t-typical for t, u in late)
+            parts = [median(u for _, u in rows) for rows in (fast, late)]
+            rest = [median(t-u for t, u in rows) for rows in (fast, late)]
+            self.assertEqual((len(late), above, *parts, *rest, sorted(times)[5993]), expected)
+
+    def test_view_cosine_reversed_pairs(self):
+        root = EVIDENCE/"view-dot"
+        binaries = {"grid-nh": "7eecb07ff37c564f947578f48694f55591e5f7426af77a55f642dd7e17849f65",
+                    "grid-nm": "c67cc4f6dc654c5f24bde8090f94d752b4f0667c3eed4f779d86358b26614717"}
+        for n in (24336, 32768):
+            def rows(tag):
+                return list(map(json.loads, (root/f"{tag}-{n}.jsonl").read_text().splitlines()))
+            order = rows("invert-order")
+            self.assertEqual([(s["round"], s["side"]) for s in order],
+                             [(i, p) for i in range(1, 6) for p in (list(binaries)[::-1] if i%2 else binaries)])
+            for side, label in zip(binaries, ["old", "new"]):
+                ref, shots, *samples = rows(label)
+                meta, image, *data = rows("invert-"+label)
+                self.assertEqual((ref, shots), (meta, image))
+                self.check_shadow_windows(f"view-dot/invert-{label}-{n}", [side], {side: binaries[side]}, n, 5, "coast")
+                for a, b, event in zip(samples, data, [e for e in order if e["side"] == side], strict=True):
+                    self.assertEqual(event["surface_sha256"], meta["surface_sha256"])
+                    self.assertEqual(a["device"], event["device"])
+                    self.assertEqual(a["device"], b["device"])
+                    self.assertEqual(a["shadow_work"], b["shadow_work"])
+            self.check_shadow_windows(f"view-dot/invert-long-{n}", ["grid-nh"],
+                                      {"grid-nh": binaries["grid-nh"]}, n, 1, "coast", frames=6000)
+            coast_trace.verify_replay(root/f"invert-old-{n}.jsonl", root/f"invert-long-{n}.jsonl")
+            self.assertEqual(rows("invert-replay"), [{"changes": {}}])
+
+    def test_view_cosine_real_windows(self):
+        folder = "view-dot"
+        root = EVIDENCE / folder
+        binaries = {"grid-nh": "7eecb07ff37c564f947578f48694f55591e5f7426af77a55f642dd7e17849f65",
+                    "grid-nm": "c67cc4f6dc654c5f24bde8090f94d752b4f0667c3eed4f779d86358b26614717"}
+        for n in (32768, 24336):
+            def rows(name):
+                return list(map(json.loads, (root/f"{name}-{n}.jsonl").read_text().splitlines()))
+
+            previous = None
+            images = {}
+            sides = {}
+            records = rows("order")
+            self.assertEqual([(r["round"], r["side"]) for r in records],
+                             [(i, name) for i in range(1, 6)
+                              for name in (list(binaries) if i % 2 else list(binaries)[::-1])])
+            for tag, name in [("old", "grid-nh"), ("new", "grid-nm"), ("long", "grid-nm")]:
+                path = root / f"{tag}-{n}.jsonl"
+                sides[tag] = path
+                turns, frames = (1, 6000) if tag == "long" else (5, 100)
+                images[tag] = self.check_shadow_windows(f"{folder}/{tag}-{n}", [name],
+                    {name: binaries[name]}, n, turns, "coast", frames=frames)[0]
+                header, *samples = rows(tag)
+                self.assertEqual(header["layout"], "interleaved")
+                for sample in samples:
+                    if "round" not in sample:
+                        continue
+                    self.assertEqual(sample["device"], records[0]["device"])
+                    if tag != "long":
+                        order = next(v for v in records if v["side"] == name and v["round"] == sample["round"])
+                        self.assertEqual(order["device"], sample["device"])
+                        self.assertEqual(order["surface_sha256"], header["surface_sha256"])
+                        previous = previous or sample["shadow_work"]
+                        self.assertEqual(previous, sample["shadow_work"])
+                    window_shadows.check_cascades("interleaved", sample["shadow_work"], n, frames)
+                shadow_regions.verify(path, rows(tag+"-regions")[0])
+            self.assertEqual(rows("old")[1]["errors"], rows("new")[1]["errors"])
+            coast_trace.verify_replay(sides["new"], sides["long"])
+            self.assertEqual(images["new"], images["long"])
+            lighting, replay = rows("delta")
+            self.assertEqual(replay, {"name": "replay", "changes": {}})
+            self.assertEqual(lighting["name"], "lighting")
+            a, b = images["old"], images["new"]
+            self.assertEqual(set(lighting["changes"]), {k for k in a if a[k] != b[k]})
+            for key, change in lighting["changes"].items():
+                self.assertEqual(change["hashes"], [a[key], b[key]])
+                self.assertTrue(change["pixels"])
+                for x, y, channel, old, new in change["pixels"]:
+                    self.assertTrue(0 <= x < 1280 and 0 <= y < 720)
+                    self.assertIn(channel, "RGB")
+                    self.assertEqual(abs(old-new), 1)
+
+    def test_view_cosine_single_program_replay_reference(self):
+        root = EVIDENCE / "view-dot"
+        for n in (32768, 24336):
+            ref = root/f"new-{n}.jsonl"
+            source = root/f"phase-probe-{n}.jsonl"
+            self.assertEqual(coast_probe.compare(source, ref), [(100, 8, [], []), (6000, 8, [], [])])
+            self.assertEqual(coast_probe.compare(root/f"repeat-probe-{n}.jsonl", ref), [(6000, 8, [], [])])
+            with self.assertRaisesRegex(ValueError, "单程序"):
+                coast_probe.compare(source, root/f"old-{n}.jsonl")
+            with self.assertRaisesRegex(ValueError, "单程序"):
+                coast_probe.compare(source, root/f"long-{n}.jsonl")
+            with tempfile.TemporaryDirectory() as tmp:
+                edits = Path(tmp)/"short.jsonl"
+                original = ref.read_text().splitlines()
+                for field, value in (("round", 2), ("device", "other"), ("side", "other"), ("frame_us", [])):
+                    bad = list(map(json.loads, original))
+                    bad[-1][field] = value
+                    edits.write_text("\n".join(map(json.dumps, bad)), encoding="utf8")
+                    with self.assertRaisesRegex(ValueError, "单程序"):
+                        coast_probe.compare(source, edits)
+
+    def test_view_cosine_real_gpu_precision(self):
+        root = EVIDENCE / "view-dot"
+        a, b = map(json.loads, (root/"gpu.jsonl").read_text().splitlines())
+        self.assertEqual(a, b)
+        sample = a["VIEW_COSINE"]
+        self.assertEqual(sample["count"], 65539)
+        self.assertEqual(sample["backend"], "Vulkan")
+        self.assertIn("RTX 2060", sample["gpu"])
+        self.assertTrue(10000 <= sample["floor"] < 55000)
+        self.assertEqual(a["SCHLICK"]["count"], sample["count"])
+        self.assertLessEqual(max(a["SCHLICK"]["maximum"]), 1e-6)
+        for m, e, k in zip(sample["maximum"], sample["rms"], sample["nearest"], strict=True):
+            self.assertTrue(0 < e <= m <= 2e-7 and 0 < k <= sample["count"])
+        points = []
+        for n in (32768, 24336):
+            metrics, records = self.check_dot_records("candidate-", n,
+                "5f598ea18cf625f29846a7510c35d9d8fb16e5aa42a026892d67667a70a6e20f")
+            self.assertEqual(len(metrics), 1)
+            measured = metrics[0]
+            base = json.loads((root/f"reference-{n}.jsonl").read_text())
+            self.assertEqual(measured["view"], base["view"])
+            self.assertEqual(measured["measures"]["gpu"], measured["measures"]["yxz-ff"])
+            self.assertLess(measured["measures"]["gpu"][3], base["measures"]["gpu"][3])
+            actual = json.loads((root/f"repeat-probe-{n}.jsonl").read_text())
+            colors = actual["checkpoints"]["samples"][0]["hashes"]
+            for r in records:
+                for state in r["states"]:
+                    self.assertEqual(state["hashes"][-2:], [colors["hdr"], colors["rgba"]])
+            for path, values in measured["measures"].items():
+                if path != "gpu":
+                    self.assertEqual(values[1:], base["measures"][path][1:])
+            points.extend(records[0]["states"][0]["points"])
+        self.assertEqual(len(points), 3)
+        for point, results in zip(points, sample["points"], strict=True):
+            for bits in results:
+                self.assertLess(abs(coast_dot.value(bits)-coast_dot.value(point["ideal"])), 2e-7)
+
+    def test_view_cosine_legacy_pose_against_prior_hdr(self):
+        folder = EVIDENCE / "view-dot"
+        for n in (24336, 32768):
+            source = folder/f"base-probe-{n}.jsonl"
+            ref = folder/f"old-{n}.jsonl"
+            record = json.loads(source.read_text())
+            self.assertEqual(record["program"], "grid-nh")
+            self.assertEqual(record["checkpoints"]["interval"], 60)
+            samples = record["checkpoints"]["samples"]
+            self.assertEqual(len(samples), 102)
+            changed = coast_probe.checkpoint_changes(record)
+            self.assertLessEqual(set(changed), {"rgba", "hdr"})
+            result, = coast_probe.compare(source, ref)
+            self.assertEqual(result[:2], (6000, 8))
+            self.assertEqual(set(result[2]), {"repeat-"+k for k in changed})
+            self.assertEqual({k: len(v) for k, v in changed.items()},
+                             dict.fromkeys(["hdr", "rgba"], 40 if n == 32768 else 28))
+            self.assertEqual(result[3], ["1024-0", "4096-0", "512-0"] if n == 32768 else [])
+            pairs = {}
+            for s in samples:
+                h = s["hashes"]
+                pairs.setdefault((h["hdr"], h["rgba"]), []).append(s["frame"])
+            prior = list(map(json.loads, (EVIDENCE/f"lighting-phases/ng-{n}.jsonl").read_text().splitlines()))
+            self.assertLessEqual(set(pairs), {(s["hashes"]["hdr"], s["hashes"]["rgba"])
+                                               for row in prior for s in row["checkpoints"]["samples"]})
+            check = folder/f"base-transfers-{n}.jsonl"
+            for row, ((hdr, rgba), frames) in zip(map(json.loads, check.read_text().splitlines()), pairs.items(), strict=True):
+                self.assertEqual((row["hdr"], row["rgba"], row["rebuilt"]), (hdr, rgba, rgba))
+                self.assertEqual(row["frames"], frames)
+                self.assertEqual(row["mismatches"], [0]*4)
+
+    def test_view_cosine_normal_pipeline_repeated_poses(self):
+        root = EVIDENCE / "view-dot"
+        table = EVIDENCE / "rigid-extents/lx-srgb.jsonl"
+        for n, key in ((32768, "1024-0"), (24336, "1024-3")):
+            def rows(tag):
+                return list(map(json.loads, (root/f"{tag}-{n}.jsonl").read_text().splitlines()))
+
+            short = next(s for s in rows("new") if "rgba_sha256" in s)
+            first = None
+            old = list(map(json.loads, (EVIDENCE/f"lighting-phases/ng-{n}.jsonl").read_text().splitlines()))
+            previous = {(s["hashes"]["hdr"], s["hashes"]["rgba"])
+                        for r in old for s in r["checkpoints"]["samples"]}
+            for tag, interval, sizes in (("phase", 60, [4, 102]), ("repeat", 120, [52])):
+                probes, transfers = rows(tag+"-probe"), rows(tag+"-transfers")
+                for i, (r, transfer, checks) in enumerate(zip(probes, transfers, sizes, strict=True)):
+                    self.assertEqual((r["program"], r["sha256"], r["key"]),
+                                     ("grid-nm", "c67cc4f6dc654c5f24bde8090f94d752b4f0667c3eed4f779d86358b26614717", key))
+                    self.assertEqual(r["checkpoints"]["interval"], interval)
+                    self.assertEqual(coast_probe.checkpoint_changes(r), {})
+                    samples = r["checkpoints"]["samples"]
+                    self.assertEqual(len(samples), checks)
+                    self.assertEqual(transfer["frames"], [s["frame"] for s in samples])
+                    self.assertEqual(transfer["transfer_sha256"], hashlib.sha256(table.read_bytes()).hexdigest())
+                    self.assertEqual(transfer["mismatches"], [0]*4)
+                    hashes = samples[0]["hashes"]
+                    first = first or hashes
+                    self.assertEqual(first, hashes)
+                    for plane in ("frame", "instances", "casters", "depth"):
+                        self.assertEqual(hashes[plane], old[0]["planes"][plane][1])
+                    self.assertEqual(transfer["hdr"], hashes["hdr"])
+                    self.assertEqual(transfer["rgba"], hashes["rgba"])
+                    self.assertEqual(transfer["rebuilt"], hashes["rgba"])
+                    self.assertEqual(r["rgba_sha256"], short["rgba_sha256"])
+                    self.assertEqual(rows(f"{tag}-vs-short-{i}"), [dict(plan=r["plan"], changes={})])
+            baseline, = rows("base-probe")
+            series = [s["hashes"] for s in baseline["checkpoints"]["samples"]]
+            self.assertEqual(first, next(h for h in series if h != series[0]))
+            self.assertEqual({(h["hdr"], h["rgba"]) for h in series}, previous)
+            deltas = rows("hdr-delta")
+            self.assertEqual(sorted(len(d["pixels"]) for d in deltas), [0, 26 if n == 32768 else 28])
+            self.assertEqual({(d["hashes"][0], d["display"][0]) for d in deltas}, previous)
+            for d in deltas:
+                self.assertEqual([d["hashes"][1], d["display"][1]], [first["hdr"], first["rgba"]])
+                for x, y, c, bits, values in d["pixels"]:
+                    self.assertTrue(0 <= x < 1280 and 0 <= y < 720)
+                    self.assertIn(c, "RGB")
+                    self.assertEqual(abs(bits[1] - bits[0]), 1)
+                    self.assertEqual(values, list(struct.unpack("<ee", struct.pack("<HH", *bits))))
+
+    def test_view_cosine_single_model_controls(self):
+        binaries = {"grid-nh": "7eecb07ff37c564f947578f48694f55591e5f7426af77a55f642dd7e17849f65",
+                    "grid-nm": "c67cc4f6dc654c5f24bde8090f94d752b4f0667c3eed4f779d86358b26614717"}
+        images = {}
+        for n, workers in [(100000, 1), (175000, 8), (200000, 8)]:
+            meta = self.check_dynamic(f"view-dot/control-{n}", list(binaries), workers, n, images)
+            self.assertEqual(meta["binaries"], binaries)
+            self.assertEqual(meta["default_threads"], workers == 1)
+
+    def test_three_program_single_model_controls(self):
+        folder = "view-dot"
+        root = EVIDENCE / folder
+        binaries = {r["name"]: r for r in map(json.loads, (root/"sections.jsonl").read_text().splitlines())}
+        self.assertEqual(set(binaries), {"grid-ng", "grid-nh", "grid-nk"})
+        self.assertEqual(binaries["grid-nh"]["sections"][".text"], binaries["grid-nk"]["sections"][".text"])
+        self.assertNotEqual(binaries["grid-ng"]["sections"][".text"], binaries["grid-nk"]["sections"][".text"])
+        prior = json.loads((EVIDENCE/"caster-reuse/grid-100000.jsonl").read_text().splitlines()[0])
+        for name, sha in prior["binaries"].items():
+            self.assertEqual(binaries[name]["sha256"], sha)
+        diff = json.loads((root/"headers.jsonl").read_text())
+        self.assertEqual(len(diff["different"]), 9)
+        for key in ("first", "second"):
+            data = diff[key]
+            binary = binaries[data["file"]]
+            self.assertEqual(binary["sha256"], data["sha256"])
+            self.assertEqual([v for _, v in data["timestamps"]], [binary["stamp"]]*4)
+            for pos in diff["different"]:
+                self.assertTrue(any(0 <= pos-start < 4 for start, _ in (*data["timestamps"], data["pdb_age"])))
+        images = {}
+        names = ["grid-nk", "grid-ng", "grid-nh"]
+        for n, threads in ((100000, 1), (175000, 8)):
+            for tag, order in (("grid", names), ("back", names[::-1])):
+                header = self.check_dynamic(f"{folder}/{tag}-{n}", order, threads, n, images,
+                                            short_frames=500, static_frames=500)
+                self.assertEqual(header["binaries"], {k: v["sha256"] for k, v in binaries.items()})
+                self.assertEqual(header["default_threads"], threads == 1)
+
+    def test_view_dot_reference_rounding_and_bad_slots(self):
+        from fractions import Fraction
+        for lo in (1, 2, 0x800000, 0x12345678, 0x3f000001, 0x3f000002):
+            x, y = [Fraction(coast_dot.value(b)) for b in (lo, lo+1)]
+            self.assertEqual(coast_dot.nearest(x), lo)
+            self.assertEqual(coast_dot.nearest(y), lo+1)
+            self.assertEqual(coast_dot.nearest((x+y)/2), lo+lo%2)
+            self.assertEqual(coast_dot.nearest(-(x+y)/2), (lo+lo%2) | 0x80000000)
+        point = dict(normal=[0, 0, coast_dot.bits(1)], view=[0, 0, coast_dot.bits(-1)],
+                     product=[0, 0, coast_dot.bits(-1)], dot=coast_dot.bits(1e-4))
+        self.assertEqual(len(coast_dot.reference(point)["matching"]), 24)
+        with self.assertRaisesRegex(ValueError, "乘积"):
+            coast_dot.reference(dict(point, product=[0, 0, 0]))
+        with self.assertRaisesRegex(ValueError, "越界"):
+            coast_dot.observe(0, 0, bytes(16), bytes(8), bytes(16400), bytes(8), bytes(4))
+        data = struct.pack("<I", 1)+bytes(16396)
+        with self.assertRaisesRegex(ValueError, "通过深度"):
+            coast_dot.observe(0, 0, bytes(16), struct.pack("<II", 1, 3), data, bytes(8), bytes(4))
 
     def test_caster_reuse_tracks_exact_work_for_both_orders(self):
         root = EVIDENCE / "caster-reuse"

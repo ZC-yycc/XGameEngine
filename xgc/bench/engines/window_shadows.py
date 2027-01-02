@@ -1,5 +1,6 @@
 """四级实时阴影实窗，交替比较 Release 程序并逐相位核对空间及帧间误差。"""
 import argparse
+from contextlib import ExitStack, closing
 import hashlib
 import json
 import os
@@ -99,6 +100,39 @@ def filter_pair(meta):
 
 def measure(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
             shadow_filter=False):
+    for _ in _trials(folder, programs, count, identical, rounds, surface, long_run, surface_all, shadow_filter):
+        pass
+
+
+def paired_lighting(folder, before, after, count, surface):
+    """调光照时不同版本有不同的无阴影参考。两边各自保持完整的逐像素门槛，进程交错。"""
+    if before.stem == after.stem or digest(before) == digest(after) or not surface:
+        raise ValueError("需两份不同程序和同一份材质")
+    if os.environ.get("XGC_GRID_LAYOUT") != "interleaved":
+        raise ValueError("需使用交错海岸")
+    folder.mkdir(parents=True)
+    material = surface_digest(surface)
+    device = None
+    with ExitStack() as stack, (folder/"order.jsonl").open("x", encoding="utf8", newline="\n") as out:
+        trials = [stack.enter_context(closing(_trials(folder/p.stem, [p], count, True, 5, surface)))
+                  for p in (before, after)]
+        for r in range(1, 6):
+            for i in ((0, 1) if r % 2 else (1, 0)):
+                step, name, adapter, shader = next(trials[i])
+                if (step != r or name != (before, after)[i].stem or device not in (None, adapter)
+                        or shader != material):
+                    raise ValueError("照明对照程序、轮次、设备或材质不符")
+                device = adapter
+                print(json.dumps(dict(round=step, side=name, device=adapter, surface_sha256=shader),
+                                 separators=(",", ":")), file=out, flush=True)
+        # 推进至两个生成器的末尾，确保各自的最终断言也被执行。
+        for trial in trials:
+            if next(trial, None) is not None:
+                raise ValueError("多出的对照轮次")
+
+
+def _trials(folder, programs, count, identical, rounds, surface, long_run=False, surface_all=False,
+            shadow_filter=False):
     if shadow_filter:
         if (identical or not surface_all or len(programs) != 2 or rounds != 5
                 or os.environ.get("XGC_GRID_LAYOUT") not in ("terraces", "interleaved", "coast")):
@@ -180,6 +214,7 @@ def measure(folder, programs, count, identical, rounds, surface, long_run=False,
                 record(round=r, side=name, frame_us=dt, update_us=update, workers=workers,
                        setup_us=int(data[0].split(",")[0]), draws=sample["draws"],
                        **report, **frame_stats(dt))
+                yield r, name, device, shader
     if identical:
         if any(value != images[base] for value in images.values()):
             raise ValueError("等价改动后 RGBA 输出改变")

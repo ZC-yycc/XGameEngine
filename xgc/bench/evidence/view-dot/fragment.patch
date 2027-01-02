@@ -1,0 +1,204 @@
+--- a/xgc/crates/xgc-render/src/scene_shading.wgsl
++++ b/xgc/crates/xgc-render/src/scene_shading.wgsl
+@@ -334,6 +334,44 @@
+ };
+
++// 专用同次绘制采样，额外的整型颜色附件受和主颜色相同的深度测试。
++struct XgcDiagnostic {
++    @location(0) color: vec4<f32>,
++    @location(1) inputs: vec4<u32>,
++    @location(2) lighting: vec2<u32>,
++};
++struct XgcDotProbe {
++    count: atomic<u32>,
++    entries: array<vec4<u32>, 1024>,
++};
++@group(3) @binding(63) var<storage, read_write> xgc_probes: XgcDotProbe;
++var<private> xgc_diagnostic: XgcDiagnostic;
++var<private> xgc_view: vec3<f32>;
++var<private> xgc_product: vec3<f32>;
++
++@fragment
++fn xgc_diagnostic_fs(input: SceneVsOut) -> XgcDiagnostic {
++    let color = xgc_diagnostic_light(input);
++    xgc_diagnostic.color = color;
++    xgc_diagnostic.lighting.y = bitcast<u32>(color.b);
++    let xy = vec2<u32>(input.position.xy);
++    if (all(xy == vec2<u32>(719u, 150u)) || all(xy == vec2<u32>(1176u, 455u)) || all(xy == vec2<u32>(974u, 658u))) {
++        let id = atomicAdd(&xgc_probes.count, 1u);
++        xgc_diagnostic.lighting.x = id + 1u;
++        if (id < 256u) {
++            xgc_probes.entries[id * 4u] = vec4<u32>(xy, bitcast<u32>(input.position.z), bitcast<u32>(color.b));
++            xgc_probes.entries[id * 4u + 1u] = xgc_diagnostic.inputs;
++            xgc_probes.entries[id * 4u + 2u] = bitcast<vec4<u32>>(vec4<f32>(xgc_view, 0.0));
++            xgc_probes.entries[id * 4u + 3u] = bitcast<vec4<u32>>(vec4<f32>(xgc_product, 0.0));
++        }
++    }
++    return xgc_diagnostic;
++}
++
+ @fragment
+ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
++    return xgc_diagnostic_light(input);
++}
++
++fn xgc_diagnostic_light(input: SceneVsOut) -> vec4<f32> {
+     // 模型带 NORMAL 时使用插值顶点法线，不按视线翻号，
+     // 没导则退回屏幕导数叉积，它的符号是任意的，按"朝向相机"归一才让闭合网格的
+@@ -380,4 +418,7 @@
+     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+     let alpha_g = roughness * roughness;
++    xgc_view = to_camera;
++    xgc_product = normal * to_camera;
++    xgc_diagnostic.inputs = bitcast<vec4<u32>>(vec4<f32>(normal, n_dot_v));
+     // 环境项①把全局 ambient 当作均匀环境辐射，镜面按菲涅尔加权。
+     let f_env = fresnel_schlick(n_dot_v, f0);
+--- a/xgc/crates/xgc-render/src/instanced.rs
++++ b/xgc/crates/xgc-render/src/instanced.rs
+@@ -24,4 +24,5 @@
+ // 实例字节、分组与绑定组仍由绘制线程独占，直到 set_pipeline 才需要等待编译完成。
+ pub(crate) struct InstanceVariants {
++    probe_layout: wgpu::BindGroupLayout,
+     camera_layout: wgpu::BindGroupLayout,
+     instance_layout: wgpu::BindGroupLayout,
+@@ -116,7 +117,18 @@
+             }],
+         });
++        let probe_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
++            label: Some("xgc-dot-probe"),
++            entries: &[wgpu::BindGroupLayoutEntry {
++                binding: 63, visibility: wgpu::ShaderStages::FRAGMENT,
++                ty: wgpu::BindingType::Buffer {
++                    ty: wgpu::BufferBindingType::Storage { read_only: false },
++                    has_dynamic_offset: false, min_binding_size: None,
++                },
++                count: None,
++            }],
++        });
+         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+             label: Some("xgc-instanced-layout"),
+-            bind_group_layouts: &[&camera_layout, &instance_layout, texture_layout],
++            bind_group_layouts: &[&camera_layout, &instance_layout, texture_layout, &probe_layout],
+             push_constant_ranges: &[],
+         });
+@@ -132,4 +144,5 @@
+         Self::from_programs(Arc::new(InstanceVariants {
+             camera_layout,
++            probe_layout,
+             instance_layout,
+             variants: Default::default(),
+@@ -224,5 +237,5 @@
+                 fragment: Some(wgpu::FragmentState {
+                     module: &self.shader,
+-                    entry_point: Some("fs"),
++                    entry_point: Some("xgc_diagnostic_fs"),
+                     compilation_options: compilation_options(),
+                     targets: &[Some(wgpu::ColorTargetState {
+@@ -230,5 +243,5 @@
+                         blend: Some(wgpu::BlendState::REPLACE),
+                         write_mask: wgpu::ColorWrites::ALL,
+-                    })],
++                    }), Some(wgpu::TextureFormat::Rgba32Uint.into()), Some(wgpu::TextureFormat::Rg32Uint.into())],
+                 }),
+                 multiview: None,
+@@ -560,4 +573,30 @@
+                     label: Some("xgc-instanced-encoder"),
+                 });
++        let probes = context.device().create_buffer(&wgpu::BufferDescriptor {
++            label: Some("xgc-dot-probe"),
++            size: 16400,
++            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
++            mapped_at_creation: false,
++        });
++        let probe_binding = context.device().create_bind_group(&wgpu::BindGroupDescriptor {
++            label: Some("xgc-dot-probe"),
++            layout: &pipeline.programs.probe_layout,
++            entries: &[wgpu::BindGroupEntry { binding: 63, resource: probes.as_entire_binding() }],
++        });
++        // 专用交错海岸程序，尺寸和主通道采样数固定。
++        let size = wgpu::Extent3d { width: 1280, height: 720, depth_or_array_layers: 1 };
++        let extra = [wgpu::TextureFormat::Rgba32Uint, wgpu::TextureFormat::Rg32Uint].map(|format| {
++            context.device().create_texture(&wgpu::TextureDescriptor {
++                label: Some("xgc-coast-fragment"), size, mip_level_count: 1, sample_count: 1,
++                dimension: wgpu::TextureDimension::D2, format,
++                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
++                view_formats: &[],
++            })
++        });
++        let planes = extra.each_ref().map(|t| t.create_view(&Default::default()));
++        let side = planes.each_ref().map(|v| Some(wgpu::RenderPassColorAttachment {
++            view: v, resolve_target: None,
++            ops: wgpu::Operations {load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store},
++        }));
+         {
+             let label = "xgc-instanced-pass";
+@@ -571,5 +610,5 @@
+                         store: wgpu::StoreOp::Store,
+                     },
+-                })],
++                }), side[0].clone(), side[1].clone()],
+                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                     view: depth,
+@@ -602,4 +641,5 @@
+                 pass.set_vertex_buffer(3, request.indices.slice());
+                 pass.set_bind_group(2, &mesh.texture_group, &[]);
++                pass.set_bind_group(3, &probe_binding, &[]);
+                 if let Some(indices) = &mesh.index_buffer {
+                     indices.bind(&mut pass);
+@@ -612,4 +652,47 @@
+         {
+             context.submit_pass("main", encoder.finish());
++            if request.markers.probe_frame.is_some() {
++                use std::io::Write;
++                let mut names = Vec::new();
++                let dir = std::path::PathBuf::from(std::env::var_os("GRID_DIR").unwrap());
++                for ((texture, count), tag) in extra.iter().zip([16, 8]).zip(["inputs", "lighting"]) {
++                    let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
++                        label: Some("xgc-coast-fragment"),
++                        size: u64::from(size.width*size.height*count),
++                        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
++                        mapped_at_creation: false,
++                    });
++                    let mut copy = context.device().create_command_encoder(&Default::default());
++                    copy.copy_texture_to_buffer(texture.as_image_copy(), wgpu::ImageCopyBuffer {
++                        buffer: &buffer, layout: wgpu::ImageDataLayout {
++                            offset: 0, bytes_per_row: Some(size.width * count), rows_per_image: Some(size.height),
++                        },
++                    }, size);
++                    context.queue().submit(Some(copy.finish()));
++                    let data = context.map_readback(&buffer)?;
++                    let name = format!("{}.{tag}", xgc_asset::content_digest(&data));
++                    if !dir.join(&name).exists() {
++                        std::fs::write(dir.join(&name), &*data).unwrap();
++                    }
++                    names.push(name);
++                }
++                let staging = context.device().create_buffer(&wgpu::BufferDescriptor {
++                    label: Some("xgc-dot-staging"), size: 16400,
++                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
++                    mapped_at_creation: false,
++                });
++                let mut read = context.device().create_command_encoder(&Default::default());
++                read.copy_buffer_to_buffer(&probes, 0, &staging, 0, 16400);
++                context.queue().submit(Some(read.finish()));
++                let data = context.map_readback(&staging)?;
++                let name = format!("{}.dot", xgc_asset::content_digest(&data));
++                if !dir.join(&name).exists() {
++                    std::fs::write(dir.join(&name), &*data).unwrap();
++                }
++                names.push(name);
++                let mut log = std::fs::OpenOptions::new().create(true).append(true)
++                    .open(dir.join("fragments.txt")).unwrap();
++                writeln!(log,"{} {} {}",names[0],names[1],names[2]).unwrap();
++            }
+         }
+         Ok(prepared.len())
+--- a/xgc/crates/xgc-render/src/renderer/markers.rs
++++ b/xgc/crates/xgc-render/src/renderer/markers.rs
+@@ -26,5 +26,5 @@
+ #[derive(Default)]
+ pub(crate) struct CpuMarkers {
+-    pub(super) probe_frame: Option<Vec<u8>>,
++    pub(crate) probe_frame: Option<Vec<u8>>,
+     pub(crate) upload_bytes: usize,
+     pub(crate) rebuilt_items: usize,
