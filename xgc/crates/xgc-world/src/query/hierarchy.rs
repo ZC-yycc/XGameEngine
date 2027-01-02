@@ -5,7 +5,8 @@ use crate::{Component, GlobalTransform, Parent, Transform, World};
 #[derive(Default)]
 pub(crate) struct RootTransforms {
     epoch: Option<u64>,
-    order: Vec<EntityKey>,
+    // 持久 ID 递增、元数据槽位顺排或倒排的闭区间。层级拓扑变化时重新生成。
+    order: Vec<(u32, u32)>,
     versions: Vec<u64>,
 }
 
@@ -117,10 +118,26 @@ impl World {
                     .get(&GlobalTransform::ID)
                     .is_some_and(|column| column.as_any().is::<Vec<GlobalTransform>>())
                 {
-                    order.extend_from_slice(&arch.entities);
+                    for &key in &arch.entities {
+                        let index = key.index();
+                        let meta = &self.metas[index as usize];
+                        debug_assert!(meta.alive && meta.generation == key.generation());
+                        // 两个编号必须同时相邻。仅凭槽位连续，另一个原型的持久 ID 可能夹在中间。
+                        if let Some((_, last)) = order.last_mut() {
+                            // 每个活槽位只出现一次，邻接序列不可能中途折返。
+                            if last.abs_diff(index) == 1
+                                && self.metas[*last as usize].id.raw().checked_add(1)
+                                    == Some(meta.id.raw())
+                            {
+                                *last = index;
+                                continue;
+                            }
+                        }
+                        order.push((index, index));
+                    }
                 }
             }
-            order.sort_unstable_by_key(|key| self.metas[key.index() as usize].id);
+            order.sort_unstable_by_key(|&(first, _)| self.metas[first as usize].id);
             self.roots.epoch = Some(self.hierarchy_epoch);
             self.roots.versions.resize(self.archetypes.len(), 0);
         }
@@ -152,11 +169,22 @@ impl World {
             }
             *last = columns.stamp();
         }
-        for key in &self.roots.order {
-            let meta = &mut self.metas[key.index() as usize];
-            debug_assert!(meta.alive && meta.generation == key.generation());
+        let mut write_revision = |meta: &mut crate::EntityMeta| {
             self.revision += 3;
             meta.revision = self.revision;
+        };
+        for &(first, last) in &self.roots.order {
+            if first <= last {
+                self.metas[first as usize..=last as usize]
+                    .iter_mut()
+                    .for_each(&mut write_revision);
+            } else {
+                // 释放列表后进先出，换区重新分配常产生一整段逆序槽位。
+                self.metas[last as usize..=first as usize]
+                    .iter_mut()
+                    .rev()
+                    .for_each(&mut write_revision);
+            }
         }
         true
     }
@@ -357,6 +385,69 @@ mod tests {
             world.get::<GlobalTransform>(keys[0]).unwrap().rotation[2].to_bits(),
             0
         );
+    }
+
+    #[test]
+    fn adjacent_slots_with_an_intervening_id_must_remain_separate() {
+        let mut world = World::new();
+        let a = world.spawn((GlobalTransform::default(),));
+        let spare = world.spawn((Transform::default(),));
+        let b = world.spawn((Transform::default(), GlobalTransform::default()));
+        assert!(world.despawn(spare));
+        let c = world.spawn((GlobalTransform::default(),));
+        assert_eq!(a.index() + 1, c.index());
+        assert_eq!(c.index() + 1, b.index());
+        let start = world.revision();
+        assert!(world.try_write_root_globals());
+        for (key, delta) in [(a, 3), (b, 6), (c, 9)] {
+            let id = world.entity(key).unwrap();
+            assert_eq!(world.entity_revision(id), Some(start + delta));
+        }
+    }
+
+    #[test]
+    fn root_revisions_follow_ids_across_gaps_and_reused_slots() {
+        let mut world = World::new();
+        let mut keys: Vec<_> = (0..12)
+            .map(|i| {
+                if i % 3 == 0 {
+                    world.spawn((GlobalTransform::default(),))
+                } else {
+                    world.spawn((Transform::default(), GlobalTransform::default()))
+                }
+            })
+            .collect();
+        let verify = |world: &mut World, ordered: &[EntityKey]| {
+            let start = world.revision();
+            assert!(world.try_write_root_globals());
+            for (i, &key) in ordered.iter().enumerate() {
+                let id = world.entity(key).unwrap();
+                assert_eq!(world.entity_revision(id), Some(start + 3 * (i as u64 + 1)));
+            }
+            assert_eq!(world.revision(), start + 3 * ordered.len() as u64);
+        };
+        verify(&mut world, &keys);
+        let first = keys.remove(2);
+        let second = keys.remove(6);
+        let last = keys.pop().unwrap();
+        for key in [first, second, last] {
+            assert!(world.despawn(key));
+        }
+        verify(&mut world, &keys);
+        let skipped = world.spawn((Transform::default(),));
+        let untouched = world.revision();
+        assert_eq!(skipped.index(), last.index());
+        for old in [second, first] {
+            let key = world.spawn((GlobalTransform::default(),));
+            assert_eq!(key.index(), old.index());
+            assert_ne!(key, old);
+            assert!(world.entity(old).is_none());
+            keys.push(key);
+        }
+        verify(&mut world, &keys);
+        verify(&mut world, &keys);
+        let id = world.entity(skipped).unwrap();
+        assert_eq!(world.entity_revision(id), Some(untouched));
     }
 
     #[test]

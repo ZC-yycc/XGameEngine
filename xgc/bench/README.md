@@ -2007,6 +2007,79 @@ python -B -X utf8 "$eng/test_grid.py" GridTests.test_cascade_journey_visibility 
 
 `counts` 计像素，`energy` 累计三个通道的绝对码值差。行按墙面有挡、墙面无遮挡、刚体有挡、刚体无遮挡、背光面、未命中排列。列为变暗、变亮、同时有增有减。`largest` 是最大通道差第一次出现处的横坐标、纵坐标、行号和列号，均从零起算，完全相同的帧记为空。
 
+## 无父链修订号与墙面覆盖
+
+[测量结论](../../Docs/决策记录.md#无父链修订号与墙面覆盖) · [逐步和逐帧记录](evidence/root-slots/) · [层级负载](../crates/xgc-sim/tests/hierarchy_grid.rs) · [独立进程采集](engines/root_slots.py) · [墙面采样](../crates/xgc-player/examples/grid_bench/visibility.rs)
+
+从仓库根执行。按[同机互斥](../../tools/README.md#同机验证互斥)分开读取数据、构建和计时。确保没有继承上轮的 `XGC_GRID_*` 变量。用 `$dir` 表示临时空目录，`$eng` 为 `xgc/bench/engines`。每条命令成功再继续。基线从 `9bac053` 构建，仅把本轮 `hierarchy_grid.rs` 测量夹具带入其独立工作树。两边均运行以下 Cpu 构建。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked --release -p xgc-sim --test hierarchy_grid --no-run
+cargo build --manifest-path xgc/Cargo.toml --locked --release -p xgc-player --example grid_bench
+```
+
+**层级。** 两次构建的测试可执行程序另存为 `root-oc.exe` 与 `root-of.exe`。首次独立测量基线三次，再各做一次正序、反序的五对交替。两组中每轮只运行一次各自的 Release 进程。首帧用首次调用的墙钟耗时，含拓扑重建。稳态预热 24 步，采 100 步，只有 `HierarchySystem::run` 计入耗时。逐步检查稳态零分配、相机、网格位置与修订总量，最后逐实体检查修订号、跳过的槽位和状态哈希。七档顺序见 [CASES](engines/root_slots.py)，并覆盖含空隙及反序复用的槽位。五对中途实验见 `paired.jsonl` 和 `packed.jsonl`，只归档原始数据和诊断结论。
+
+```powershell
+$old = "$dir/root-oc.exe"
+$new = "$dir/root-of.exe"
+python -B -X utf8 "$eng/root_slots.py" "$dir/before.jsonl" $old
+python -B -X utf8 "$eng/root_slots.py" "$dir/ranges.jsonl" $old $new
+python -B -X utf8 "$eng/root_slots.py" "$dir/reverse.jsonl" $old $new --reverse
+```
+
+**实窗。** 两次构建的 `grid_bench` 分别另存为 `grid-oc.exe` 和 `grid-od.exe`。与层级计时一样使用 Measure 独占。两份程序都关闭附加几何检查和分段标记。单模型除了预热 24 帧，17.5 万体每轮采 1,000 帧，其他档每轮采 100 帧。每组最后一份程序另跑 6,000 帧。海岸交错横移和转向均启用项目材质，短测比较每档两版全部固定相位图和投射量，长测核对短测重叠部分。
+
+```powershell
+$a = "$dir/grid-oc.exe"
+$b = "$dir/grid-od.exe"
+foreach ($test in 'grid','back') {
+    $pair = if ($test -eq 'grid') { $a, $b } else { $b, $a }
+    python -B -X utf8 "$eng/stability.py" "$dir/$test-100000" @pair --count 100000
+    python -B -X utf8 "$eng/stability.py" "$dir/$test-175000" @pair --count 175000 --frames 1000 --threads 8
+}
+foreach ($n in 200000,250000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/grid-$n" $a $b --count $n --threads 8
+}
+python -B -X utf8 "$eng/stability.py" "$dir/back-200000" $b $a --count 200000 --threads 8
+python -B -X utf8 "$eng/stability.py" "$dir/single-grid-oc" $a --count 100000
+python -B -X utf8 "$eng/stability.py" "$dir/single-grid-od" $b --count 100000
+$surface = 'xgc/crates/xgc-render/examples/coast'
+foreach ($n in 24336,32768) {
+    foreach ($layout in 'interleaved','turn') {
+        $env:XGC_GRID_LAYOUT = $layout
+        $path = "$dir/$layout-$n"
+        python -B -X utf8 "$eng/window_shadows.py" $path $a $b --count $n --identical --surface-all --surface $surface --extent 1920x1080
+        python -B -X utf8 "$eng/window_shadows.py" "$path-long" $b --count $n --identical --long --surface $surface --extent 1920x1080
+    }
+}
+foreach ($layout in 'interleaved','turn') {
+    $env:XGC_GRID_LAYOUT = $layout
+    $path = "$dir/back-$layout-32768"
+    python -B -X utf8 "$eng/window_shadows.py" $path $b $a --count 32768 --identical --surface-all --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/window_shadows.py" "$path-long" $a --count 32768 --identical --long --surface $surface --extent 1920x1080
+}
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($file in $a,$b) {
+    $name = [IO.Path]::GetFileNameWithoutExtension($file)
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/stages-$name" $file --count 32768 --surface $surface --extent 1920x1080 --shadows --thread --long
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+先跑 24,336 体，再跑 32,768 体，每档先横移、后转向。32,768 体追加交换首发顺序的两组和原版长测。两版长测逐帧比较阴影工作量，转向再比较相机剔除。短测对应长测前 124 帧和末尾 16 个固定姿态。最后对横移压力档另采原版和候选的调用线程与阴影分段，保留各自的 `profile.jsonl`，分段结果单列。
+
+十万体两个独立单程序批次用来反转长测顺序，短轮单列，不混入十对。另在独立的 Measure 组按[千帧分段命令](#转向遮挡与千帧慢帧)替换为本轮的 `$a`、`$b`，只测 17.5 万体。每版五次，每次 1,000 帧。帧时与正式窗口分开，保留 `trace-order.jsonl`、墙钟、调用线程周期和上传字节数。
+
+**墙面。** 按[转向遮挡与千帧慢帧](#转向遮挡与千帧慢帧)的 Window 步骤，保留最初 `4ab180d` 的两档旧图作为 `--reference`，改用这次的 `grid-od.exe` 读回并执行 `depth_images.py`。同一分辨率和轨迹下，逐帧画面及中心点分类必须与 `9bac053` 一致。只对中心在接影墙且 RGB 有差异的像素增采 16 点。两个轴取像素内的 1/8、3/8、5/8、7/8。中心有挡、未挡两行和原有三种方向分别统计，`wall_counts` 和 `wall_energy` 的最后一维有 18 档。0 至 16 表示全部样点均在向光墙面时的遮挡数。只要有样点落到其他表面、背面或背景，就归入第 17 档。独立读回不供计时。
+
+```powershell
+foreach ($n in 24336,32768) {
+    python -B -X utf8 -c "import sys,pathlib;sys.path.insert(0,'xgc/bench/engines');import coast_turn;print(coast_turn.wall_coverage(*map(pathlib.Path,sys.argv[1:])))" "$dir/rays-$n/visibility.jsonl" "xgc/bench/evidence/cascade-journey/rays-$n.jsonl"
+}
+python -B -X utf8 "$eng/test_grid.py" GridTests.test_root_slot_timings_and_versions GridTests.test_root_slot_windows GridTests.test_root_slot_coast_stages GridTests.test_wall_coverage_matches_changed_pixels
+```
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

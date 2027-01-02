@@ -268,6 +268,27 @@ fn classify(ray: Ray, scene: &Tree<Body>, models: &[MeshTree], light: V) -> usiz
     2 * usize::from(!receiver.wall) + usize::from(lit)
 }
 
+// 只对中心在接影墙上的变化像素做额外采样。前 17 档为同一墙面被挡 0..=16 次，
+// 第 18 档有样点落到前景、背面或背景，不能将其归结为墙面本身的误差。
+fn wall_coverage(mut sample: impl FnMut(f64, f64) -> usize) -> usize {
+    let mut shaded = 0;
+    let mut boundary = false;
+    for j in 0..4 {
+        for i in 0..4 {
+            match sample((2 * i + 1) as f64 / 8., (2 * j + 1) as f64 / 8.) {
+                0 => shaded += 1,
+                1 => {}
+                _ => boundary = true,
+            }
+        }
+    }
+    if boundary {
+        17
+    } else {
+        shaded
+    }
+}
+
 pub(super) struct Visibility {
     models: [MeshTree; 3],
     previous: PathBuf,
@@ -298,6 +319,8 @@ impl Visibility {
         let light = lights[0].direction.map(|x| -f64::from(x));
         let mut counts = [[0u64; 3]; 6];
         let mut energy = counts;
+        let mut wall_counts = [[[0u64; 18]; 3]; 2];
+        let mut wall_energy = wall_counts;
         let mut largest = None;
         let mut peak = 0u8;
         let mut scene = None;
@@ -308,21 +331,20 @@ impl Visibility {
             assert_eq!(a[3], b[3]);
             let x = pixel % W;
             let y = pixel / W;
-            let clip = [
-                (2 * x + 1) as f64 / W as f64 - 1.,
-                1. - (2 * y + 1) as f64 / H as f64,
-                0.5,
-            ];
-            let ray = Ray {
-                origin,
-                dir: sub(transform(&inverse, clip, 1.), origin),
+            let bodies = scene.get_or_insert_with(|| objects(world));
+            let query = |u: f64, v: f64| {
+                let clip = [
+                    2. * (x as f64 + u) / W as f64 - 1.,
+                    1. - 2. * (y as f64 + v) / H as f64,
+                    0.5,
+                ];
+                let ray = Ray {
+                    origin,
+                    dir: sub(transform(&inverse, clip, 1.), origin),
+                };
+                classify(ray, bodies, &self.models, light)
             };
-            let class = classify(
-                ray,
-                scene.get_or_insert_with(|| objects(world)),
-                &self.models,
-                light,
-            );
+            let class = query(0.5, 0.5);
             let darker = (0..3).any(|c| b[c] < a[c]);
             let brighter = (0..3).any(|c| b[c] > a[c]);
             let kind = if darker && brighter {
@@ -330,17 +352,27 @@ impl Visibility {
             } else {
                 usize::from(brighter)
             };
-            counts[class][kind] += 1;
+            let mut total = 0;
             for channel in 0..3 {
                 let delta = a[channel].abs_diff(b[channel]);
-                energy[class][kind] += u64::from(delta);
+                total += u64::from(delta);
                 if delta > peak {
                     peak = delta;
                     largest = Some([x, y, class, kind]);
                 }
             }
+            counts[class][kind] += 1;
+            energy[class][kind] += total;
+            if class < 2 {
+                let bucket = wall_coverage(query);
+                wall_counts[class][kind][bucket] += 1;
+                wall_energy[class][kind][bucket] += total;
+            }
         }
-        let record = serde_json::json!({"step":step,"counts":counts,"energy":energy,"largest":largest,"peak":peak});
+        let record = serde_json::json!({
+            "step":step, "counts":counts, "energy":energy, "largest":largest, "peak":peak,
+            "wall_counts":wall_counts, "wall_energy":wall_energy,
+        });
         writeln!(self.out, "{record}").unwrap();
         self.out.flush().unwrap();
     }
@@ -388,6 +420,27 @@ mod tests {
                 ..ray
             };
             assert_eq!(classify(miss, &scene, &models, [0., 0., 1.]), 5);
+        }
+    }
+
+    #[test]
+    fn wall_samples_separate_partial_shadow_and_object_boundaries() {
+        let mut positions = Vec::new();
+        let partial = wall_coverage(|x, y| {
+            positions.push((x, y));
+            usize::from(x >= 0.5 || y >= 0.75)
+        });
+        assert_eq!(partial, 6);
+        assert_eq!(positions.len(), 16);
+        assert_eq!(positions[0], (0.125, 0.125));
+        assert_eq!(positions[15], (0.875, 0.875));
+        assert_eq!(wall_coverage(|_, _| 0), 16);
+        assert_eq!(wall_coverage(|_, _| 1), 0);
+        for other in 2..6 {
+            assert_eq!(
+                wall_coverage(|x, y| if x + y > 1.6 { other } else { 1 }),
+                17
+            );
         }
     }
 

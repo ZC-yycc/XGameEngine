@@ -15,6 +15,7 @@ import cell_packages
 import cell_route
 import cell_town
 import frame_phases
+import root_slots
 import instance_replay
 import receiver
 import depth_images
@@ -1100,6 +1101,150 @@ class GridTests(unittest.TestCase):
     DEPTH_PROGRAMS = {"grid-oa": "df5f2f588fb797d9a2b677bceb6e1a26bcbb485ea00c0160abd149983684abf4",
                       "grid-ob": "6323eb0eabf4a87c8b22f2d2e01b3d4f548244337b12b3db74e25274d184c0a6"}
 
+    def test_root_slot_timings_and_versions(self):
+        root = EVIDENCE / "root-slots"
+        hashes = {"root-oc": "45b5fc08418bed92be0b67bcfaf41027ef5d52129d1b71afa22a056c3277d2e7",
+                  "root-od": "419461bf9a4b5448335943b69e188ccd26ce3a3047c6297e963a25808137571f",
+                  "root-oe": "5ba3e1235cad7953f2cdf71a3554cb903e81aa8ed524de2c86b38ba8f7b3d918",
+                  "root-of": "ec22dce14bd2529d8624f469297988d856d046cbd1c5706bdbddac5af47b98a4"}
+        base = {"root-oc": hashes["root-oc"]}
+        first = root_slots.verify(root / "before.jsonl", base)["root-oc"][0]
+        reference = [r["world"] for r in first]
+        for file, name in (("paired", "root-od"), ("packed", "root-oe"), ("ranges", "root-of"),
+                           ("reverse", "root-of")):
+            programs = {**base, name: hashes[name]}
+            if file == "reverse":
+                programs = dict(reversed(list(programs.items())))
+            root_slots.verify(root/f"{file}.jsonl", programs, reference)
+
+        raw = (root/"before.jsonl").read_text().splitlines()
+        lines = ["grid count={count} moving={moving} gap={gap} reuse={reuse} changes={changes} "
+                 "hash={world} cold={cold} ns={ns}".format(**r).lower() for r in first]
+        self.assertEqual(root_slots.parse("\n".join(lines)), first)
+        with self.assertRaises(ValueError):
+            root_slots.parse("\n".join(lines[1:]))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"wrong.jsonl"
+            for field, value in (("world", "f"*16), ("ns", [1]*99), ("changes", 3), ("reuse", True)):
+                wrong = json.loads(raw[0])
+                wrong["cases"][0][field] = value
+                path.write_text("\n".join([json.dumps(wrong), *raw[1:]]), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    root_slots.verify(path, base, reference)
+            for bad in (raw[1:], raw[::-1]):
+                path.write_text("\n".join(bad), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    root_slots.verify(path, base, reference)
+
+    def test_root_slot_windows(self):
+        folder = "root-slots"
+        programs = {"grid-oc": "f8ae6765fdeb539528cae2f01b1ceecee300acc21dd43488b864d0ef592b38d7",
+                    "grid-od": "905a42f378b501131a8a37eba2d6188da4a7e4200d1030511f1068c7c0526627"}
+        images = {}
+        for n in (100000, 175000, 200000, 250000):
+            for reverse in ([False, True] if n in (100000, 175000, 200000) else [False]):
+                tag = ("back" if reverse else "grid") + f"-{n}"
+                names = list(programs)[::-1 if reverse else 1]
+                frames = 1000 if n == 175000 else 100
+                h = self.check_dynamic(f"{folder}/{tag}", names, 1 if n == 100000 else 8, n, images,
+                                       short_frames=frames, static_frames=frames)
+                self.assertEqual(h["binaries"], programs)
+                self.assertEqual(h["default_threads"], n == 100000)
+                self.assertEqual(h["percentile"], 99)
+                path = EVIDENCE / folder / f"{tag}.jsonl"
+                target = [r for r in map(json.loads, path.read_text().splitlines())
+                          if r.get("case") == f"{n}-1"]
+                self.assertEqual(len(target), 11)
+                for row in target:
+                    self.assertTrue(row["passed"])
+                    self.assertEqual(row["late"], 0)
+        for name, sha in programs.items():
+            head = self.check_dynamic(f"{folder}/single-{name}", [name], 1, 100000, images)
+            self.assertEqual(head["binaries"], {name: sha})
+            self.assertTrue(head["default_threads"])
+        first = EVIDENCE / folder / "grid-175000.jsonl"
+        devices = {r["device"] for r in map(json.loads, first.read_text().splitlines()) if "device" in r}
+        self.assertEqual(len(devices), 1)
+        self.check_thousand_traces(EVIDENCE / folder, programs, images, devices)
+        for layout in ("interleaved", "turn"):
+            for n in (32768, 24336):
+                tag = f"{folder}/{layout}-{n}"
+                batches = [(tag, list(programs))]
+                if n == 32768:
+                    batches.append((f"{folder}/back-{layout}-{n}", list(reversed(programs))))
+                fields = ["shadow_work", "camera_culled"] if layout == "turn" else ["shadow_work"]
+                poses = reference = None
+                for batch, names in batches:
+                    pair = self.check_shadow_windows(batch, names, programs, n, 5, "coast", surface_all=True)
+                    last = names[-1]
+                    self.assertEqual(pair, self.check_shadow_windows(batch+"-long", [last],
+                                     {last: programs[last]}, n, 1, "coast", frames=6000))
+                    short = list(map(json.loads, (EVIDENCE/f"{batch}.jsonl").read_text().splitlines()))
+                    long = list(map(json.loads, (EVIDENCE/f"{batch}-long.jsonl").read_text().splitlines()))
+                    for head in (short[0], long[0]):
+                        self.assertEqual((head["extent"], head["layout"]), ("1920x1080", layout))
+                    if reference is None:
+                        poses, reference = pair, long[-1]
+                        window_shadows.check_cascades(layout, reference["shadow_work"], n, 6000)
+                        if layout == "turn":
+                            window_shadows.check_camera(reference["camera_culled"], n, 6000)
+                    self.assertEqual(poses, pair)
+                    self.assertEqual(long[-1]["device"], reference["device"])
+                    for field in fields:
+                        self.assertEqual(long[-1][field], reference[field])
+                    for row in short:
+                        if "round" not in row:
+                            continue
+                        self.assertEqual(row["device"], reference["device"])
+                        for field in fields:
+                            self.assertEqual(row[field], reference[field][:124] + reference[field][-16:])
+
+    def test_root_slot_coast_stages(self):
+        folder = "root-slots"
+        root = EVIDENCE / folder
+        short = root / "interleaved-32768.jsonl"
+        header = json.loads(short.read_text().splitlines()[0])
+        ref = json.loads((root/"interleaved-32768-long.jsonl").read_text().splitlines()[-1])
+        for name, digest in header["binaries"].items():
+            tag = f"stages-{name}"
+            source = root/f"{tag}.jsonl"
+            self.check_shadow_windows(f"{folder}/{tag}", [name], {name: digest}, 32768,
+                                      1, "coast", frames=6000)
+            late = coast_trace.verify_replay(short, source)
+            sample = json.loads(source.read_text().splitlines()[-1])
+            self.assertEqual(sample["shadow_work"], ref["shadow_work"])
+            self.assertEqual(sum(late), sample["late"])
+            self.assertEqual(len(coast_trace.thread_samples(source)[name]), 6000)
+
+    def test_wall_coverage_matches_changed_pixels(self):
+        root = EVIDENCE / "root-slots"
+        previous = EVIDENCE / "cascade-journey"
+        for n in (32768, 24336):
+            poses = json.loads((root/f"poses-{n}.jsonl").read_text())
+            reference = json.loads((previous/f"poses-{n}.jsonl").read_text())
+            self.assertEqual(poses, dict(reference, side="grid-od", binary="905a42f378b501131a8a37eba2d6188da4a7e4200d1030511f1068c7c0526627"))
+            proof, center = root/f"rays-{n}.jsonl", previous/f"rays-{n}.jsonl"
+            coast_turn.verify_visibility(proof, EVIDENCE/f"caster-depth/images-{n}.jsonl")
+            totals = coast_turn.wall_coverage(proof, center)
+            values = totals["counts"][1][0]
+            self.assertEqual([values[0], sum(values[1:16]), values[16], values[17]],
+                             [210, 1875, 12, 1218] if n == 32768 else [148, 2174, 17, 1198])
+            self.assertEqual(totals["energy"][1][0][0], 63777 if n == 32768 else 34374)
+            rows = list(map(json.loads, proof.read_text().splitlines()))
+            i = next(k for k, r in enumerate(rows) if sum(r["wall_counts"][1][0]))
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/"wrong.jsonl"
+                row = rows[i]
+                for field in ("step", "wall_counts", "wall_energy"):
+                    bad = json.loads(json.dumps(row))
+                    if field == "step":
+                        bad[field] += 1
+                    else:
+                        bad[field][1][0][0] += 1
+                    path.write_text("\n".join(map(json.dumps, [*rows[:i], bad, *rows[i+1:]])), encoding="utf8")
+                    with self.assertRaises(ValueError):
+                        coast_turn.wall_coverage(path, center)
+
     def test_cascade_journey_thousand_frames(self):
         root = EVIDENCE / "cascade-journey"
         programs = self.DEPTH_PROGRAMS
@@ -1120,6 +1265,9 @@ class GridTests(unittest.TestCase):
         self.assertEqual(len(devices), 1)
         self.assertEqual(target["grid-ob"], [6861, 8169, 6706, 6972, 7526, 6747, 6848, 6733, 7075, 7088, 6908])
         self.assertEqual(target["grid-oa"], [6816, 6680, 7242, 7119, 6846, 7396, 7160, 6689, 7261, 7046, 6798])
+        self.check_thousand_traces(root, programs, images, devices)
+
+    def check_thousand_traces(self, root, programs, images, devices):
         order = []
         for i in range(1, 6):
             for name in list(programs)[::1 if i % 2 else -1]:

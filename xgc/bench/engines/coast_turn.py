@@ -128,6 +128,32 @@ def verify_visibility(proof, diff):
             raise ValueError("相同帧不应有峰值位置")
     return totals
 
+
+def wall_coverage(proof, center):
+    """同一墙面 4×4 覆盖直方图。最后一档保留打到其他表面的样点，不折算成亮暗。"""
+    current = list(map(json.loads, proof.read_text().splitlines()))
+    earlier = list(map(json.loads, center.read_text().splitlines()))
+    if len(earlier) != 240:
+        raise ValueError("缺少原来的中心样点")
+    sums = {name: [[[0]*18 for _ in range(3)] for _ in range(2)] for name in ("counts", "energy")}
+    for i, (frame, old) in enumerate(zip(current, earlier, strict=True)):
+        if i != old["step"] or any(frame[k] != v for k, v in old.items()):
+            raise ValueError("中心命中、差分或相机步号变化")
+        for key, total in sums.items():
+            matrix = frame["wall_" + key]
+            for row, expected, bins in zip(matrix, old[key][:2], total, strict=True):
+                for values, amount, dest in zip(row, expected, bins, strict=True):
+                    if (len(values) != 18 or any(type(x) is not int or x < 0 for x in values)
+                            or sum(values) != amount):
+                        raise ValueError("墙面覆盖统计与中心样点不符")
+                    for j, v in enumerate(values):
+                        dest[j] += v
+        for counts, energy in zip(frame["wall_counts"], frame["wall_energy"], strict=True):
+            for pixels, differences in zip(counts, energy, strict=True):
+                if any(not n <= d <= n*3*old["peak"] for n, d in zip(pixels, differences, strict=True)):
+                    raise ValueError("墙面分档通道差超出范围")
+    return sums
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
