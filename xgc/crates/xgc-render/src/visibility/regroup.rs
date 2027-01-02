@@ -1,4 +1,4 @@
-//! 刚体更新和分组共用一次任务分发。上帧边界只用于切任务，拼接时复核当前盒子。
+//! 刚体更新时边算盒子边分组。上帧边界只用于切任务，拼接时复核当前盒子。
 use super::{Bounds, Cluster, Visibility, GROUP_SIZE};
 use crate::workers::CHUNK;
 use std::ops::Range;
@@ -7,21 +7,34 @@ use std::ops::Range;
 pub(crate) struct Block {
     pub(crate) rows: Range<usize>,
     groups: Vec<Cluster>,
-    boxes: Vec<Option<Bounds>>,
+    serial: Vec<Option<Bounds>>,
 }
 
 impl Block {
-    pub(crate) fn build(&mut self, write: impl FnOnce(Range<usize>, &mut [Option<Bounds>])) {
-        // 先顺序刷新整块，再按槽位合并。写矩阵的循环不依赖前一行的分组状态。
-        self.boxes.resize(self.rows.len(), None);
-        write(self.rows.clone(), &mut self.boxes);
+    pub(crate) fn build(
+        &mut self,
+        mut boxes: impl ExactSizeIterator<Item = Option<Bounds>>,
+        single: bool,
+    ) {
+        debug_assert_eq!(boxes.len(), self.rows.len());
+        if single {
+            // 单块时顺序写完再合并，避免矩阵更新与相邻组的依赖交错。
+            debug_assert_eq!(self.rows.start, 0);
+            self.serial.clear();
+            self.serial.extend(boxes);
+            Cluster::build(&mut self.groups, self.serial.iter().copied());
+            return;
+        }
+        // 并行任务直接消费当前行，不让不同核心反复写入整列世界盒。
         self.groups.clear();
         Cluster::append(
             &mut self.groups,
-            self.boxes.iter().copied(),
+            boxes.by_ref(),
             self.rows.start as u32,
             None,
         );
+        // 无效盒子可能中断分组。所有行仍须写完矩阵、材质和平移。
+        boxes.for_each(drop);
     }
 }
 
@@ -33,9 +46,9 @@ impl Visibility {
             blocks[0].rows = 0..count;
             return blocks;
         }
-        if blocks.len() == 1 {
-            // 切换为并行时释放单块曾持有的全场空间。
-            blocks.clear();
+        if let [only] = blocks.as_mut_slice() {
+            // 切到并行后不再保留单线程的整列临时空间。
+            only.serial = Vec::new();
         }
         blocks.resize_with(count.div_ceil(CHUNK), Block::default);
         let mut start = 0;
@@ -49,16 +62,12 @@ impl Visibility {
                 self.groups.get(at).map_or(cut, |g| g.slots.start as usize)
             };
             block.rows = start..end;
-            // 相邻两块的切点会移动，预留左端最多多出的 31 行，避免临界行触发容量翻倍。
-            if block.boxes.is_empty() {
-                block.boxes.reserve_exact(CHUNK + GROUP_SIZE as usize - 1);
-            }
             start = end;
         }
         blocks
     }
 
-    pub(crate) fn merge_moving(&mut self) {
+    pub(crate) fn merge_moving(&mut self, bounds: impl Fn(usize) -> Option<Bounds>) {
         self.invalidate_indices();
         let groups = &mut self.groups;
         if let [only] = self.blocks.as_mut_slice() {
@@ -72,15 +81,16 @@ impl Visibility {
                 groups.clear();
                 break;
             }
-            // 已成功分组的块中所有行都有效。直接复用当前帧的盒子检查接缝。
+            // 只有末组有空位时才重算相邻首行的盒子。此块已成功分组，所有行均有效。
             if groups.last().is_some_and(|g| {
-                g.slots.end - g.slots.start < GROUP_SIZE && g.accepts(&block.boxes[0].unwrap())
+                g.slots.end - g.slots.start < GROUP_SIZE
+                    && g.accepts(&bounds(block.rows.start).unwrap())
             }) {
                 // 跨界合并会移动后面所有满组的断点。必须从上块末组继续逐行判断。
                 let last = groups.pop();
                 Cluster::append(
                     groups,
-                    block.boxes.iter().copied(),
+                    block.rows.clone().map(&bounds),
                     block.rows.start as u32,
                     last,
                 );
@@ -100,17 +110,18 @@ mod tests {
         let mut sequential = Visibility::default();
         sequential.regroup(boxes.iter().copied());
         let mut written = vec![0; boxes.len()];
-        for block in v.moving_blocks(boxes.len(), workers.pool_for(boxes.len()).is_some()) {
-            block.build(|rows, output| {
-                assert_eq!(rows.len(), output.len());
-                for (i, dst) in rows.zip(output) {
+        let parallel = workers.pool_for(boxes.len()).is_some();
+        for block in v.moving_blocks(boxes.len(), parallel) {
+            block.build(
+                block.rows.clone().map(|i| {
                     written[i] += 1;
-                    *dst = boxes[i];
-                }
-            });
+                    boxes[i]
+                }),
+                !parallel,
+            );
         }
         assert!(written.into_iter().all(|n| n == 1));
-        v.merge_moving();
+        v.merge_moving(|i| boxes[i]);
         assert_eq!(v.groups.len(), sequential.groups.len());
         for (a, b) in v.groups.iter().zip(&sequential.groups) {
             assert_eq!(a.slots, b.slots);

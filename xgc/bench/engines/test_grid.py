@@ -951,14 +951,18 @@ class GridTests(unittest.TestCase):
         self.check_moving_controls("block-scratch", {"grid-ns": programs["grid-ns"],
             "grid-nv": "3e4c321f599dd0da85bd73a9ac2469203ef88d8e398eb3651722aee1a07465d3"})
 
+        self.check_moving_controls("moving-schedule", {"grid-ns": programs["grid-ns"],
+            "grid-nw": "f0ed534ac139c62caf06fe5b8f9795e5da41bd06515f4debf17ca0b64c10bd65"})
+
     def check_moving_controls(self, folder, programs):
         previous = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122"}
         images = {}
         for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
-            if folder != "moving-blocks" and n not in (100000, 200000):
+            both_orders = folder == "moving-blocks"
+            if not both_orders and n not in (100000, 200000):
                 continue
             orders = [("control", list(programs))]
-            if folder == "moving-blocks":
+            if both_orders:
                 orders.append(("reverse", list(reversed(programs))))
             for kind, order in orders:
                 head = self.check_dynamic(f"{folder}/{kind}-{n}", order, workers, n, images)
@@ -1001,8 +1005,10 @@ class GridTests(unittest.TestCase):
         self.assertEqual(staged["binary"], "b54a8285dae64f393bcdd9ea4358939f0b07e8b6ae9f3279c69096f56828a961")
         current = json.loads((EVIDENCE/"block-scratch/motion.jsonl").read_text())
         self.assertEqual(current["binary"], "aba1785bb4ddbed42072ea898c592166750964ec21bbfd8995ba33b89578e084")
+        final = json.loads((EVIDENCE/"moving-schedule/motion.jsonl").read_text())
+        self.assertEqual(final["binary"], "2d9dd000b7c49e898a94e568f392f1807f2afc59e7234cf789ba10c95cf7a4a9")
         self.check_moving_frames(row)
-        for capture in (staged, current):
+        for capture in (staged, current, final):
             self.check_moving_frames(capture)
             self.assertEqual(row["images"], capture["images"])
             # 实际工作线程数由调度器决定。除此以外，逐帧工作量也须相同。
