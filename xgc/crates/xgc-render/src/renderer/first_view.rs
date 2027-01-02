@@ -53,7 +53,7 @@ impl Renderer {
         &mut self,
         context: &GpuContext,
         world: &World,
-        scene: &super::SceneView<'_>,
+        scene: &super::view::CameraInput<'_>,
         render: impl FnOnce(&mut Self, Arc<DrawList>) -> Result<T, GpuError>,
     ) -> Result<T, GpuError> {
         let (view, eye) = scene.camera;
@@ -77,7 +77,7 @@ impl Renderer {
             self.scene_sample_count(context),
         );
         let programs = Arc::clone(&pipeline.programs);
-        let format = scene.texture.format();
+        let format = scene.format;
         std::thread::scope(|scope| {
             // 线程资源不足时，未创建的阶段仍由正常的按需入口补齐。
             // 主通道与阴影、实例上传重叠；共享的 OnceLock 负责在真正绑定时会合。

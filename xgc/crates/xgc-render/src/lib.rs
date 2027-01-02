@@ -103,8 +103,8 @@ pub use msaa::preferred_sample_count;
 pub use pipeline::{RenderCache, TrianglePipeline};
 pub use prefetch::PrefetchWait;
 pub use renderer::{
-    view_segment, MaterialUpdateStats, PickHit, RenderStats, Renderer, RigidFrameProbe,
-    RigidPackTimings, SceneShading, SceneView, ViewTargets,
+    view_segment, MaterialUpdateStats, PickHit, PreparedGameFrame, RenderStats, Renderer,
+    RigidFrameProbe, RigidPackTimings, SceneShading, SceneView, ViewTargets,
 };
 pub use resources::{ResourceDesc, ResourceKind, ResourceTable, ResourceUsage};
 pub use shadow::{fit_directional_shadow, SHADOW_DEPTH_BIAS, SHADOW_RESOLUTION};

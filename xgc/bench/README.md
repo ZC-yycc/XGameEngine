@@ -352,7 +352,7 @@ python -B -X utf8 bench/engines/window_shadows.py ../tmp/longrain ../tmp/ordered
 python -B -X utf8 bench/engines/surface_report.py ../tmp/longlarge/samples.jsonl ../tmp/longrain/samples.jsonl
 ```
 
-[分段采集](engines/frame_phases.py)单独在子进程中启用 `XGC_GRID_TRACE`。每个场景包含首帧、其余预热帧和计时帧。按帧序号保存各阶段持续时间（ns），整帧和更新仍取原始 CSV（μs）。前段记录物体写入、层级和取交换链图。单模型动态另有行映射、刚体写回和空间分组。接下来依次为绘制列表收尾、可见性、阴影准备及提交、主绘制准备、分组及上传、主通道编码与提交、后处理与帧末整理、呈现和事件泵。首帧从开始写入到泵完事件，另列世界构造耗时。常规整帧仍量到下一帧开始。这些区间包含驱动、队列与调度等待，GPU 通道时间戳须另外采集。每帧分段总和不能超过原始帧时的取整上界。
+[分段采集](engines/frame_phases.py)单独在子进程中启用 `XGC_GRID_TRACE`。每个场景包含首帧、其余预热帧和计时帧。按帧序号保存各阶段持续时间（ns），整帧和更新仍取原始 CSV（μs）。表格前三列记录物体写入、层级和取交换链图。实际取图位置见[延后获取窗口图像](#延后获取窗口图像)。单模型动态另有行映射、刚体写回和空间分组。其余列依次为绘制列表收尾、可见性、阴影准备及提交、主绘制准备、分组及上传、主通道编码与提交、后处理与帧末整理、呈现和事件泵。首帧从开始写入到泵完事件，另列世界构造耗时。常规整帧仍量到下一帧开始。这些区间包含驱动、队列与调度等待，GPU 通道时间戳须另外采集。每帧分段总和不能超过原始帧时的取整上界。
 
 [旋转回归](../crates/xgc-render/tests/shadow_sweep.rs)用同一掠射光和地面，25 帧内绕 Y 轴从 −0.16 转到 0.16 弧度、同时前移 1.5 单位，近远面为 1 和 6。观察 24 根柱子的投影跨过级联边界。运行以下测试时为两版分别指定 `before`、`after` 输出路径。未设置环境变量时仅执行断言。
 
@@ -1662,6 +1662,38 @@ Remove-Item Env:XGC_GRID_LAYOUT
 常规候选的单模型保留三档，按前述 `stability.py` 的方法改用新目录和程序数组 `@("$run/grid-nh.exe", "$run/grid-nm.exe")`，只跑第一组。参数去掉 `--frames 500`，使用常规 100 帧，追加 200,000 体的 8 线程档位。
 
 在 Measure 下对常规程序重复上面的同姿态采集。将命令的短测参考改为 `"$run/mixed-$n/grid-nm/samples.jsonl"`。单程序短测只允许相同程序名和摘要、相同设备与材质、完整五轮或更多轮的结果。第一次保持 `--runs 100/8 6000/8 --checkpoint-interval 60`，两次之间插入一次基线 `grid-nh.exe` 的 `--runs 6000/8 --checkpoint-interval 60`，对应短测目录改为 `grid-nh`。第二次对 `grid-nm.exe` 在新目录用 `--runs 6000/8 --checkpoint-interval 120`。本次采集时脚本仅接受多程序对照，先与历史参考比较，增加单程序核验后用同一批采集文件离线重跑。按[同姿态回读](#海岸同姿态回读)重建显示字节。每次采集均核对帧参数、实例、阴影投射体、深度、HDR 和窗口颜色，并检查不同相位的全部画面。历史图与新版差异单独保存。
+
+## 延后获取窗口图像
+
+[实测和取舍](../../Docs/决策记录.md#游戏帧与取图顺序) · [逐帧记录](evidence/prepared-frame/) · [调用约定](../docs/modules/渲染管线.md#游戏帧与取图顺序)
+
+把 `61e65f2` 与当前提交的 Release `grid_bench` 分别留存为 `grid-nm.exe`、`grid-no.exe`，核对各记录首行的二进制摘要。以下在仓库根运行，`$dir` 指向新建的测量目录，`$a` 和 `$b` 为两份程序路径。先按同机互斥规则取 Measure。只在独立诊断进程打开时间戳和线程计数。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($n in 32768,24336) {
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/trace-$n" --programs $a $b --device --task-clock --count $n --surface $surface
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/pair-$n" $a $b --count $n --surface $surface --identical --surface-all
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/after-$n" $b --count $n --surface $surface --identical --long
+}
+foreach ($n in 24336,32768) {
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/reverse-$n" $b $a --count $n --surface $surface --identical --surface-all
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/before-$n" $a --count $n --surface $surface --identical --long
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/after-$n/samples.jsonl" --reference "$dir/pair-$n/samples.jsonl"
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/before-$n/samples.jsonl" --reference "$dir/reverse-$n/samples.jsonl"
+}
+python -B -X utf8 "$eng/coast_probe.py" "$dir/pose-32768" "$dir/pair-32768/samples.jsonl" --exe $b --surface $surface --key 1024-0 --runs 100/8 6000/8 --checkpoint-interval 60
+python -B -X utf8 "$eng/coast_probe.py" "$dir/pose-24336" "$dir/pair-24336/samples.jsonl" --exe $b --surface $surface --key 1024-3 --runs 100/8 6000/8 --checkpoint-interval 60
+Remove-Item Env:XGC_GRID_LAYOUT
+python -B -X utf8 "$eng/stability.py" "$dir/default" $a $b --count 100000
+foreach ($n in 175000,200000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/eight-$n" $a $b --count $n --threads 8
+}
+```
+
+两版按实际顺序打点，按阶段名对齐。含 `pre_acquire_ns` 的记录先完成主通道，经过该段间隔后取图，再做显示转换。表中 `finish` 包括这段间隔，复算显示阶段时要扣除。取图前后两段绘制分别差分线程读数。每个 100 帧进程只有 99 个进程内相邻呈现间隔。取相邻帧开始间隔，加上下帧至呈现返回的累计时长，减去本帧对应值。开始间隔向下截断至整微秒，结果为下界，误差小于 1 微秒。设备端另算相邻帧最后一个通道结束间隔，保留预热末帧作为起点。两个时钟不相减。
 
 ## 本机复跑
 

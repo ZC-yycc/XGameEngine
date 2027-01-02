@@ -370,7 +370,7 @@ fn main() {
         let trace = std::env::var_os("XGC_GRID_TRACE").is_some();
         #[cfg(windows)]
         let mut cpu = (trace && std::env::var_os("XGC_GRID_THREAD").is_some())
-            .then(|| Vec::with_capacity(end * 6));
+            .then(|| Vec::with_capacity(end * 7));
         let pack = trace && mixed && std::env::var_os("XGC_GRID_PACK").is_some();
         #[cfg(windows)]
         if pack && cpu.is_some() && std::env::var_os("XGC_GRID_TASK_CLOCK").is_some() {
@@ -518,23 +518,20 @@ fn main() {
                 );
                 break;
             }
-            let target = surface.get_current_texture().unwrap();
             if measure {
-                points.push((frame, "acquire", now.elapsed().as_nanos()));
-                #[cfg(windows)]
-                clock();
                 if pack {
                     renderer.begin_rigid_pack_markers();
                 } else {
                     renderer.begin_cpu_markers();
                 }
             }
-            let stats = if pose.is_some()
+            let (stats, target, wait) = if pose.is_some()
                 || (capture
                     && probe
                         .as_ref()
                         .is_some_and(|key| *key == format!("{size}-{f}")))
             {
+                let target = surface.get_current_texture().unwrap();
                 let (stats, planes) = renderer
                     .probe_rigid_game(&gpu, &target.texture, &world, &text)
                     .unwrap();
@@ -554,16 +551,29 @@ fn main() {
                         fs::write(dir.join(format!("{n}-{size}-{f}.{name}")), &bytes).unwrap();
                     }
                 }
-                stats
+                (stats, target, None)
             } else {
-                renderer
-                    .render_game(&gpu, &target.texture, &world, &text)
-                    .unwrap()
+                // 这个窗口由外部固定步驱动，世界已推进。场景和显示转换仍属同一帧。
+                let scene = renderer
+                    .prepare_game_frame(&gpu, [W, H], config.format, &world, &text)
+                    .unwrap();
+                let ready = measure.then(|| now.elapsed().as_nanos());
+                #[cfg(windows)]
+                clock();
+                let target = surface.get_current_texture().unwrap();
+                let acquired = measure.then(|| now.elapsed().as_nanos());
+                #[cfg(windows)]
+                clock();
+                let stats = scene.render_to(&target.texture).unwrap();
+                (stats, target, ready.zip(acquired))
             };
             if measure {
                 for &(name, at) in renderer.end_cpu_markers() {
                     points.push((frame, name, at.duration_since(now).as_nanos()));
                 }
+                let (ready, acquired) = wait.expect("采样帧必须记录实际取帧等待");
+                points.push((frame, "ready", ready));
+                points.push((frame, "acquire", acquired));
                 points.push((frame, "finish", now.elapsed().as_nanos()));
                 #[cfg(windows)]
                 clock();
@@ -677,7 +687,7 @@ fn main() {
         if trace {
             #[cfg(windows)]
             if let Some(cpu) = cpu {
-                assert_eq!(cpu.len(), end * 6);
+                assert_eq!(cpu.len(), end * 7);
                 fs::write(
                     path.with_extension("thread"),
                     serde_json::to_vec(&cpu).unwrap(),

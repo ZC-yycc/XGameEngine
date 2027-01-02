@@ -150,6 +150,70 @@ fn enabling_taa_adds_a_resolve_pass_and_allocates_history() {
     );
 }
 
+#[test]
+fn prepared_game_frame_matches_direct_and_invalidates_dropped_history() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let Ok(context) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let resource = target(&context, 64);
+    let output = resource.as_texture().unwrap();
+    let format = output.format();
+    let separate = target(&context, 64);
+    let actual_output = separate.as_texture().unwrap();
+    let world = scene();
+    let text = Default::default();
+    let mut direct = Renderer::new(MeshCache::new("."));
+    let mut deferred = Renderer::new(MeshCache::new("."));
+    direct.set_taa(taa_on());
+    deferred.set_taa(taa_on());
+    for _ in 0..3 {
+        let expected = direct.render_game(&context, output, &world, &text).unwrap();
+        let image = pixels(&context, output);
+        let frame = deferred
+            .prepare_game_frame(&context, [64; 2], format, &world, &text)
+            .unwrap();
+        let actual = frame.render_to(actual_output).unwrap();
+        assert_eq!(expected, actual);
+        assert!(image == pixels(&context, actual_output));
+        assert!(!deferred.taa_reprojection_is_reset());
+    }
+    // 零尺寸在开始帧前失败，不能破坏上帧历史。取图失败则必须清掉未显示的帧。
+    assert!(deferred
+        .prepare_game_frame(&context, [0, 64], format, &world, &text)
+        .is_err());
+    assert!(!deferred.taa_reprojection_is_reset());
+    drop(
+        deferred
+            .prepare_game_frame(&context, [64; 2], format, &world, &text)
+            .unwrap(),
+    );
+    assert!(deferred.taa_reprojection_is_reset());
+    let frame = deferred
+        .prepare_game_frame(
+            &context,
+            [64; 2],
+            wgpu::TextureFormat::Bgra8Unorm,
+            &world,
+            &text,
+        )
+        .unwrap();
+    assert!(frame.render_to(actual_output).is_err());
+    assert!(deferred.taa_reprojection_is_reset());
+    let small = target(&context, 32);
+    let wrong = small.as_texture().unwrap();
+    let frame = deferred
+        .prepare_game_frame(&context, [64; 2], format, &world, &text)
+        .unwrap();
+    assert!(frame.render_to(wrong).is_err());
+    assert!(deferred.taa_reprojection_is_reset());
+    deferred
+        .render_game(&context, output, &world, &text)
+        .unwrap();
+    assert!(!deferred.taa_reprojection_is_reset());
+}
+
 /// 历史混合的判据：两个渲染器都开 TAA，只差 `history_weight`（0.0 vs 0.9）。
 /// 权重 0 时 `mix(current, history, 0) = current`，第二帧完全跟上新环境；
 /// 权重 0.9 时第二帧被暗的历史拉住，平均亮度必须更低。这条能直接抓住

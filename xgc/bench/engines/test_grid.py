@@ -940,6 +940,85 @@ class GridTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, reason):
                         window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
 
+    def test_prepared_game_controls_and_long_replays(self):
+        folder = "prepared-frame"
+        root = EVIDENCE / folder
+        binaries = {"grid-nm": "c67cc4f6dc654c5f24bde8090f94d752b4f0667c3eed4f779d86358b26614717",
+                    "grid-no": "2bc69482fe81bbaecdafb1359d147bf6f4643e4cde6c991bb70888b18a3b1eeb"}
+        images = {}
+        for n, workers in [(100000, 1), (175000, 8), (200000, 8)]:
+            meta = self.check_dynamic(f"{folder}/control-{n}", list(binaries), workers, n, images)
+            self.assertEqual((meta["binaries"], meta["default_threads"]), (binaries, workers == 1))
+        for tag, side in zip(("before", "after"), binaries, strict=True):
+            for n in (175000, 200000):
+                path = root/f"motion-{n}-{tag}.jsonl"
+                head, row = map(json.loads, path.read_text().splitlines())
+                self.assertEqual((head["binary"], head["plan"]), (binaries[side], run.plan([f"{n}d"], 24, 6000)))
+                self.assertEqual(("pre_acquire_ns" in row, row["png_sha256"]), (tag == "after", images[f"{n}-1"]))
+                self.assertEqual(len(frame_phases.present_intervals_ns(row)), 5999)
+                self.assertEqual(row["upload_bytes"], [n*96]*2 + [n*16]*6022)
+        for n in (32768, 24336):
+            prior = EVIDENCE/f"view-dot/new-{n}.jsonl"
+            reference = json.loads(prior.read_text().splitlines()[1])["rgba_sha256"]
+            for tag, names in (("pair", list(binaries)), ("reverse", list(binaries)[::-1])):
+                a, b, _ = self.check_shadow_windows(f"{folder}/{tag}-{n}", names, binaries,
+                                                     n, 5, "coast", surface_all=True)
+                self.assertEqual((a, b), (reference, reference))
+                for stage in ("before", "after"):
+                    coast_trace.verify_replay(root/f"{tag}-{n}.jsonl", root/f"{stage}-{n}.jsonl")
+            for stage, side in zip(("before", "after"), binaries, strict=True):
+                self.check_shadow_windows(f"{folder}/{stage}-{n}", [side], {side: binaries[side]},
+                                          n, 1, "coast", frames=6000)
+                data = json.loads((root/f"{stage}-regions-{n}.jsonl").read_text())
+                shadow_regions.verify(root/f"{stage}-{n}.jsonl", data)
+            probe = root/f"probe-{n}.jsonl"
+            poses = list(map(json.loads, probe.read_text().splitlines()))
+            expected = json.loads((EVIDENCE/f"view-dot/repeat-probe-{n}.jsonl").read_text().splitlines()[0])
+            key = expected["checkpoints"]["samples"][0]["hashes"]
+            for trial, checks in zip(poses, [4, 102], strict=True):
+                self.assertEqual((trial["program"], trial["sha256"]), ("grid-no", binaries["grid-no"]))
+                self.assertEqual(trial["key"], expected["key"])
+                self.assertEqual(coast_probe.checkpoint_changes(trial), {})
+                self.assertEqual([s["hashes"] for s in trial["checkpoints"]["samples"]], [key]*checks)
+            self.assertEqual(coast_probe.compare(probe, root/f"pair-{n}.jsonl"),
+                             [(100, 8, [], []), (6000, 8, [], [])])
+
+    def test_game_frame_trace_uses_true_acquisition_order(self):
+        folder = "prepared-frame"
+        root = EVIDENCE / folder
+        programs = json.loads((root/"pair-32768.jsonl").read_text().splitlines()[0])["binaries"]
+        for n in (32768, 24336):
+            for label, names in (("before", ["grid-nm"]), ("trace", list(programs))):
+                tag = f"diagnostic-{label}-{n}"
+                path = root/f"{tag}.jsonl"
+                hashes = {k: programs[k] for k in names}
+                a, b, _ = self.check_shadow_windows(f"{folder}/{tag}", names, hashes, n, 5, "coast",
+                                                     surface_all=len(names) == 2)
+                self.assertEqual(a, b)
+                clocks = coast_trace.thread_samples(path)
+                tasks = rigid_packing.task_clocks(path)
+                device = coast_trace.neighbors(path)
+                for side in names:
+                    for data in (clocks, tasks, device):
+                        self.assertEqual(len(data[side]), 500)
+                spans = {s: [] for s in names}
+                for row in map(json.loads, path.read_text().splitlines()):
+                    if "round" not in row:
+                        continue
+                    self.assertEqual("pre_acquire_ns" in row, row["side"] == "grid-no")
+                    spans[row["side"]].extend(frame_phases.present_intervals_ns(row))
+                    if "pre_acquire_ns" in row:
+                        for bad in ([-1]*124, [0]*123, [values[-3]+1 for values in row["phase_ns"]]):
+                            with self.assertRaises(ValueError):
+                                frame_phases.validate(dict(row, pre_acquire_ns=bad))
+                if label == "trace":
+                    for side, intervals in spans.items():
+                        self.assertEqual(len(intervals), 495)
+                        expected = 28 if n == 32768 and side == "grid-nm" else 0
+                        for rounding in (0, 999):
+                            self.assertEqual(sum((d+rounding)*60 > 10**9 for d in intervals), expected)
+                        self.assertEqual(sum(ns*60 > 10**9 for _, ns, _, _ in device[side]), 0)
+
     def test_view_cosine_long_frame_breakdown(self):
         root = EVIDENCE / "view-dot"
         for tag, expected in [("long", (464, 1, 901, 895, 12081, 16966, 20051)),
@@ -1890,10 +1969,34 @@ class GridTests(unittest.TestCase):
             points = [[r, name, i] for r in range(frame_phases.WARM + 1)
                       for i, name in enumerate(frame_phases.MOVING if r else frame_phases.COMMON)]
             path.write_text(json.dumps(points))
-            rows = frame_phases.read_points(path, "200000-1", 1)
+            rows = frame_phases.read_points(path, "200000-1", 1)["phase_ns"]
             self.assertEqual(sum(rows[-1]), len(frame_phases.MOVING) - 1)
             for bad in [points[:-1], points[1:], [points[1], points[0], *points[2:]],
                         [*points[:-1], [frame_phases.WARM, "events", 0]]]:
+                path.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    frame_phases.read_points(path, "200000-1", 1)
+
+    def test_trace_reconstructs_render_segments_around_acquire(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.trace"
+            points = []
+            for r in range(frame_phases.WARM + 1):
+                names = ("update hierarchy " + ("mapping rigid clusters " if r else "")
+                         + "list visibility shadows prepare upload main ready acquire finish present events")
+                at = 0
+                for name in names.split():
+                    at += {"ready": 3, "acquire": 200, "finish": 7}.get(name, 1)
+                    points.append([r, name, at])
+            path.write_text(json.dumps(points))
+            data = frame_phases.read_points(path, "200000-1", 1)
+            steps = data["phase_ns"][-1]
+            self.assertEqual(steps[2], 200)
+            self.assertEqual(steps[-3], 10)
+            self.assertEqual(data["pre_acquire_ns"], [3] * (frame_phases.WARM + 1))
+            self.assertEqual(sum(steps), at)
+            for bad in [points[:-5] + points[-4:], points[:-5] + [points[-4], points[-5]] + points[-3:],
+                        points[:-5] + [[frame_phases.WARM, "ready", 0]] + points[-4:]]:
                 path.write_text(json.dumps(bad))
                 with self.assertRaises(ValueError):
                     frame_phases.read_points(path, "200000-1", 1)

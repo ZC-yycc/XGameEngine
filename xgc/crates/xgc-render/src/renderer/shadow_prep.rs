@@ -38,9 +38,9 @@ impl super::Renderer {
     pub(super) fn ensure_frame_targets(
         &mut self,
         context: &GpuContext,
-        target: &wgpu::Texture,
+        size: [u32; 2],
     ) -> Result<(), GpuError> {
-        self.ensure_depth(context, target.width(), target.height())?;
+        self.ensure_depth(context, size[0], size[1])?;
         if self.textures.is_none() {
             self.textures = Some(crate::texture_bind::TextureBinding::new(context));
         }

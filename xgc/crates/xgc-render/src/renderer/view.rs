@@ -10,6 +10,21 @@ use crate::visibility::CameraSource;
 
 use super::{CameraMatrices, RenderStats, Renderer};
 
+mod prepared;
+pub use prepared::PreparedGameFrame;
+use prepared::ShadedCamera;
+
+/// 场景阶段只需要输出规格。窗口纹理在显示转换时才必须就绪。
+pub(super) struct CameraInput<'a> {
+    size: [u32; 2],
+    pub(super) format: wgpu::TextureFormat,
+    pub(super) camera: (Mat4, [f32; 3]),
+    shading: SceneShading,
+    pub(super) selected: Option<EntityId>,
+    pub(super) hidden: Option<&'a std::collections::HashSet<EntityId>>,
+    preview_particles: Option<&'a [xgc_world::ParticleQuad]>,
+}
+
 /// 各视口独立选择，数值对应 scene_shading.wgsl 的 light_count.y。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -120,36 +135,14 @@ impl Renderer {
         text: &GameText,
         scene: Option<(SceneView<'_>, &mut super::ViewTargets)>,
     ) -> Result<(RenderStats, Option<RenderStats>), GpuError> {
-        let camera = game_view_projection(world, target.width(), target.height());
-        self.ensure_frame_targets(context, target)?;
-        self.begin_model_frame(context, world, camera.1);
-        // 以游戏相机决定预取，第二台相机继续使用本帧已固定的模型，最后统一回收。
-        let result = self
-            .render_camera(
-                context,
-                world,
-                SceneView::new(target, camera),
-                CameraSource::Game,
-            )
-            .and_then(|game| {
-                let stats = if let Some((scene, targets)) = scene {
-                    std::mem::swap(&mut self.targets, targets);
-                    let result = self
-                        .ensure_frame_targets(context, scene.texture)
-                        .and_then(|()| {
-                            self.render_camera(context, world, scene, CameraSource::Scene)
-                        });
-                    std::mem::swap(&mut self.targets, targets);
-                    Some(result?)
-                } else {
-                    None
-                };
-                Ok((game, stats))
-            });
-        self.particles.clear();
-        self.end_model_frame(context, world, camera.1);
-        let (game, scene) = result?;
-        Ok((self.finish_hud(context, target, world, text, game)?, scene))
+        self.prepare_game_frame(
+            context,
+            [target.width(), target.height()],
+            target.format(),
+            world,
+            text,
+        )?
+        .finish(target, scene)
     }
 
     /// 截图沿用场景相机或顺光自动取景，并按场景包围球计算裁剪面。
@@ -198,7 +191,7 @@ impl Renderer {
         let target = scene.texture;
         let eye = scene.camera.1;
         // 先把帧目标和贴图绑定准备好：预取 worker 需要 `textures` 才能在后台建贴图绑定组。
-        self.ensure_frame_targets(context, target)?;
+        self.ensure_frame_targets(context, [target.width(), target.height()])?;
         self.begin_model_frame(context, world, eye);
         let result = self.render_camera(context, world, scene, CameraSource::Scene);
         self.particles.clear();
@@ -210,10 +203,29 @@ impl Renderer {
         &mut self,
         context: &GpuContext,
         world: &World,
-        mut view: SceneView<'_>,
+        view: SceneView<'_>,
         source: CameraSource,
     ) -> Result<RenderStats, GpuError> {
         let target = view.texture;
+        let mut camera = CameraInput {
+            size: [target.width(), target.height()],
+            format: target.format(),
+            camera: view.camera,
+            shading: view.shading,
+            selected: view.selected,
+            hidden: view.hidden,
+            preview_particles: view.preview_particles,
+        };
+        let image = self.shade_camera(context, world, &mut camera)?;
+        Ok(image.present(self, context, target, &camera, source))
+    }
+
+    fn shade_camera(
+        &mut self,
+        context: &GpuContext,
+        world: &World,
+        view: &mut CameraInput<'_>,
+    ) -> Result<ShadedCamera, GpuError> {
         let (view_proj, eye) = view.camera;
         if let Some(preview) = view.preview_particles {
             preview.clone_into(&mut self.particles);
@@ -228,9 +240,8 @@ impl Renderer {
             self.particles.clear();
             self.reset_taa_history();
         }
-        let width = target.width();
-        let height = target.height();
-        self.with_prepared_list(context, world, &view, |renderer, list| {
+        let [width, height] = view.size;
+        self.with_prepared_list(context, world, view, |renderer, list| {
             renderer
                 .ensure_project_surfaces(context)
                 .map_err(GpuError::Pipeline)?;
@@ -267,12 +278,11 @@ impl Renderer {
                 );
                 renderer.ssao_apply(context, &resolved, view_proj, eye, &mut stats)
             };
-            renderer.present_scene(context, target, &shaded, &mut stats, view.shading);
-            renderer.visibility.record(source, &list, stats, eye);
-            if let Ok(mut list) = std::sync::Arc::try_unwrap(list) {
-                renderer.animated_poses.recycle(&mut list);
-            }
-            Ok(stats)
+            Ok(ShadedCamera {
+                stats,
+                color: shaded,
+                list,
+            })
         })
     }
 

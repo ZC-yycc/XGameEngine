@@ -122,7 +122,7 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
                     row["shadow_labels"] = town_shadow.LABELS
             if "round" in row:
                 path = root / f"{row['round']}-{row['side']}"
-                row.update(case=key, phase_ns=frame_phases.read_points(
+                row.update(case=key, **frame_phases.read_points(
                     path / f"{key}.trace", key, len(row["frame_us"])),
                     upload_bytes=json.loads((path / f"{key}.uploads").read_text()))
                 if shadows:
@@ -156,6 +156,8 @@ def device_steps(row):
                 or [c[0] for c in calls] != ["shadows", "main", "tone_map"]):
             raise ValueError("设备通道、提交或帧边界不符")
         limits = [shadow[-1], *(cpu[frame_phases.COMMON.index(k)] for k in ("main", "finish"))]
+        if "pre_acquire_ns" in row:
+            limits[-1] -= row["pre_acquire_ns"][i]
         if any(not 0 <= ns <= stage for (_, ns), stage in zip(calls, limits, strict=True)):
             raise ValueError("队列提交超出调用线程阶段")
         start = min(a for _, a, b in block)
@@ -223,7 +225,7 @@ THREAD_PARTS = ("update", "hierarchy", "acquire", "render", "present")
 
 
 def thread_samples(source):
-    """每帧六次累计读数，覆盖五段。独立核对 CPU 分段、帧号和调用线程单调性。"""
+    """按阶段对齐累计读数。取帧前后的两段渲染分别差分后相加。独立核对 CPU 分段、帧号和调用线程单调性。"""
     analyze(source, shadows=True)
     header, *trials = map(json.loads, source.read_text(encoding="utf8").splitlines())
     result = {side: [] for side in header["binaries"]}
@@ -232,7 +234,8 @@ def thread_samples(source):
             continue
         marks = row.get("thread", [])
         warm = frame_phases.WARM
-        if (len(marks) != 6 * len(row["phase_ns"])
+        stride = 7 if "pre_acquire_ns" in row else 6
+        if (len(marks) != stride * len(row["phase_ns"])
                 or any(len(m) != 3 or any(type(v) is not int or v < 0 for v in m) for m in marks)
                 or any(a > b for before, after in zip(marks, marks[1:])
                        for a, b in zip(before, after))):
@@ -242,11 +245,12 @@ def thread_samples(source):
             p = row["phase_ns"][i]
             # 对齐外层标记。渲染包含从 list 至 finish 的所有区间。
             wall = [*p[:3], sum(p[3:-2]), sum(p[-2:])]
-            clock = marks[6*i:6*i+6]
-            segments = []
-            for ns, a, b in zip(wall, clock[:-1], clock[1:], strict=True):
-                cycles, kernel, user = [y - x for x, y in zip(a, b, strict=True)]
-                segments.append((ns, cycles, kernel, user))
+            clock = marks[stride*i:stride*(i+1)]
+            spans = [tuple(y-x for x, y in zip(a, b, strict=True)) for a, b in zip(clock, clock[1:])]
+            if stride == 7:
+                drawing = tuple(a+b for a, b in zip(spans[2], spans[4], strict=True))
+                spans = [spans[0], spans[1], spans[3], drawing, spans[5]]
+            segments = [(ns, *counters) for ns, counters in zip(wall, spans, strict=True)]
             result[row["side"]].append((row["round"], j, us, segments))
     return result
 

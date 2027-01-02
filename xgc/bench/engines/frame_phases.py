@@ -24,19 +24,31 @@ def read_points(path, key, frames):
         if not 0 <= frame < len(rows):
             raise ValueError(frame)
         rows[frame].append((name, at))
-    result = []
+    # 数据表按阶段名称对齐。另存主绘制结束到开始取帧的间隔，可无损重建真实顺序。
+    result, ready = [], []
+    deferred = any(k == "ready" for row in rows for k, _ in row)
     for frame, row in enumerate(rows):
         expected = MOVING if frame and key.endswith("-1") else COMMON
-        if [k for k, _ in row] != expected:
+        order = expected
+        if deferred:
+            order = expected[:2] + expected[3:-3] + ["ready", "acquire"] + expected[-3:]
+        if [k for k, _ in row] != order:
             raise ValueError((key, frame, row))
         start, elapsed = 0, []
         for _, at in row:
-            if at < start:
+            if type(at) is not int or at < start:
                 raise ValueError((key, frame, row))
             elapsed.append(at - start)
             start = at
+        if deferred:
+            parts = dict(zip(order, elapsed, strict=True))
+            ready.append(parts["ready"])
+            parts["finish"] += parts.pop("ready")
+            elapsed = [parts[k] for k in expected]
         result.append(elapsed)
-    return result
+    if deferred:
+        return dict(phase_ns=result, pre_acquire_ns=ready)
+    return dict(phase_ns=result)
 
 
 def validate(row):
@@ -49,6 +61,10 @@ def validate(row):
         expected = MOVING if i and key.endswith("-1") else COMMON
         if len(values) != len(expected) or min(values) < 0:
             raise ValueError((key, i))
+    if "pre_acquire_ns" in row:
+        if any(type(ns) is not int or not 0 <= ns <= phases[-3]
+               for ns, phases in zip(row["pre_acquire_ns"], steps, strict=True)):
+            raise ValueError("取帧前的收尾间隔无效")
     for values, frame, update in zip(steps[WARM:], times, row["update_us"], strict=True):
         # 帧时在下帧开始时取整，最后一个标记略早。更新列先读时钟再插标记。
         if not 0 <= update <= values[0] // 1000 or sum(values) // 1000 > frame:
@@ -56,6 +72,16 @@ def validate(row):
     if any(row[k] != value for k, value in frame_stats(times).items()):
         raise ValueError(key)
 
+
+def present_intervals_ns(row):
+    """同一进程相邻 present 返回标记的间隔下界。帧起点差截断到整微秒，误差小于 1 微秒。"""
+    validate(row)
+    offsets = [sum(phases[:-1]) for phases in row["phase_ns"][WARM:]]
+    spans = [duration * 1000 + right - left for duration, left, right
+             in zip(row["frame_us"][:-1], offsets[:-1], offsets[1:], strict=True)]
+    if any(span <= 0 for span in spans):
+        raise ValueError("窗口呈现标记没有递增")
+    return spans
 
 def summarize(row):
     key = row["case"]
@@ -89,7 +115,7 @@ def measure(root, exe, cases_plan=CASES):
                         setup_us=int(lines[0].split(",")[0]),
                         workers=json.loads((root / f"{key}.workers").read_text()),
                         frame_us=dt, update_us=updates, upload_bytes=uploaded,
-                        phase_ns=read_points(root / f"{key}.trace", key, len(dt)), **frame_stats(dt))
+                        **read_points(root / f"{key}.trace", key, len(dt)), **frame_stats(dt))
             validate(data)
             write(**data)
             summarize(data)
