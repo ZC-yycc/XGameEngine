@@ -35,10 +35,10 @@ struct Details {
     pose: Option<Transform>,
 }
 
-pub(super) struct Document {
+pub(super) struct Document<'a> {
     pub state: EditorState,
     pub gpu: GpuContext,
-    pub playback: Playback,
+    pub playback: Playback<'a>,
     hierarchy: (Option<u64>, u64),
     generation: u64,
     names: HashMap<EntityId, String>,
@@ -66,8 +66,12 @@ fn height(t: &mut Tree, view: Id, h: f64) -> Result<(), String> {
     Ok(())
 }
 
-impl Document {
-    pub fn new(mut state: EditorState, gpu: GpuContext) -> Result<Self, String> {
+impl<'launch> Document<'launch> {
+    pub fn new(
+        mut state: EditorState,
+        gpu: GpuContext,
+        trust: NativePluginTrust<'launch>,
+    ) -> Result<Self, String> {
         let selected = state.world().entity_ids(Some(MeshRenderer::ID)).next();
         state.select(selected);
         let names = state
@@ -88,7 +92,7 @@ impl Document {
         let text = hud_ops::load_text(&state, xgc_host::Language::English)?;
         let renderer = native::viewport_renderer(&state, &gpu);
         Ok(Self {
-            playback: Playback::default(),
+            playback: Playback::new(trust),
             hierarchy: (None, state.world().hierarchy_epoch()),
             render_source: crate::WorldSource::capture(&state),
             generation: 0,

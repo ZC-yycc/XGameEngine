@@ -31,6 +31,7 @@ impl Address {
 #[derive(Clone)]
 enum Link {
     Field(Address),
+    ReadOnly(Address, String),
     Run(usize),
 }
 
@@ -224,6 +225,7 @@ impl Inspector {
         };
         self.preview = None;
         let (changed, rebuild, feedback) = match link {
+            Link::ReadOnly(..) => return Err("Read-only property.".into()),
             Link::Run(i) => {
                 let (changed, result) = self.model.call(t, state, i)?;
                 let op = &self.model.methods[i];
@@ -282,11 +284,18 @@ impl Inspector {
     fn refresh(&self, t: &mut Tree) -> Result<(), String> {
         use values::Editor;
         for (&id, link) in &self.form.links {
-            let Link::Field(at) = link else { continue };
+            let at = match link {
+                Link::Field(at) | Link::ReadOnly(at, _) => at,
+                Link::Run(_) => continue,
+            };
             let (root, raw) = self.model.root(at);
             let path = at.parse()?;
-            let f = path.schema(root).map_err(|_| "Invalid property.")?;
             let v = path.read(raw).map_err(|_| "Missing property.")?;
+            if let Link::ReadOnly(_, caption) = link {
+                present::label(t, id, present::readout(caption, v))?;
+                continue;
+            }
+            let f = path.schema(root).map_err(|_| "Invalid property.")?;
             let (name, value) = match values::editor(&f.name, f, v, at.axis, &self.assets)? {
                 Editor::Flag(flag) => ("toggle.checked", Value::Bool(flag.checked)),
                 Editor::Float(number) => ("number.value", Value::F64(number.value)),

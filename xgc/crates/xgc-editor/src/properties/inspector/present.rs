@@ -73,7 +73,12 @@ fn size(t: &mut Tree, id: Id, width: Length) -> Result<(), String> {
     Ok(())
 }
 
-fn label(t: &mut Tree, id: Id, value: String) -> Result<(), String> {
+pub(super) fn readout(caption: &str, v: &Value) -> String {
+    let text = vector_summary(v).unwrap_or_else(|| describe(v));
+    format!("{caption}    {text}")
+}
+
+pub(super) fn label(t: &mut Tree, id: Id, value: String) -> Result<(), String> {
     if t.get::<Label>(id).is_none_or(|old| old.text != value) {
         t.write(
             id,
@@ -383,10 +388,11 @@ impl Builder<'_> {
             title.into()
         };
         if readonly {
-            let text = vector_summary(v).unwrap_or_else(|| describe(v));
-            let id = self
-                .t
-                .mount(parent, Label::new(format!("{caption}    {text}")))?;
+            let id = self.t.mount(parent, Label::new(readout(&caption, v)))?;
+            // 只记录刷新所需的反射路径，标签不监听输入。
+            self.form
+                .links
+                .insert(id, Link::ReadOnly(at.clone(), caption));
             self.form.decorate(id, Face::Muted, Some(Icon::Eye));
         } else {
             let count = values::count(v);

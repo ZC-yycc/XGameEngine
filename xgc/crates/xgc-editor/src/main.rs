@@ -1,13 +1,15 @@
 //! 无头检查、只读截图和编辑窗口共用参数检查。只有编辑窗口加载个人布局。
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 use xgc_editor::native::{desktop, fonts};
+use xgc_host::native::NativePluginTrust;
+use xgc_store::NativePluginGrant;
 
 const USAGE: &str =
-    "Usage: xgc-editor [PATH] [--headless | --ui-shot PNG [--ui-size WxH]] | --font-licenses";
+    "Usage: xgc-editor [PATH] [--trust-native-plugin DLL_SHA256:DESCRIPTOR_SHA256]... [--headless | --ui-shot PNG [--ui-size WxH]] | --font-licenses";
 
 #[derive(Debug, PartialEq)]
 enum Mode {
-    Edit,
+    Edit(Vec<NativePluginGrant>),
     Check,
     Shot(PathBuf, [u32; 2]),
     Licenses,
@@ -18,10 +20,12 @@ fn parse(
 ) -> Result<(Mode, Option<PathBuf>), &'static str> {
     let mut args = args.into_iter();
     let mut check = false;
+    let mut grants = Vec::new();
     let (mut path, mut shot, mut size) = (None, None, None);
     let valid = |s: &OsString| !s.is_empty() && !s.to_string_lossy().starts_with('-');
     while let Some(arg) = args.next() {
         if arg == "--font-licenses"
+            && grants.is_empty()
             && path.is_none()
             && !check
             && shot.is_none()
@@ -29,6 +33,11 @@ fn parse(
             && args.next().is_none()
         {
             return Ok((Mode::Licenses, None));
+        } else if arg == "--trust-native-plugin" {
+            let grant = args.next().ok_or("Supply both plugin digests.")?;
+            grants.push(grant.to_str().and_then(|s| s.parse().ok()).ok_or(
+                "Use two lowercase SHA-256 digests separated by a colon for --trust-native-plugin.",
+            )?);
         } else if arg == "--headless" && !check {
             check = true;
         } else if arg == "--ui-shot" && shot.is_none() {
@@ -57,12 +66,16 @@ fn parse(
             return Err("Unexpected argument.");
         }
     }
+    if !grants.is_empty() && path.is_none() {
+        return Err("Choose a project or registered scene for --trust-native-plugin.");
+    }
+    // 启动脚本也向只读命令传入摘要。检查和截图只校验参数格式，不把授权交给文档。
     let mode = match (check, shot, size) {
         (true, Some(_), _) => return Err("Choose either --ui-shot or --headless."),
         (_, None, Some(_)) => return Err("--ui-size requires --ui-shot."),
         (false, Some(output), size) => Mode::Shot(output, size.unwrap_or([1280, 720])),
         (true, None, None) => Mode::Check,
-        (false, None, None) => Mode::Edit,
+        (false, None, None) => Mode::Edit(grants),
     };
     Ok((mode, path))
 }
@@ -95,7 +108,12 @@ fn main() -> ExitCode {
                 )
             }),
         ),
-        Mode::Edit => ("Editor launch", desktop::open(path)),
+        Mode::Edit(grants) => {
+            // SAFETY: 仅启动者在本次命令行显式授权的 DLL、依赖、ABI 与描述可用于试玩。
+            // 工程、个人布局和环境变量均不提供授权，宿主在装载前重新验证文件。
+            let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
+            ("Editor launch", desktop::open(path, trust))
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -150,10 +168,44 @@ mod tests {
     }
 
     #[test]
+    fn explicit_grants_belong_only_to_play_in_the_named_project() {
+        let parse_args = |items: &[&str]| parse(items.iter().map(OsString::from));
+        let flag = "--trust-native-plugin";
+        let a = format!("{}:{}", "a".repeat(64), "b".repeat(64));
+        let b = format!("{}:{}", "c".repeat(64), "d".repeat(64));
+        let root = Some(PathBuf::from("一个 项目"));
+        assert_eq!(
+            parse_args(&[flag, &a, "一个 项目", flag, &b]),
+            Ok((
+                Mode::Edit(vec![a.parse().unwrap(), b.parse().unwrap()]),
+                root.clone()
+            ))
+        );
+        assert_eq!(
+            parse_args(&["一个 项目", "--headless", flag, &a]),
+            Ok((Mode::Check, root.clone()))
+        );
+        assert_eq!(
+            parse_args(&["一个 项目", flag, &a, "--ui-shot", "a.png"]),
+            Ok((Mode::Shot("a.png".into(), [1280, 720]), root))
+        );
+        for args in [
+            &[flag, &a][..],
+            &["project", flag],
+            &["project", flag, &a.to_uppercase()],
+            &[flag, &a, "--font-licenses"],
+            &["project", flag, &a, flag, "bad"],
+            &["--headless", flag, &a],
+        ] {
+            assert!(parse_args(args).is_err());
+        }
+    }
+
+    #[test]
     fn graphical_requests_have_one_destination_and_one_size() {
         let args = |items: &[&str]| parse(items.iter().map(OsString::from)).unwrap();
-        assert_eq!(args(&[]), (Mode::Edit, None));
-        assert_eq!(args(&["项目"]), (Mode::Edit, Some("项目".into())));
+        assert_eq!(args(&[]), (Mode::Edit(vec![]), None));
+        assert_eq!(args(&["项目"]), (Mode::Edit(vec![]), Some("项目".into())));
         assert_eq!(args(&["--font-licenses"]), (Mode::Licenses, None));
         assert_eq!(
             args(&["--ui-shot", "a.png"]),

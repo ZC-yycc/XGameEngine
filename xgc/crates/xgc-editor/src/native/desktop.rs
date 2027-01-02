@@ -18,6 +18,7 @@ use playback::{Control, Playback};
 pub use shot::shot;
 use std::path::PathBuf;
 use std::time::Instant;
+use xgc_host::native::NativePluginTrust;
 use xgc_render::GpuContext;
 use xgc_ui::{
     draw::{Icon, Painter},
@@ -27,7 +28,7 @@ use xgc_ui::{
     WidgetId as Id, WidgetTree as Tree,
 };
 
-pub fn open(path: Option<PathBuf>) -> Result<(), String> {
+pub fn open(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> Result<(), String> {
     let state = match path {
         Some(path) => EditorState::open(path)?,
         None => EditorState::demo(),
@@ -35,6 +36,7 @@ pub fn open(path: Option<PathBuf>) -> Result<(), String> {
     let fonts = fonts::install(fonts::Sources::WithSystem)?;
     native::run(&mut Editor {
         state: Some(state),
+        trust,
         view: None,
         fonts: &fonts,
         controls: ControlPainter::new(&fonts),
@@ -43,14 +45,15 @@ pub fn open(path: Option<PathBuf>) -> Result<(), String> {
 
 struct Editor<'a> {
     state: Option<EditorState>,
-    view: Option<View>,
+    trust: NativePluginTrust<'a>,
+    view: Option<View<'a>>,
     fonts: &'a Fonts,
     controls: ControlPainter<'a>,
 }
 
-struct View {
+struct View<'a> {
     workspace: Workspace<Panel>,
-    doc: Document,
+    doc: Document<'a>,
     desktop: Desktop,
     bar: Bar,
     file: LayoutFile,
@@ -59,10 +62,11 @@ struct View {
     focus_changed: bool,
 }
 
-impl View {
+impl<'a> View<'a> {
     fn start(
         windows: &mut Windows<'_, ()>,
         state: EditorState,
+        trust: NativePluginTrust<'a>,
         fonts: &Fonts,
     ) -> Result<Self, String> {
         let file = LayoutFile::local()?;
@@ -73,7 +77,7 @@ impl View {
                 .with_inner_size(LogicalSize::new(1280., 720.))
                 .with_min_inner_size(LogicalSize::new(720., 420.)),
         )?;
-        let doc = Document::new(state, native::scene_gpu(windows.graphics().unwrap()))?;
+        let doc = Document::new(state, native::scene_gpu(windows.graphics().unwrap()), trust)?;
         let painter = Painter::new(doc.gpu.device());
         let tree = windows.tree(key).unwrap();
         let root = tree.root();
@@ -237,7 +241,7 @@ impl Application for Editor<'_> {
     fn event(&mut self, windows: &mut Windows<'_, ()>, event: Event<()>) -> Result<(), String> {
         if let Event::Started = event {
             let state = self.state.take().ok_or("The editor is already running.")?;
-            self.view = Some(View::start(windows, state, self.fonts)?);
+            self.view = Some(View::start(windows, state, self.trust, self.fonts)?);
             return Ok(());
         }
         let Some(view) = self.view.as_mut() else {

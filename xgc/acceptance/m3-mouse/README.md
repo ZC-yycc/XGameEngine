@@ -92,6 +92,19 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_window_steps.py $exe "$
 
 **待验**　按[手柄复验](#场景变换手柄)设置 XGame、截图目录。用同次构建的播放器设置 `XGC_PLAYER`。三档在另存的独立工程中去掉原生插件声明，仅运行内置系统和 Lua。检查开始试玩、释放输入、暂停、单步、最大化和停止六张截图。选择、草稿、撤销和最大化状态都应复原。用固定时钟停在第 1 步，单步到第 2 步，再恢复。另用两个碰撞体核对持续重叠仍标记第 1 步的进入事件。搜索无结果与未运行、没有记录须可区分。
 
+## 原生插件启动与试玩
+
+在仓库根目录按[试玩控制](#试玩控制)构建并指定 `$exe`，按[原生插件试玩](../../docs/modules/编辑器.md#原生插件试玩)准备 `$project` 和工程外的 `$trustFile`，指定尚不存在的 `$out`。仅使用已核实来源的本地样例构建。脚本需 Windows、96 DPI 主屏、Pillow 和 [Window 锁](../../../tools/README.md#同机验证互斥)。
+
+```powershell
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_window_plugins.py $exe $project $trustFile $out
+if ($LASTEXITCODE) { throw '插件实窗复验失败' }
+```
+
+启动时指定工程或登记的场景，可多次传入 `--trust-native-plugin DLL_SHA256:DESCRIPTOR_SHA256`。不要从待验工程提取摘要作为授权。每次 Play 由宿主重新校验。只读入口检查参数格式，不获得试玩授权。
+
+脚本在三个宽度分别打开组件场景，选中 RustBobber，检查暂停、单步、恢复、停止、再次试玩和关窗。核对 Game、Inspector 位置、启动和销毁日志，以及带授权和不带授权的无头结果、截图和工程文件。缺失、错误和重复授权各验一次。另验工程根目录启动，以及仅在一个临时副本给插件描述追加一个空格后再次试玩被拒绝。Windows 的 DLL 驻留到进程结束，停止后核对实例销毁与编辑状态恢复。独立播放器的轨迹按上面的模块页另验。
+
 ## 视口深度与时序历史
 
 在仓库根目录按[试玩控制](#试玩控制)构建并设置 `$exe`，为本轮指定新的 `$out`。Windows 实窗使用两块 96 DPI 显示器和 Pillow。下列测试在[Window 锁](../../../tools/README.md#同机验证互斥)内串行执行。只把当前回归生成的原生场景交给窗口脚本，每个宽度另建工程副本。

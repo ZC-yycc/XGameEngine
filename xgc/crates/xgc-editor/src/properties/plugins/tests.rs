@@ -103,10 +103,11 @@ fn rejection_report_rechecks_original_files_without_changing_permission() {
             .check(&source.project.manifest().native_plugins)
             .unwrap_err()
     );
-    assert!(state
-        .play(Default::default())
-        .unwrap_err()
-        .contains(&failure.raw));
+    let error = state.play(Default::default()).unwrap_err();
+    assert!(error.contains(&failure.raw));
+    let feedback = state.play_log.feedback(error);
+    assert!(feedback.starts_with("Play blocked. Missing startup grant"));
+    assert!(!feedback.contains(&failure.raw));
     assert!(!state.is_playing());
     let issue = state.play_log.entries.back().unwrap().1.clone();
     assert_eq!(issue.message, failure.reason);

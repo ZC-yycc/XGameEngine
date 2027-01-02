@@ -98,7 +98,7 @@ pub fn shot(path: Option<PathBuf>, size: [u32; 2], output: &Path) -> Result<(), 
 
 /// 仅用于显式截图。保留正式文档、面板和纹理，取证时可在同一场景上重绘。
 pub(super) struct Snapshot<'a> {
-    pub(super) doc: Document,
+    pub(super) doc: Document<'static>,
     fonts: &'a Fonts,
     tree: Tree,
     bar: Bar,
@@ -124,7 +124,7 @@ impl<'a> Snapshot<'a> {
         let mut measure = |s: &str, h| fonts.measure(s, h);
         tree.layout(size, 1., Default::default(), &mut measure)?;
         dock.sync(&mut tree, &mut workspace, &mut measure, |_, _| true)?;
-        let doc = Document::new(state, gpu)?;
+        let doc = Document::new(state, gpu, NativePluginTrust::default())?;
         let painter = Painter::new(doc.gpu.device());
 
         Ok(Self {

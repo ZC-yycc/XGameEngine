@@ -220,7 +220,7 @@ impl GameInput {
 
 #[cfg(test)]
 mod tests;
-impl View {
+impl View<'_> {
     pub(super) fn sync_game(&mut self, windows: &mut Windows<'_, ()>, start: bool) {
         let game = self.workspace.primary(Kind::Game);
         let open = self.workspace.owner(game);

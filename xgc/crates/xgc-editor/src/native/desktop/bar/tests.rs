@@ -35,7 +35,7 @@ struct Toolbar {
     state: EditorState,
     tree: Tree,
     bar: Bar,
-    playback: Playback,
+    playback: Playback<'static>,
 }
 
 impl Toolbar {

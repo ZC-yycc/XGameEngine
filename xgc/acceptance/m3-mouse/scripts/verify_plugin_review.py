@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import time
 
 from PIL import ImageChops, ImageGrab
@@ -12,20 +11,13 @@ from PIL import ImageChops, ImageGrab
 from plugin_step import verify_step
 from verify import U, XGC, require
 from verify_close import test_window
+from verify_native_play import sample_loaded
 from verify_projects import snapshot
 
 
 def module_check(proc, guard):
     def check(stage):
-        guard()
-        command = f"(Get-Process -Id {proc.pid} -ErrorAction Stop).Modules.ModuleName"
-        result = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-            capture_output=True, check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
-        guard()
-        modules = result.stdout.lower().splitlines()
-        require(b"xgc-editor.exe" in modules, "没有取得本次编辑器的模块列表")
-        require(b"behaviors.dll" not in modules, f"{stage} 装载了未授权库")
+        require(not sample_loaded(proc.pid, guard), f"{stage} 装载了未授权库")
         print(stage, "未装载样例库")
 
     return check

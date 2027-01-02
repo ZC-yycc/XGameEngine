@@ -156,6 +156,9 @@ fn script_message(reference: &str, message: String) -> String {
 impl PlayLog {
     pub fn feedback(&self, fallback: String) -> String {
         if let Some((step, issue)) = self.entries.back() {
+            if *step == self.step && issue.kind == Kind::Plugin {
+                return format!("Play blocked. {}   {}", issue.message, issue.reference);
+            }
             if *step == self.step && issue.script.is_some() && issue.kind.error() {
                 let message = issue.message.lines().next().unwrap_or_default();
                 return format!("{}   {}   {message}", issue.kind.label(), issue.reference);

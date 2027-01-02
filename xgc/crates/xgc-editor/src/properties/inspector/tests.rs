@@ -48,6 +48,47 @@ fn choose(t: &mut Tree, id: Id, index: usize) {
 }
 
 #[test]
+fn play_transform_updates_the_same_read_only_label_after_a_step() {
+    use xgc_ui::Label;
+    use xgc_world::{Transform, Velocity, World};
+
+    let mut world = World::new();
+    let key = world.spawn((
+        Transform::default(),
+        Velocity {
+            linear: [60., 0., 0.],
+        },
+    ));
+    let id = world.entity(key).unwrap();
+    let mut state = EditorState::new(world);
+    state.select(Some(id));
+    state.play(Default::default()).unwrap();
+    state.pause();
+    let (mut t, mut ui) = setup(&state, Transform::ID.0);
+    assert!(ui.editor("position", 0).is_none());
+    let position = *ui
+        .form
+        .looks
+        .keys()
+        .find(|&&key| {
+            t.get::<Label>(key)
+                .is_some_and(|l| l.text == "Position (m)    [0, 0, 0]")
+        })
+        .unwrap();
+    state.step().unwrap().unwrap();
+    assert_eq!(state.entity_position(id).unwrap()[0], 1.);
+    ui.refresh_play_transform(&mut t, &state).unwrap();
+    assert_eq!(
+        t.get::<Label>(position).unwrap().text,
+        "Position (m)    [1, 0, 0]"
+    );
+    assert!(ui.editor("position", 0).is_none());
+    state.stop();
+    assert_eq!(state.entity_position(id).unwrap()[0], 0.);
+    assert!(ui.refresh_play_transform(&mut t, &state).is_err());
+}
+
+#[test]
 fn registered_component_gets_map_and_enum_editors_without_a_panel_branch() {
     let (mut state, id) = fixture();
     let before = state.world().world_data();

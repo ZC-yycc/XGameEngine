@@ -54,11 +54,13 @@ def find(pid):
     return result
 
 
-def run(exe, root, project, restart, *, exercise=None):
+def run(exe, root, project, restart, *, exercise=None, grants=()):
     layout = root / "XGC/Editor/layout.json"
     mode = "restart" if restart else "launch"
     path = root / f"{mode}.log"
     command = [str(exe)] + ([str(project)] if project else [])
+    for grant in grants:
+        command.extend(("--trust-native-plugin", grant))
     env = dict(os.environ, LOCALAPPDATA=str(root), APPDATA=str(root),
                XDG_STATE_HOME=str(root), TEMP=str(root), TMP=str(root))
     with path.open("xb") as stream:

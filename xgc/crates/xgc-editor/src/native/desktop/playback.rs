@@ -14,13 +14,21 @@ pub(super) enum Control {
 }
 
 #[derive(Default)]
-pub(super) struct Playback {
+pub(super) struct Playback<'a> {
+    trust: NativePluginTrust<'a>,
     pub input: GameInput,
     audio: WindowAudio,
     pub muted: bool,
 }
 
-impl Playback {
+impl<'a> Playback<'a> {
+    pub fn new(trust: NativePluginTrust<'a>) -> Self {
+        Self {
+            trust,
+            ..Self::default()
+        }
+    }
+
     fn interrupt(&mut self, state: &mut EditorState) {
         self.input = GameInput::default();
         if let Some(play) = &mut state.play {
@@ -41,9 +49,8 @@ impl Playback {
                 state.stop();
             }
             Control::PlayStop => {
-                // 本地运行原生插件需要明确授权，普通工具栏不能代为授权。
                 state
-                    .play(Default::default())
+                    .play(self.trust)
                     .map_err(|message| state.play_log.feedback(message))?;
             }
             Control::PauseResume if state.is_playing() => {

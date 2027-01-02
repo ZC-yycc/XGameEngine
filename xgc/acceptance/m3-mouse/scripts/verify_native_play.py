@@ -38,6 +38,19 @@ def trust_pair(project, trust):
     return pair
 
 
+def sample_loaded(pid, guard):
+    guard()
+    require(isinstance(pid, int) and pid > 0, "窗口进程标识无效")
+    command = f"(Get-Process -Id {pid} -ErrorAction Stop).Modules.ModuleName"
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+        capture_output=True, check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+    guard()
+    modules = result.stdout.lower().splitlines()
+    require(b"xgc-editor.exe" in modules, "没有取得本次编辑器的模块列表")
+    return b"behaviors.dll" in modules
+
+
 def inject(project):
     # 沿用原本每步的旋转。E 读取已登记的坏关，R 重新打开原场景。
     script = project / "Scripts/Components/Spinner.lua"
@@ -184,7 +197,7 @@ def run(args):
     else:
         require(len(evidence["passed"]) == 2, "无窗口试玩检查不完整")
         evidence["scope"] = "headless"
-        print("仅复核无头试玩。工具栏、面板与三档截图待 UI24。")
+        print("仅复核无头试玩。正式入口另用 verify_window_plugins.py 复验。")
     require(snapshot(project) == source, "原工程被修改")
     (out / "results.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     if evidence["failed"]:
