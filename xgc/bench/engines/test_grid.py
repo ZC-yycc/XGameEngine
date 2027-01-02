@@ -941,6 +941,107 @@ class GridTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, reason):
                         window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
 
+    def test_moving_blocks_thread_positions_and_window_controls(self):
+        folder = "moving-blocks"
+        programs = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f",
+                    "grid-nt": "0f628fab61e7c8bbaf96fafa1a566ed1722a221ccbc363c5e6077d6fdfc45e5f"}
+        previous = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122"}
+        images = {}
+        for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
+            for kind, order in (("control", list(programs)), ("reverse", list(reversed(programs)))):
+                head = self.check_dynamic(f"{folder}/{kind}-{n}", order, workers, n, images)
+                self.assertEqual(head["binaries"], programs)
+                self.assertEqual(head["default_threads"], workers == 1)
+            for r in map(json.loads, (EVIDENCE/f"turn-camera/control-{n}.jsonl").read_text().splitlines()):
+                if "case" in r:
+                    self.assertEqual(images[r["case"]], r["png_sha256"])
+            if n not in (100000, 200000):
+                continue
+            for name, sha in (programs | (previous if n == 200000 else {})).items():
+                file = EVIDENCE/f"{folder}/phase-{n}-{name}.jsonl"
+                h, s = map(json.loads, file.read_text().splitlines())
+                self.assertEqual((h["binary"], h["plan"]), (sha, run.plan([f"{n}d"], 24, 6000)))
+                self.assertEqual((h["moving"], h["common"]), (frame_phases.MOVING, frame_phases.COMMON))
+                self.assertIn(f"threads={workers}", h["device"].split())
+                self.assertEqual(s["png_sha256"], images[f"{n}-1"])
+                self.assertEqual(s["upload_bytes"], [n*96]*2 + [n*16]*6022)
+                self.assertEqual(len(frame_phases.present_intervals_ns(s, threads=workers)), 5999)
+                self.assertEqual(len(s["thread"]), 6024*7)
+                spans = list(frame_phases.thread_spans(s))
+                self.assertEqual(len(spans), 6000)
+                for i, elapsed, parts in spans:
+                    self.assertEqual(elapsed, s["frame_us"][i])
+                    self.assertEqual(sum(x[0] for x in parts), sum(s["phase_ns"][i+24]))
+                    marks = s["thread"][7*(i+24):7*(i+25)]
+                    for k in range(3):
+                        self.assertEqual(sum(x[k+1] for x in parts), marks[-1][k]-marks[0][k])
+                for wrong in (s["thread"][:-1], s["thread"][::-1]):
+                    with self.assertRaises(ValueError):
+                        list(frame_phases.thread_spans(dict(s, thread=wrong)))
+
+
+    def test_moving_blocks_match_320_full_frames_with_history(self):
+        row = json.loads((EVIDENCE/"moving-blocks/motion.jsonl").read_text())
+        self.assertEqual(row["binary"], "8642b9f2c0577fb47ddde773e9cdfe5ea424491bf1c7ea7711cf53afeb0aa54b")
+        self.assertIn("Vulkan", row["device"])
+        n = 8221
+        self.assertEqual((row["instances"], row["size"]), (n, [192, 108]))
+        self.assertEqual((len(row["images"]), len(row["work"])), (320, 320))
+        self.assertEqual(len({x[0] for x in row["images"]}), 320)
+        for i, ((full, serial, parallel), work) in enumerate(zip(row["images"], row["work"], strict=True)):
+            self.assertEqual(len(bytes.fromhex(full)), 32)
+            self.assertEqual((serial, parallel), (full, full))
+            self.assertEqual(len(work), 19)
+            self.assertEqual(work[:8], [i, 0, n*96, 0, 0, 0, 4, 0])
+            self.assertEqual(work[8:13], work[14:19])
+            self.assertEqual(work[8], n * (96 if i < 2 or i % 8 in (4, 5) else 16))
+            self.assertTrue(0 < work[9] <= n and 0 < work[10] < n and 0 < work[11] < 4*n)
+            self.assertEqual(work[12], 4)
+            self.assertTrue(1 <= work[13] <= 8)
+        self.assertGreater(max(step[13] for step in row["work"]), 1)
+        # 转向和跨块重排确实改变了视野、组边界及投射量。
+        for index in (9, 10, 11):
+            self.assertGreater(len({step[index] for step in row["work"]}), 1)
+
+
+    def test_moving_blocks_fourth_shadow_layer(self):
+        root = EVIDENCE / "moving-blocks"
+        program = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f"}
+        device = root / "device.jsonl"
+        images, _, _ = self.check_shadow_windows("moving-blocks/device", list(program), program, 32768, 5, "coast")
+        self.assertEqual(len(coast_trace.analyze(device, device=True)["grid-ns"]), 500)
+        self.assertEqual(len(coast_trace.thread_samples(device)["grid-ns"]), 500)
+        header, _, *runs = map(json.loads, device.read_text().splitlines())
+        far = json.loads((root / "far.jsonl").read_text())
+        self.assertEqual(far["binary"], "370693be2c30e011eb75bfa5d395d2764052971ff465bcbab2d1e642f6fcdbc4")
+        self.assertEqual((far["grid"], far["surface"]), (program["grid-ns"], header["surface_sha256"]))
+        self.assertEqual((far["plan"], far["key"], far["rgba_sha256"]), (header["plan"], "1024-0", images))
+        self.assertEqual(far["layout"], "interleaved")
+        self.assertIn("Vulkan", far["device"])
+        check_workers("32768-3", far["workers"], 8, 100)
+        for row in runs:
+            self.assertEqual((row["device"], row["shadow_work"]), (far["window"], far["shadow_work"]))
+        self.assertEqual(far["geometry"], [[24, 36, 10924], [134, 384, 10923], [825, 4608, 10922]])
+        self.assertEqual(len(far["depth"]["layers"]), 4)
+        last = far["depth"]["layers"][-1]
+        replay = far["replay"]
+        self.assertEqual(replay["all"], [last["sha256"], last["covered"]])
+        self.assertEqual(replay["all"][1], 1029049)
+        self.assertEqual([replay[k][1] for k in ("clear", "scissor", "reject")], [0, 1, 0])
+        self.assertEqual(len({d for d, _ in replay.values()}), 8)
+        labels = ["clear", "cube", "cylinder", "sphere", "without_sphere", "all", "scissor", "reject"]
+        self.assertEqual(set(replay), set(labels))
+        self.assertEqual(len(far["passes"]), 5 * 40 * 8)
+        for i, (r, step, label, start, end) in enumerate(far["passes"]):
+            self.assertEqual((r, step), (i // 320, (i // 8) % 40))
+            self.assertEqual(label, labels[(i + step + r) % 8])
+            self.assertTrue(0 <= start < end)
+            # 每轮单独结束采集，时间戳以该轮第一项为零点。
+            if i % 320:
+                self.assertGreaterEqual(start, far["passes"][i-1][-1])
+            else:
+                self.assertEqual(start, 0)
+
     def test_turning_camera_keeps_complete_color_and_casts_shadows(self):
         folder = "turn-camera"
         root = EVIDENCE / folder

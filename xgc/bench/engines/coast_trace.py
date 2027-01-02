@@ -250,25 +250,7 @@ def thread_samples(source):
     for row in trials:
         if "round" not in row:
             continue
-        marks = row.get("thread", [])
-        warm = frame_phases.WARM
-        stride = 7 if "pre_acquire_ns" in row else 6
-        if (len(marks) != stride * len(row["phase_ns"])
-                or any(len(m) != 3 or any(type(v) is not int or v < 0 for v in m) for m in marks)
-                or any(a > b for before, after in zip(marks, marks[1:])
-                       for a, b in zip(before, after))):
-            raise ValueError("调用线程时间点数量或累计计数异常")
-        for j, us in enumerate(row["frame_us"]):
-            i = j + warm
-            p = row["phase_ns"][i]
-            # 对齐外层标记。渲染包含从 list 至 finish 的所有区间。
-            wall = [*p[:3], sum(p[3:-2]), sum(p[-2:])]
-            clock = marks[stride*i:stride*(i+1)]
-            spans = [tuple(y-x for x, y in zip(a, b, strict=True)) for a, b in zip(clock, clock[1:])]
-            if stride == 7:
-                drawing = tuple(a+b for a, b in zip(spans[2], spans[4], strict=True))
-                spans = [spans[0], spans[1], spans[3], drawing, spans[5]]
-            segments = [(ns, *counters) for ns, counters in zip(wall, spans, strict=True)]
+        for j, us, segments in frame_phases.thread_spans(row):
             result[row["side"]].append((row["round"], j, us, segments))
     return result
 

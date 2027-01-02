@@ -11,7 +11,7 @@ use std::ops::Range;
 
 mod capture;
 mod cascade;
-mod regroup;
+pub(crate) mod regroup;
 pub(crate) use capture::CameraSource;
 pub use capture::{InstanceVisibility, ViewVisibility, VisibilityCapture};
 pub(crate) use cascade::{RigidCasters, CASTER_GROUP};

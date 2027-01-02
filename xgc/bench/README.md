@@ -1736,6 +1736,47 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 海岸固定交错布局、相机和四级投影负载。只有 `grid_bench` 使用 `XGC_GRID_EXTENT`，缺省 1280×720，1080p 在本机采用无边框窗口。以实际客户区、完整 RGBA 字节数和每级工作记录核对。不同分辨率分别对照本档的 4096² 参考，各档内部的 16 张图需逐字节一致。GPU 时间戳只用于定位瓶颈。正式长短测均关闭分段采集。
 
+## 刚体更新与分组融合
+
+[原始记录](evidence/moving-blocks/) · [实测与权衡](../../Docs/决策记录.md#刚体更新与分组融合) · [运动与深度回放](engines/instance_replay.py)
+
+在仓库根按[同机互斥](../../tools/README.md#同机验证互斥)分开构建和测量。两个版本分别构建 `cargo build --manifest-path xgc/Cargo.toml --locked --release -p xgc-player --example grid_bench`。用 `$a` 指向 `4815a49` 的 `grid-ns.exe`，`$b` 指向第一版直接分组的 `grid-nt.exe`，只用于复核单线程回退。复查上轮波动用的 `$prior` 是[上轮基线](#转向海岸与多模型相机剔除) `grid-nr.exe`。在本版用 `cargo test --manifest-path xgc/Cargo.toml --locked --release -p xgc-render --lib --test cluster_motion --no-run` 生成两个测试程序，分别记作 `$render` 和 `$motion`。全程采用独立新目录 `$dir`。
+
+单模型实窗用 Measure。两组各五对，各自交替，组间换序。每组只给末项追加 6,000 帧。脚本在单线程档移除线程环境变量，验证默认行为。分段另起进程记录，在 Windows 上为每帧取七个调用线程时间点。按帧把 `mapping`、`rigid` 和 `clusters` 相加，避免块内建组的计时归属变化影响比较。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+foreach ($n in 100000,175000,200000,250000) {
+    $opts = @()
+    if ($n -gt 100000) { $opts = @('--threads', '8') }
+    python -B -X utf8 "$eng/stability.py" "$dir/control-$n" $a $b --count $n @opts
+    python -B -X utf8 "$eng/stability.py" "$dir/reverse-$n" $b $a --count $n @opts
+}
+@"
+import sys, os
+from pathlib import Path
+sys.path.insert(0, "xgc/bench/engines")
+import frame_phases as fp
+root, prior, a, b = map(Path, sys.argv[1:])
+os.environ["XGC_GRID_THREAD"] = "1"
+for n, workers, programs in [(200000, 8, [prior, a, b]), (100000, 1, [a, b])]:
+    for exe in programs:
+        fp.measure(root/f"phase-{n}-{exe.stem}", exe, fp.plan([f"{n}d"], 24, 6000), threads=workers)
+"@ | python -B -X utf8 - $dir $prior $a $b
+```
+
+实窗设备诊断和第四级离屏回放均用 Measure，回放只比较同帧的绘制列表和光栅条件。八项轮换顺序，每项每轮 40 次，共五轮。每次取自身时间戳差。时间戳每轮单独归零，各试验的绘制列表有交集，禁止累加子项推算完整一帧。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'interleaved'
+python -B -X utf8 "$eng/coast_trace.py" "$dir/device" --programs $a --thread --device --count 32768 --surface $surface --extent 1920x1080
+python -B -X utf8 "$eng/instance_replay.py" "$dir/far" $render --grid $a --surface $surface
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+用 Window 运行 `python -B -X utf8 "$eng/instance_replay.py" "$dir/temporal" $motion`，保存 320 帧的全量、默认和八线程 RGBA 与可见性。读回任务只验画面。仓库保留摘要、工作量和原始计时，原图及回放输入在本机。用 Cpu 运行 `python -B -X utf8 xgc/bench/engines/test_grid.py -k test_moving_blocks` 复核。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

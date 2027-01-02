@@ -4,6 +4,7 @@ use super::{MeshRenderer, StaticDrawCache, World};
 use crate::camera::model_matrix;
 use crate::instanced::stream::{pack_instance, BASIS_BYTES, INSTANCE_BYTES, POSITION_BYTES};
 use crate::shot::Bounds;
+use crate::visibility::regroup::Block;
 use crate::visibility::{include_finite, InstanceBounds, Visibility};
 use crate::workers::{RenderWorkers, CHUNK};
 use rayon::prelude::*;
@@ -38,6 +39,46 @@ pub(super) enum InstanceState {
     Pending,
     Full,
     PositionsOnly,
+}
+
+// 按上一帧的空间分组切点同步切开所有可写列，子任务只拿到互不重叠的借用。
+struct MovingRows<'a> {
+    items: &'a mut [crate::draw::DrawItem],
+    shapes: &'a mut [Shape],
+    positions: &'a mut [u8],
+    bases: &'a mut [u8],
+}
+
+impl MovingRows<'_> {
+    fn fill(
+        self,
+        blocks: &mut [Block],
+        update: &(impl Fn(Self, &mut Block) -> bool + Sync),
+    ) -> bool {
+        if let [block] = blocks {
+            return update(self, block);
+        }
+        let (left, right) = blocks.split_at_mut(blocks.len() / 2);
+        let n = right[0].rows.start - left[0].rows.start;
+        let (ai, bi) = self.items.split_at_mut(n);
+        let (a_shapes, b_shapes) = self.shapes.split_at_mut(n);
+        let (ap, bp) = self.positions.split_at_mut(n * POSITION_BYTES);
+        let (ab, bb) = self.bases.split_at_mut(n * BASIS_BYTES);
+        let a = Self {
+            items: ai,
+            shapes: a_shapes,
+            positions: ap,
+            bases: ab,
+        };
+        let b = Self {
+            items: bi,
+            shapes: b_shapes,
+            positions: bp,
+            bases: bb,
+        };
+        let (a, b) = rayon::join(|| a.fill(left, update), || b.fill(right, update));
+        a | b
+    }
 }
 
 impl StaticDrawCache {
@@ -131,77 +172,61 @@ impl StaticDrawCache {
         };
         let project = InstanceBounds::new(local);
         self.shapes.resize(list.len(), Shape::default());
-        self.boxes.resize(list.len(), None);
         self.instances.resize(list.len() * INSTANCE_BYTES, 0);
         let (positions, bases) = self.instances.split_at_mut(list.len() * POSITION_BYTES);
         // 每块拿到不重叠的输出区间。矩阵仍写回绘制项供阴影和可见性诊断读取。
-        let update = |items: &mut [crate::draw::DrawItem],
-                      rows: &[(u32, u32)],
-                      boxes: &mut [Option<Bounds>],
-                      shapes: &mut [Shape],
-                      positions: &mut [u8],
-                      bases: &mut [u8]| {
-            let mut changed_basis = false;
-            for (((((item, &(group, row)), bounds), shape), position), record) in items
-                .iter_mut()
-                .zip(rows)
-                .zip(boxes)
-                .zip(shapes)
-                .zip(positions.chunks_exact_mut(POSITION_BYTES))
-                .zip(bases.chunks_exact_mut(BASIS_BYTES))
-            {
-                let tr = &transforms[group as usize][row as usize];
-                let rotation = tr.rotation.map(f32::to_bits);
-                let scale = tr.scale.map(f32::to_bits);
-                if first || shape.rotation != rotation || shape.scale != scale {
-                    item.transform = model_matrix(tr);
-                    let mut basis = item.transform;
-                    basis[12..15].fill(0.0);
-                    *shape = Shape {
-                        rotation,
-                        scale,
-                        origin: project.transform(basis),
-                    };
-                    pack_instance(position, record, item);
-                    changed_basis = true;
-                } else {
-                    item.transform[12..15].copy_from_slice(&tr.position);
-                    for (word, x) in position.chunks_exact_mut(4).zip(tr.position) {
-                        word.copy_from_slice(&x.to_le_bytes());
-                    }
-                }
-                *bounds = shape.translated(tr.position);
+        let pool = workers.pool_for(list.len());
+        let blocks = visibility.moving_blocks(list.len(), pool.is_some());
+        let rows = MovingRows {
+            items: &mut list.items,
+            shapes: &mut self.shapes,
+            positions,
+            bases,
+        };
+        let update = |chunk: MovingRows<'_>, block: &mut Block| {
+            if pool.is_some() {
+                workers.mark();
             }
+            let mut changed_basis = false;
+            let records = chunk
+                .items
+                .iter_mut()
+                .zip(&self.rows[block.rows.clone()])
+                .zip(chunk.shapes)
+                .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
+                .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES));
+            block.build(
+                records.map(|((((item, &(group, row)), shape), position), record)| {
+                    let tr = &transforms[group as usize][row as usize];
+                    let rotation = tr.rotation.map(f32::to_bits);
+                    let scale = tr.scale.map(f32::to_bits);
+                    if first || shape.rotation != rotation || shape.scale != scale {
+                        item.transform = model_matrix(tr);
+                        let mut basis = item.transform;
+                        basis[12..15].fill(0.0);
+                        *shape = Shape {
+                            rotation,
+                            scale,
+                            origin: project.transform(basis),
+                        };
+                        pack_instance(position, record, item);
+                        changed_basis = true;
+                    } else {
+                        item.transform[12..15].copy_from_slice(&tr.position);
+                        for (word, x) in position.chunks_exact_mut(4).zip(tr.position) {
+                            word.copy_from_slice(&x.to_le_bytes());
+                        }
+                    }
+                    shape.translated(tr.position)
+                }),
+            );
             changed_basis
         };
         markers.mark("mapping");
-        let changed_basis = if let Some(pool) = workers.pool_for(list.len()) {
-            pool.install(|| {
-                (
-                    list.items.par_chunks_mut(CHUNK),
-                    self.rows.par_chunks(CHUNK),
-                    self.boxes.par_chunks_mut(CHUNK),
-                    self.shapes.par_chunks_mut(CHUNK),
-                    positions.par_chunks_mut(CHUNK * POSITION_BYTES),
-                    bases.par_chunks_mut(CHUNK * BASIS_BYTES),
-                )
-                    .into_par_iter()
-                    .map(|(items, rows, boxes, shapes, positions, bases)| {
-                        workers.mark();
-                        update(items, rows, boxes, shapes, positions, bases)
-                    })
-                    // 不可短路，每块都要写完本帧的平移和包围盒。
-                    .reduce(|| false, |a, b| a | b)
-            })
+        let changed_basis = if let Some(pool) = pool {
+            pool.install(|| rows.fill(blocks, &update))
         } else {
-            update(
-                &mut list.items,
-                &self.rows,
-                &mut self.boxes,
-                &mut self.shapes,
-                positions,
-                bases,
-            )
+            update(rows, &mut blocks[0])
         };
         self.instance_state = if changed_basis {
             InstanceState::Full
@@ -209,7 +234,10 @@ impl StaticDrawCache {
             InstanceState::PositionsOnly
         };
         markers.mark("rigid");
-        visibility.regroup_moving(&self.boxes, workers);
+        visibility.merge_moving(|i| {
+            let (group, row) = self.rows[i];
+            self.shapes[i].translated(transforms[group as usize][row as usize].position)
+        });
         markers.mark("clusters");
         true
     }

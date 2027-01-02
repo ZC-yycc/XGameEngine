@@ -73,6 +73,30 @@ def validate(row, *, threads=8):
         raise ValueError(key)
 
 
+
+def thread_spans(row):
+    """对齐外层标记的墙钟、调用线程周期、内核与用户时间。后两项按系统记账精度累计。"""
+    marks = row.get("thread", [])
+    warm = WARM
+    stride = 7 if "pre_acquire_ns" in row else 6
+    if (len(marks) != stride * len(row["phase_ns"])
+            or any(len(m) != 3 or any(type(v) is not int or v < 0 for v in m) for m in marks)
+            or any(a > b for before, after in zip(marks, marks[1:])
+                   for a, b in zip(before, after))):
+        raise ValueError("调用线程时间点数量或累计计数异常")
+    for j, us in enumerate(row["frame_us"]):
+        i = j + warm
+        p = row["phase_ns"][i]
+        # 对齐外层标记。渲染包含刚体更新、分组与提交，单独列出取帧等待。
+        wall = [*p[:3], sum(p[3:-2]), sum(p[-2:])]
+        clock = marks[stride*i:stride*(i+1)]
+        spans = [tuple(y-x for x, y in zip(a, b, strict=True)) for a, b in zip(clock, clock[1:])]
+        if stride == 7:
+            drawing = tuple(a+b for a, b in zip(spans[2], spans[4], strict=True))
+            spans = [spans[0], spans[1], spans[3], drawing, spans[5]]
+        segments = [(ns, *counters) for ns, counters in zip(wall, spans, strict=True)]
+        yield j, us, segments
+
 def present_intervals_ns(row, *, threads=8):
     """同一进程相邻 present 返回标记的间隔下界。帧起点差截断到整微秒，误差小于 1 微秒。"""
     validate(row, threads=threads)
@@ -120,6 +144,10 @@ def measure(root, exe, cases_plan=CASES, *, threads=8):
                         frame_us=dt, update_us=updates, upload_bytes=uploaded,
                         **read_points(root / f"{key}.trace", key, len(dt)), **frame_stats(dt))
             validate(data, threads=threads)
+            if "XGC_GRID_THREAD" in os.environ:
+                data["thread"] = json.loads((root / f"{key}.thread").read_text())
+                for _ in thread_spans(data):
+                    pass
             write(**data)
             summarize(data)
 
