@@ -954,6 +954,9 @@ class GridTests(unittest.TestCase):
         self.check_moving_controls("moving-schedule", {"grid-ns": programs["grid-ns"],
             "grid-nw": "f0ed534ac139c62caf06fe5b8f9795e5da41bd06515f4debf17ca0b64c10bd65"})
 
+        self.check_moving_controls("moving-ranges", {"grid-ns": programs["grid-ns"],
+            "grid-nx": "4a776acea49e73c0d95d215b664e4aa0758e295533c886c0f8b5a54f6b6b4274"})
+
     def check_moving_controls(self, folder, programs):
         previous = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122"}
         images = {}
@@ -1007,8 +1010,10 @@ class GridTests(unittest.TestCase):
         self.assertEqual(current["binary"], "aba1785bb4ddbed42072ea898c592166750964ec21bbfd8995ba33b89578e084")
         final = json.loads((EVIDENCE/"moving-schedule/motion.jsonl").read_text())
         self.assertEqual(final["binary"], "2d9dd000b7c49e898a94e568f392f1807f2afc59e7234cf789ba10c95cf7a4a9")
+        fixed = json.loads((EVIDENCE/"moving-ranges/motion.jsonl").read_text())
+        self.assertEqual(fixed["binary"], "aca40a5bc75ca7753a64ede21f43344edc0ea01c983c5b3ea4a9ee28d4bbc518")
         self.check_moving_frames(row)
-        for capture in (staged, current, final):
+        for capture in (staged, current, final, fixed):
             self.check_moving_frames(capture)
             self.assertEqual(row["images"], capture["images"])
             # 实际工作线程数由调度器决定。除此以外，逐帧工作量也须相同。

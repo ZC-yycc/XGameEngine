@@ -188,39 +188,59 @@ impl StaticDrawCache {
                 workers.mark();
             }
             let mut changed_basis = false;
-            let records = chunk
-                .items
-                .iter_mut()
-                .zip(&self.rows[block.rows.clone()])
-                .zip(chunk.shapes)
-                .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
-                .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES));
-            block.build(
-                records.map(|((((item, &(group, row)), shape), position), record)| {
-                    let tr = &transforms[group as usize][row as usize];
-                    let rotation = tr.rotation.map(f32::to_bits);
-                    let scale = tr.scale.map(f32::to_bits);
-                    if first || shape.rotation != rotation || shape.scale != scale {
-                        item.transform = model_matrix(tr);
-                        let mut basis = item.transform;
-                        basis[12..15].fill(0.0);
-                        *shape = Shape {
-                            rotation,
-                            scale,
-                            origin: project.transform(basis),
-                        };
-                        pack_instance(position, record, item);
-                        changed_basis = true;
-                    } else {
-                        item.transform[12..15].copy_from_slice(&tr.position);
-                        for (word, x) in position.chunks_exact_mut(4).zip(tr.position) {
-                            word.copy_from_slice(&x.to_le_bytes());
-                        }
+            let mut write = |item: &mut crate::draw::DrawItem,
+                             &(group, row): &(u32, u32),
+                             shape: &mut Shape,
+                             position: &mut [u8],
+                             record: &mut [u8]| {
+                let tr = &transforms[group as usize][row as usize];
+                let rotation = tr.rotation.map(f32::to_bits);
+                let scale = tr.scale.map(f32::to_bits);
+                if first || shape.rotation != rotation || shape.scale != scale {
+                    item.transform = model_matrix(tr);
+                    let mut basis = item.transform;
+                    basis[12..15].fill(0.0);
+                    *shape = Shape {
+                        rotation,
+                        scale,
+                        origin: project.transform(basis),
+                    };
+                    pack_instance(position, record, item);
+                    changed_basis = true;
+                } else {
+                    item.transform[12..15].copy_from_slice(&tr.position);
+                    for (word, x) in position.chunks_exact_mut(4).zip(tr.position) {
+                        word.copy_from_slice(&x.to_le_bytes());
                     }
-                    shape.translated(tr.position)
-                }),
-                pool.is_none(),
-            );
+                }
+                shape.translated(tr.position)
+            };
+            if pool.is_some() {
+                let records = chunk
+                    .items
+                    .iter_mut()
+                    .zip(&self.rows[block.rows.clone()])
+                    .zip(chunk.shapes)
+                    .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
+                    .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES));
+                block.build_parallel(records.map(|((((item, row), shape), position), record)| {
+                    write(item, row, shape, position, record)
+                }));
+            } else {
+                block.build_serial(|boxes| {
+                    for (((((item, row), bounds), shape), position), record) in chunk
+                        .items
+                        .iter_mut()
+                        .zip(&self.rows)
+                        .zip(boxes)
+                        .zip(chunk.shapes)
+                        .zip(chunk.positions.chunks_exact_mut(POSITION_BYTES))
+                        .zip(chunk.bases.chunks_exact_mut(BASIS_BYTES))
+                    {
+                        *bounds = write(item, row, shape, position, record);
+                    }
+                });
+            }
             changed_basis
         };
         markers.mark("mapping");

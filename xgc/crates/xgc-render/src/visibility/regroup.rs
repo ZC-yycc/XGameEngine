@@ -11,20 +11,18 @@ pub(crate) struct Block {
 }
 
 impl Block {
-    pub(crate) fn build(
+    pub(crate) fn build_serial(&mut self, write: impl FnOnce(&mut [Option<Bounds>])) {
+        debug_assert_eq!(self.rows.start, 0);
+        self.serial.resize(self.rows.len(), None);
+        write(&mut self.serial);
+        Cluster::build(&mut self.groups, self.serial.iter().copied());
+    }
+
+    pub(crate) fn build_parallel(
         &mut self,
         mut boxes: impl ExactSizeIterator<Item = Option<Bounds>>,
-        single: bool,
     ) {
         debug_assert_eq!(boxes.len(), self.rows.len());
-        if single {
-            // 单块时顺序写完再合并，避免矩阵更新与相邻组的依赖交错。
-            debug_assert_eq!(self.rows.start, 0);
-            self.serial.clear();
-            self.serial.extend(boxes);
-            Cluster::build(&mut self.groups, self.serial.iter().copied());
-            return;
-        }
         // 并行任务直接消费当前行，不让不同核心反复写入整列世界盒。
         self.groups.clear();
         Cluster::append(
@@ -112,13 +110,20 @@ mod tests {
         let mut written = vec![0; boxes.len()];
         let parallel = workers.pool_for(boxes.len()).is_some();
         for block in v.moving_blocks(boxes.len(), parallel) {
-            block.build(
-                block.rows.clone().map(|i| {
+            if parallel {
+                assert_eq!(block.serial.capacity(), 0);
+                block.build_parallel(block.rows.clone().map(|i| {
                     written[i] += 1;
                     boxes[i]
-                }),
-                !parallel,
-            );
+                }));
+            } else {
+                block.build_serial(|part| {
+                    for (i, output) in part.iter_mut().enumerate() {
+                        *output = boxes[i];
+                        written[i] += 1;
+                    }
+                });
+            }
         }
         assert!(written.into_iter().all(|n| n == 1));
         v.merge_moving(|i| boxes[i]);

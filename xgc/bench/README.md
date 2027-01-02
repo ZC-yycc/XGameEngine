@@ -1789,6 +1789,10 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 [最终候选原始记录](evidence/moving-schedule/)按本节方法，将 `$b` 改成本版 `grid-nw.exe`，仍用 `4815a49` 作 `$a`。复测第三版同样的两档五对、候选长测、分段与运动画面。默认单线程仍有回退。
 
+### 单线程定长切片与并行直接分组
+
+[最终候选原始记录](evidence/moving-ranges/)按本节方法，将 `$b` 改成本版 `grid-nx.exe`，仍用 `4815a49` 作 `$a`。复测上版两档各五对、长测、分段和 320 帧运动。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)
