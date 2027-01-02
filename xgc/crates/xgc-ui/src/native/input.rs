@@ -18,6 +18,20 @@ pub(super) struct Device {
     area: Option<Pixels>,
 }
 
+impl Device {
+    fn after_blur(&self) -> Self {
+        // winit 在窗口重新激活后仍会合并同位置的移动。保留鼠标坐标用于下一次
+        // 明确按下，离窗时仍须等 CursorEntered，不能把触摸当成鼠标恢复。
+        Self {
+            cursor: self
+                .cursor
+                .filter(|&p| self.touch.is_none() && Some(p) == self.last_mouse),
+            last_mouse: self.last_mouse,
+            ..Default::default()
+        }
+    }
+}
+
 impl Screen {
     pub(super) fn sync_ime(&mut self) {
         let field = self.tree.draft().and_then(|_| self.tree.focused());
@@ -67,7 +81,57 @@ impl Screen {
     }
 }
 
+/// 只报告设备提供的物理位置与键位。客户区以外的坐标可能为空。
+#[derive(Clone, Copy, Debug)]
+pub enum ViewInput {
+    Key(super::PhysicalKey, ModifiersState, bool, bool),
+    Move(Option<[f32; 2]>),
+    Button(MouseButton, bool, Option<[f32; 2]>),
+    Wheel(MouseScrollDelta, Option<[f32; 2]>),
+    Touch(u64, TouchPhase, [f32; 2]),
+}
+
 impl<M> State<M> {
+    pub(super) fn view_input(&self, key: WindowKey, event: &WindowEvent) -> Option<ViewInput> {
+        let device = &self.screens[&key].device;
+        // 已经分配给控件的拖动（包括从另一窗拖来）和触摸绝不改派给视口。
+        if device.touch.is_some() || self.capture().is_some() {
+            return None;
+        }
+        Some(match event {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => {
+                let winit::keyboard::PhysicalKey::Code(code) = event.physical_key else {
+                    return None;
+                };
+                ViewInput::Key(
+                    code,
+                    device.modifiers,
+                    event.state.is_pressed(),
+                    event.repeat,
+                )
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                ViewInput::Move(Some([position.x as f32, position.y as f32]))
+            }
+            WindowEvent::CursorLeft { .. } => ViewInput::Move(None),
+            WindowEvent::CursorEntered { .. } => {
+                ViewInput::Move(device.last_mouse.filter(|&p| self.screens[&key].inside(p)))
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                ViewInput::Button(*button, state.is_pressed(), device.cursor)
+            }
+            WindowEvent::MouseWheel { delta, .. } => ViewInput::Wheel(*delta, device.cursor),
+            WindowEvent::Touch(t) => {
+                ViewInput::Touch(t.id, t.phase, [t.location.x as f32, t.location.y as f32])
+            }
+            _ => return None,
+        })
+    }
+
     fn capture(&self) -> Option<WindowKey> {
         self.screens
             .iter()
@@ -164,7 +228,10 @@ impl<M> State<M> {
                 let active = screen.tree.focused().is_some()
                     || screen.tree.keyboard().pointer_busy
                     || screen.tree.popup().is_some();
+                let mut device = screen.device.after_blur();
+                device.cursor = device.cursor.filter(|&point| screen.inside(point));
                 screen.interrupt();
+                screen.device = device;
                 if active {
                     screen.redraw();
                 }
@@ -320,5 +387,34 @@ impl<M> State<M> {
             changed.push(key);
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blur_keeps_only_mouse_location_not_pressed_state() {
+        let last = Some([120., 100.]);
+        let mut d = Device {
+            cursor: last,
+            last_mouse: last,
+            modifiers: ModifiersState::SHIFT,
+            ..Default::default()
+        };
+        let resumed = d.after_blur();
+        assert_eq!(resumed.cursor, last);
+        assert!(resumed.modifiers.is_empty());
+        d.cursor = None;
+        assert_eq!(d.after_blur().cursor, None);
+        assert_eq!(d.after_blur().last_mouse, last);
+        d.touch = Some(8);
+        d.cursor = last;
+        assert_eq!(d.after_blur().cursor, None);
+        assert_eq!(d.after_blur().touch, None);
+        d.touch = None;
+        d.cursor = Some([300., 400.]);
+        assert_eq!(d.after_blur().cursor, None);
     }
 }

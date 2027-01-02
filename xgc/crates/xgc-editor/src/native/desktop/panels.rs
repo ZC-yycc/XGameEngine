@@ -32,7 +32,7 @@ struct Details {
 pub(super) struct Document {
     pub state: EditorState,
     pub gpu: GpuContext,
-    playback: Playback,
+    pub playback: Playback,
     hierarchy: (Option<u64>, u64),
     generation: u64,
     names: HashMap<EntityId, String>,
@@ -363,7 +363,12 @@ impl Document {
         painter: &Painter,
     ) -> Result<(), String> {
         if let Some(bar) = bar {
-            bar.sync(t, &self.state, self.playback.muted)?;
+            bar.sync(
+                t,
+                &self.state,
+                self.playback.muted,
+                self.playback.input.owner.is_some(),
+            )?;
         }
         let (size, scale, theme) = t.view_metrics().ok_or("Arrange the workspace first.")?;
         let mut measure = |s: &str, h| fonts.measure(s, h);

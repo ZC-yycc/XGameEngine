@@ -1,5 +1,6 @@
 //! 正式入口。每个进程维护一份编辑状态、个人布局和共享设备。
 mod bar;
+mod game_input;
 mod panels;
 mod playback;
 mod shot;
@@ -53,6 +54,7 @@ struct View {
     file: LayoutFile,
     painter: Painter,
     return_scene: bool,
+    focus_changed: bool,
 }
 
 impl View {
@@ -84,6 +86,7 @@ impl View {
             file,
             painter,
             return_scene: false,
+            focus_changed: false,
         };
         view.refresh(windows, fonts)?;
         Ok(view)
@@ -120,6 +123,10 @@ impl View {
                     |_, _| Panel::default(),
                 )?;
                 self.bar.feedback = Some(Ok(message.into()));
+            }
+            Command::ZoomGame => {
+                self.workspace
+                    .toggle_zoom(self.workspace.primary(Kind::Game))?;
             }
             Command::Playback(control) => {
                 self.doc.control(control)?;
@@ -209,6 +216,15 @@ impl View {
         if refresh {
             self.refresh(windows, fonts)?;
         }
+        let start = self.doc.state.is_playing()
+            && !self.doc.state.is_paused()
+            && matches!(
+                command,
+                Some(Command::Playback(Control::PlayStop | Control::PauseResume))
+            );
+        if self.doc.state.is_playing() || matches!(command, Some(Command::Playback(_))) {
+            self.sync_game(windows, start);
+        }
         Ok(())
     }
 }
@@ -231,6 +247,12 @@ impl Application for Editor<'_> {
                     return Ok(());
                 };
                 match event {
+                    WindowEvent::Focused(false) | WindowEvent::Destroyed
+                        if view.doc.playback.input.owner == Some(id) =>
+                    {
+                        view.doc.playback.input.release();
+                        view.focus_changed = true;
+                    }
                     WindowEvent::CloseRequested if id != MAIN => {
                         view.workspace.recall(id)?;
                         view.refresh(windows, self.fonts)?;
@@ -254,6 +276,17 @@ impl Application for Editor<'_> {
         Ok(())
     }
 
+    fn route_input(
+        &mut self,
+        key: WindowKey,
+        tree: &mut Tree,
+        input: xgc_ui::native::ViewInput,
+    ) -> bool {
+        self.view
+            .as_mut()
+            .is_some_and(|v| v.route(key, tree, input))
+    }
+
     fn update(
         &mut self,
         windows: &mut Windows<'_, ()>,
@@ -262,6 +295,10 @@ impl Application for Editor<'_> {
         let Some(view) = self.view.as_mut().filter(|v| v.doc.state.is_playing()) else {
             return Ok(None);
         };
+        view.sync_game(windows, false);
+        if std::mem::take(&mut view.focus_changed) {
+            windows.redraw(view.desktop.key(MAIN).unwrap());
+        }
         let (deadline, changed) = view.doc.update(now, &mut view.bar.feedback);
         if changed {
             for id in view.workspace.windows() {

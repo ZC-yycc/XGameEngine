@@ -2,10 +2,12 @@
 import argparse
 from pathlib import Path
 import time
-from verify_entry import ct, run, user, win
+from PIL import ImageGrab
+from verify_input import owner
+from verify_entry import ct, find, run, user, win
 
 
-def exercise(hwnd, folder, wait, click, frame):
+def exercise(hwnd, folder, wait, click, frame, post):
     if user.GetDpiForWindow(hwnd) != 96:
         raise RuntimeError("像素坐标组需要主屏为 96 DPI")
 
@@ -35,6 +37,18 @@ def exercise(hwnd, folder, wait, click, frame):
     def status(im):
         return im.crop((8, height - 26, 185, height - 6)).tobytes()
 
+    def shortcut(*codes):
+        def key(vk, down):
+            data = (user.MapVirtualKeyW(vk, 0) << 16) | 1
+            return (0x100, vk, data) if down else (0x101, vk, data | 0xC0000000)
+
+        post(*(key(k, True) for k in codes), *(key(k, False) for k in reversed(codes)))
+
+    def focus(image):
+        # 步号位数随帧率变化。只比对右侧是否有焦点提示和提示的占用宽度。
+        line = image.crop((314, height - 25, 680, height - 5)).convert("L")
+        return line.point(lambda n: 255 if n > 120 else 0).getbbox()
+
     def moving():
         before = status(frame())
         wait(lambda: status(frame()) != before, "正在运行的步数改变")
@@ -53,7 +67,33 @@ def exercise(hwnd, folder, wait, click, frame):
         click(play, 19)
         wait(lambda: frame().getpixel(tab) == active, "进入 Game")
         moving()
-        capture("running")
+        playing = capture("running")
+        owned = focus(playing)
+        assert owned and owned[2] > 156, "Play 未显示 Game 输入归属及释放快捷键"
+        shortcut(0x10, 0x1B)
+        released = capture("released")
+        assert focus(released) and focus(released)[2] < 150, "Shift+Esc 未释放输入"
+        click(width // 2, height // 3)
+        assert focus(capture("recaptured"))[2] > 156, "点击 Game 未重新获得焦点"
+        click(260, 19)
+        assert focus(capture("editor"))[2] < 150, "点击工具区未释放输入"
+        click(width // 2, height // 3)
+        assert focus(frame())[2] > 156
+        print(f"width={width} release recapture editor game", flush=True)
+        # 在 Game 持有焦点时把同一窗口的 F11 交给工作区，恢复后图像仍能命中。
+        shortcut(0x7A)
+        maximized = capture("maximized")
+        assert maximized.getpixel((10, 42)) == active and maximized.getpixel(tab) != active
+        shortcut(0x7A)
+        wait(lambda: frame().getpixel(tab) == active, "恢复 Game 面板")
+        assert focus(frame())[2] > 156
+        # Ctrl+Shift+P 必须从 Game 到达试玩控制一次，同时清空游戏端按键。
+        shortcut(0x11, 0x10, 0x50)
+        frozen = capture("shortcut")
+        time.sleep(0.25)
+        assert status(frozen) == status(frame()) and not focus(frozen), "组合键未暂停"
+        click(pause, 19)
+        moving()
         click(pause, 19)
         paused = capture("paused")
         time.sleep(0.27)
@@ -82,6 +122,61 @@ def exercise(hwnd, folder, wait, click, frame):
         stopped = capture("stopped")
         assert stopped.tobytes() == edit.tobytes(), "停止后未恢复同一份编辑画面"
         print(f"width={width} play pause step mute resume stop restored", flush=True)
+
+
+    # 把同一个 Game 页签拖到主窗右侧，检查两个原生客户区之间的真实焦点变化。
+    width, height = size = (1280, 720)
+    resized(size)
+    click(width - 608, 19)
+    moving()
+    start, end = (54 << 16) | 354, (240 << 16) | 1400
+    post((0x200, 0, start), (0x201, 1, start), (0x200, 1, end), (0x202, 0, end))
+    pid = owner(hwnd)
+    floating = wait(lambda: find(pid).get("Game"), "Game 独立浮窗")
+    user.GetForegroundWindow.restype = win.HWND
+    user.SetForegroundWindow.argtypes = [win.HWND]
+
+    def activate(target):
+        # 只允许在本次启动的两个窗口之间切换，不抢回其他进程的前台。
+        assert owner(target) == pid and user.GetForegroundWindow() in (hwnd, floating)
+        if user.GetForegroundWindow() != target:
+            if not user.SetForegroundWindow(target):
+                raise RuntimeError("无法在本次编辑器进程内切换焦点")
+            wait(lambda: user.GetForegroundWindow() == target, "焦点转移到目标窗口")
+        time.sleep(0.2)
+
+    def forward(message, key=0, data=0):
+        assert owner(floating) == pid
+        if not user.PostMessageW(floating, message, key, data):
+            raise ct.WinError(ct.get_last_error())
+
+    def click_game():
+        pos = (100 << 16) | 120
+        for msg, value in [(0x200, 0), (0x201, 1), (0x200, 1), (0x202, 0)]:
+            forward(msg, value, pos)
+
+    activate(floating)
+    click_game()
+    first = capture("floating")
+    assert focus(first)[2] > 156, "浮窗中点击 Game 未取得输入"
+    ImageGrab.grab(window=floating).save(folder / "game.png")
+    moving()
+    # 按住 W 后返回主窗，不在主窗合成任何按键。
+    payload = (user.MapVirtualKeyW(0x57, 0) << 16) | 1
+    forward(0x100, 0x57, payload)
+    time.sleep(0.1)
+    activate(hwnd)
+    assert focus(capture("returned"))[2] < 150, "主窗取得焦点后 Game 仍持有输入"
+    activate(floating)
+    assert focus(frame())[2] < 150, "浮窗重获系统焦点不能自动重新接管输入"
+    click_game()
+    wait(lambda: focus(frame())[2] > 156, "浮窗重新点击取得输入")
+    forward(0x10)
+    wait(lambda: "Game" not in find(pid), "关闭并收回浮窗")
+    assert focus(capture("recalled"))[2] < 150, "收回浮窗后未释放输入"
+    click(width - 608, 19)
+    assert not focus(capture("ended")), "停止试玩后仍显示输入目标"
+    print("Game detached captured released recaptured recalled stopped", flush=True)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,9 @@ use winit::window::WindowId;
 
 use crate::WidgetTree;
 mod input;
+pub use input::ViewInput;
+pub use winit::event::{MouseScrollDelta, TouchPhase};
+pub use winit::keyboard::KeyCode as PhysicalKey;
 mod surface;
 use surface::Screen;
 
@@ -43,6 +46,11 @@ pub trait Application {
         windows: &mut Windows<'_, Self::Message>,
         event: Event<Self::Message>,
     ) -> Result<(), String>;
+    /// 控件树之外的嵌入视图可接收设备事件。已消费时只通知应用，不再给树派发。
+    fn route_input(&mut self, _key: WindowKey, _tree: &mut WidgetTree, _input: ViewInput) -> bool {
+        false
+    }
+
     /// 所有窗口分发完输入后调用一次。返回最早的下次唤醒时刻，空闲时等待系统事件。
     /// 绘制和重试某一个窗口不单独运行应用逻辑。
     fn update(
@@ -308,7 +316,11 @@ impl<A: Application> ApplicationHandler<Signal<A::Message>> for Driver<'_, A> {
             }
             _ => {
                 screen.update(&event);
-                if self.state.input(key, &event) {
+                let routed = self.state.view_input(key, &event).is_some_and(|input| {
+                    let tree = &mut self.state.screens.get_mut(&key).unwrap().tree;
+                    self.app.route_input(key, tree, input)
+                });
+                if routed || self.state.input(key, &event) {
                     self.state.screens[&key].redraw();
                     self.dispatch(active, Event::Input(key));
                 } else {

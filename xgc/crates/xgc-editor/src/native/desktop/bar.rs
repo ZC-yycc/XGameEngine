@@ -13,6 +13,7 @@ use xgc_ui::{
 #[derive(Clone, Copy)]
 pub(super) enum Command {
     Playback(Control),
+    ZoomGame,
     Windows,
     Layout(LayoutAction),
     Save,
@@ -142,29 +143,15 @@ impl Bar {
                 ..Default::default()
             },
         );
-        for (title, control, icon, modifier) in [
-            (
-                "Play",
-                Control::PlayStop,
-                Icon::Play,
-                Some(ModifiersState::empty()),
-            ),
-            (
-                "Pause",
-                Control::PauseResume,
-                Icon::Pause,
-                Some(ModifiersState::SHIFT),
-            ),
-            ("Step", Control::Step, Icon::Step, Some(ModifiersState::ALT)),
-            ("Mute", Control::Mute, Icon::Sound, None),
+        for (title, control, icon) in [
+            ("Play", Control::PlayStop, Icon::Play),
+            ("Pause", Control::PauseResume, Icon::Pause),
+            ("Step", Control::Step, Icon::Step),
+            ("Mute", Control::Mute, Icon::Sound),
         ] {
             let id = bar.button(t, row, title, Command::Playback(control), 82., Some(icon))?;
-            if let Some(modifier) = modifier {
-                t.shortcut(
-                    id,
-                    Key::Character("p".into()),
-                    ModifiersState::CONTROL | modifier,
-                )?;
+            if let Some(modifier) = control.shortcut() {
+                t.shortcut(id, Key::Character("p".into()), modifier)?;
             }
         }
         for (title, key, cmd, icon) in [
@@ -188,6 +175,9 @@ impl Bar {
         Ok(())
     }
 
+    pub(super) fn enqueue(&self, command: Command) {
+        self.pending.set(Some(command));
+    }
     pub(super) fn take(&self) -> Option<Command> {
         self.pending.take()
     }
@@ -197,6 +187,7 @@ impl Bar {
         t: &mut Tree,
         state: &EditorState,
         muted: bool,
+        game: bool,
     ) -> Result<(), String> {
         let playing = state.is_playing();
         let paused = state.is_paused();
@@ -279,9 +270,16 @@ impl Bar {
                     let mode = if paused { "Paused" } else { "Playing" };
                     let step = state.play_log.step;
                     let dt = state.play.as_ref().unwrap().runner.fixed_dt() * 1000.;
+                    let owner = if paused {
+                        ""
+                    } else if game {
+                        "    Game input    Shift+Esc to release"
+                    } else {
+                        "    Editor input"
+                    };
                     let audio = if muted { "    Muted" } else { "" };
                     (
-                        format!("{mode}    Step {step}    Fixed step {dt:.2} ms{audio}"),
+                        format!("{mode}    Step {step}    Fixed step {dt:.2} ms{owner}{audio}"),
                         Face::Heading,
                     )
                 }

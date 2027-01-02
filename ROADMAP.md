@@ -80,7 +80,7 @@
 - [ ] [UI13 统一工作区与停靠树](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui13-统一工作区与停靠树) 🟨 已验待合入 [三区操作与复跑](xgc/docs/modules/编辑器.md#工作区与停靠树)，[实窗与回归](xgc/acceptance/m3-mouse/ui13.zip)覆盖同窗拆分、页签检索、最大化、取消、隐藏和找回。
 - [ ] [UI14 原生浮窗与个人布局](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui14-原生浮窗与个人布局) 🟨 部分通过 [三档实窗、布局与回归](xgc/acceptance/m3-mouse/ui14.zip)、[损坏布局与重试](xgc/acceptance/m3-mouse/ui14-recovery.zip)、[主窗和浮窗重启定位](xgc/acceptance/m3-mouse/ui14-placement.zip)、[双窗呈现与对照](xgc/acceptance/m3-mouse/ui14-presentation.zip)、[放大浮窗移至屏幕边缘](xgc/acceptance/m3-mouse/ui14-resize.zip)。缺真实混合 DPI 与断开副屏重启，见[复跑步骤](xgc/docs/modules/编辑器.md#原生浮窗与个人布局)。
 - [ ] [UI15 接通唯一编辑器入口](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui15-接通唯一编辑器入口) 🟨 [正式进程与三档截图](xgc/acceptance/m3-mouse/ui15-entry.zip) · [连续输入对照](xgc/acceptance/m3-mouse/ui15-input.zip) · [首帧与输入时序](xgc/acceptance/m3-mouse/ui15-first.zip)。1280×720 实窗和截图 RGB 一致。六项首帧用例已对应新入口，两个场景三档共 24 处拾取、手柄和显隐通过。已修复松手后立即切页丢失操作。另复现合成拖动时离窗先于松手导致坐标失效。脚本检查预览并在松手前报告落点后，四份副本均通过切页、关闭保护、撤销重做与保存。另验保存重开。早前偶发拖动未生效和一次关窗超时缺事件记录，原因未定。待 UI14 实机复核。
-- [ ] [UI16 双视口与试玩时钟](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui16-双视口与试玩时钟) 🟨 [应用时钟与三档实窗](xgc/acceptance/m3-mouse/ui16-clock.zip) · [复验](xgc/acceptance/m3-mouse/README.md#试玩控制)。工具栏、暂停单步、静音与停止恢复已验。单视口和同窗分屏的四个世界哈希逐步相同。第三次同步核对见计划。待验跨窗输入与焦点、独立播放器对照、画幅和视图历史等。 已请求 Core 交接物理键映射。
+- [ ] [UI16 双视口与试玩时钟](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui16-双视口与试玩时钟) 🟨 [应用时钟与三档实窗](xgc/acceptance/m3-mouse/ui16-clock.zip) · [复验](xgc/acceptance/m3-mouse/README.md#试玩控制)。工具栏、暂停单步、静音与停止恢复已验。单视口和同窗分屏的四个世界哈希逐步相同。第三次同步核对见计划。[Game 输入](xgc/acceptance/m3-mouse/ui16-input.zip)已验 64 个键、浮窗失焦和同坐标重新接管。三档各四步的世界哈希与播放器实窗、无头回放一致。待验触摸设备与手柄断开、跨窗步数、画幅与视图历史、播放器画面、存档和声音。
 
 #### 编辑器功能迁移
 

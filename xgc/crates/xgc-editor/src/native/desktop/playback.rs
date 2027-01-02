@@ -1,8 +1,9 @@
 //! 固定步属于编辑器应用。窗口重绘只观察同一份试玩世界。
+use super::game_input::GameInput;
 use super::*;
 use crate::play::PlayFrame;
 use std::time::{Duration, Instant};
-use xgc_host::{window::WindowInput, WindowAudio};
+use xgc_host::WindowAudio;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Control {
@@ -14,14 +15,14 @@ pub(super) enum Control {
 
 #[derive(Default)]
 pub(super) struct Playback {
-    input: WindowInput,
+    pub input: GameInput,
     audio: WindowAudio,
     pub muted: bool,
 }
 
 impl Playback {
     fn interrupt(&mut self, state: &mut EditorState) {
-        self.input = WindowInput::default();
+        self.input = GameInput::default();
         if let Some(play) = &mut state.play {
             play.runner.clear_input();
         }
@@ -86,14 +87,19 @@ impl Playback {
             PlayFrame::Paused | PlayFrame::Late => return Some(now + scan),
             PlayFrame::Stopped => return None,
         };
-        self.input.resize(size);
-        let result = state.advance_play_with_io(elapsed, Some(&mut self.input), |pcm, switched| {
-            if switched {
-                self.audio.clear();
-            } else if !self.muted {
-                self.audio.submit(pcm);
-            }
-        });
+        self.input.device.resize(size);
+        let scene = state.play_scene_generation();
+        let result =
+            state.advance_play_with_io(elapsed, Some(&mut self.input.device), |pcm, switched| {
+                if switched {
+                    self.audio.clear();
+                } else if !self.muted {
+                    self.audio.submit(pcm);
+                }
+            });
+        if state.play_scene_generation() != scene {
+            self.input.release();
+        }
         let wait = match result {
             Ok(wait) => wait.map_or(scan, |next| next.min(scan)),
             Err(error) => {

@@ -464,7 +464,7 @@ impl PlayerApp {
         if repeat || self.failed {
             return;
         }
-        let Some(code) = crate::keys::physical(key) else {
+        let Some(code) = xgc_sim::physical_key!(winit::keyboard::KeyCode, key) else {
             return;
         };
         if self.modal() {

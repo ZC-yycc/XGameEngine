@@ -4,8 +4,38 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq, PartialOrd, Ord)]
-pub enum KeyCode {
+// 原生窗口和回放从同一组枚举变体生成转换。窗口类型只出现在调用方。
+macro_rules! input_keys {
+    ($($name:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq, PartialOrd, Ord)]
+        pub enum KeyCode { $($name,)+ }
+
+        impl KeyCode {
+            /// 精确键名。回放文件的别名由播放器解释。
+            pub fn named(name: &str) -> Option<Self> {
+                match name {
+                    $(stringify!($name) => Some(Self::$name),)+
+                    _ => None,
+                }
+            }
+        }
+
+        /// 将调用方的物理键转成输入映射键，不依赖键盘文字布局。
+        #[macro_export]
+        macro_rules! physical_key {
+            ($physical:path, $key:expr) => {{
+                use $physical as PhysicalCode;
+                match $key {
+                    $(PhysicalCode::$name => Some($crate::KeyCode::$name),)+
+                    PhysicalCode::NumpadEnter => Some($crate::KeyCode::Enter),
+                    _ => None,
+                }
+            }};
+        }
+    };
+}
+
+input_keys!(
     Space,
     Enter,
     Escape,
@@ -70,7 +100,7 @@ pub enum KeyCode {
     F10,
     F11,
     F12,
-}
+);
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MouseButton {

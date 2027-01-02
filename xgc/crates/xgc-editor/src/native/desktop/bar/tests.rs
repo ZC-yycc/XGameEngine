@@ -10,7 +10,7 @@ fn controls_have_stable_targets_at_three_widths_and_minimum_size() {
         let mut measure = |s: &str, px: f64| [s.len() as f64 * px * 0.55, px];
         tree.layout(size, 1., Default::default(), &mut measure)
             .unwrap();
-        bar.sync(&mut tree, &state, false).unwrap();
+        bar.sync(&mut tree, &state, false, false).unwrap();
         tree.layout(size, 1., Default::default(), &mut measure)
             .unwrap();
         for name in ["Play", "Pause", "Step", "Undo", "Redo", "Save"] {
@@ -55,7 +55,7 @@ impl Toolbar {
 
     fn layout(&mut self) {
         self.bar
-            .sync(&mut self.tree, &self.state, self.playback.muted)
+            .sync(&mut self.tree, &self.state, self.playback.muted, false)
             .unwrap();
         self.tree
             .layout([1280, 720], 1., Default::default(), &mut |s, h| {

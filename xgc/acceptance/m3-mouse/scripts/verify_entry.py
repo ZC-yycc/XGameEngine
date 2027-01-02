@@ -195,7 +195,7 @@ def run(exe, root, project, restart, *, exercise=None):
         wait(lambda: frame().getpixel((round(112 * scale), round(2 * scale))) == (31, 35, 42),
              "首次呈现工具栏")
         if exercise is not None:
-            exercise(hwnd, root, wait, click, frame)
+            exercise(hwnd, root, wait, click, frame, post)
         elif project:
             edit()
         elif restart:

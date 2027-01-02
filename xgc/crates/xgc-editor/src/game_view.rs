@@ -42,14 +42,16 @@ pub struct Placement {
 impl Placement {
     /// 视口的显示区域只决定命中。按完整图像换算游戏像素，保证缩放和裁剪不改变指向。
     pub fn move_pointer(&self, input: &mut xgc_host::window::WindowInput, point: Option<[f32; 2]>) {
+        input.resize(self.resolution);
+        input.move_to(point.and_then(|p| self.pixel(p)));
+    }
+
+    pub(crate) fn pixel(&self, [px, py]: [f32; 2]) -> Option<[f32; 2]> {
         let [left, top, w, h] = self.visible;
         let [x, y, iw, ih] = self.image;
         let [rw, rh] = self.resolution.map(|n| n as f32);
-        input.resize(self.resolution);
-        input.move_to(point.and_then(|[px, py]| {
-            ((left..left + w).contains(&px) && (top..top + h).contains(&py))
-                .then(|| [(px - x) * rw / iw, (py - y) * rh / ih])
-        }));
+        ((left..left + w).contains(&px) && (top..top + h).contains(&py))
+            .then(|| [(px - x) * rw / iw, (py - y) * rh / ih])
     }
 }
 
