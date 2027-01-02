@@ -1953,6 +1953,60 @@ python -B -X utf8 "$eng/stability.py" "$dir/again-ob-100000" $b --count 100000
 
 归档按 `场景-体数-程序` 保存各自的 `samples.jsonl`，`long` 为单独 6,000 帧，`device` 和 `reverse` 使用带设备、线程分段的 `profile.jsonl`。单模型的末轮只跑最后一份程序。帧时比较使用同序号短轮的比值中位数，设备按每百帧中位数配对。
 
+## 转向遮挡与千帧慢帧
+
+[结果和限制](../../Docs/决策记录.md#转向遮挡与千帧慢帧) · [逐帧证据](evidence/cascade-journey/) · [三角形对照](../crates/xgc-player/examples/grid_bench/visibility.rs) · [采集与校验](engines/coast_turn.py)
+
+从仓库根运行。按照[同机互斥](../../tools/README.md#同机验证互斥)分开构建、计时、读回与复算。三份程序都执行 `cargo build --manifest-path xgc/Cargo.toml --locked --release -p xgc-player --example grid_bench`。按提交分别保留 `4ab180d`、`74d2ca0` 和本轮程序为 `grid-oa.exe`、`grid-ob.exe`、`grid-oc.exe`，用 `$a`、`$b`、`$c` 指向它们，用 `$dir` 指向新的临时目录。各组从没有 `XGC_GRID_*` 环境变量的进程启动。每条命令成功再继续。
+
+**Measure 组**使用原两份程序，先正序后反序。每组五轮，奇数轮按参数顺序，偶数轮交换。每轮四档各预热 24 帧、计 1,000 帧，最后的程序再独立跑 6,000 帧。对同序号轮次计算新版除以旧版减一，再取十对的中位数。各段 P99 取排序后第 `ceil(0.99 × 帧数)` 项，从 1 起算。
+
+```powershell
+$eng = 'xgc/bench/engines'
+python -B -X utf8 "$eng/stability.py" "$dir/first" $a $b --threads 8 --count 175000 --frames 1000
+python -B -X utf8 "$eng/stability.py" "$dir/second" $b $a --threads 8 --count 175000 --frames 1000
+```
+
+另在 Measure 下独立执行以下十个诊断进程。只跑第一档。保留每次的 `samples.jsonl` 和实际启动顺序。每轮按整帧耗时选最慢十帧，每段减去同轮千帧的本段中位数，找出该帧增加最多的阶段。另取前 100 帧直接用这 100 帧的分段中位数做对照并选最慢两帧，包含 P99 所在的帧。
+
+```powershell
+@'
+import os, sys
+from pathlib import Path
+sys.path.insert(0, "xgc/bench/engines")
+import frame_phases as fp
+folder, a, b = map(Path, sys.argv[1:])
+os.environ["XGC_GRID_THREAD"] = "1"
+for i in range(1, 6):
+    for exe in ([a, b] if i % 2 else [b, a]):
+        fp.measure(folder/f"trace-{i}-{exe.stem}", exe, fp.plan(["175000d"], 24, 1000), threads=8)
+'@ | python -B -X utf8 - $dir $a $b
+```
+
+**Window 组**只做图像核对。两个版本均读回 240 帧，旧版可复用已核对的转向原图。保存每档旧版的 `frames.json` 和 `turn-0.rgba` 到 `turn-239.rgba`。分别为两档预留足够的临时空间，四套原图共约 7.42 GiB。对照的项目材质、画幅、帧数和旧图摘要必须匹配。禁止把含读回或光线查询的进程计入帧时。
+
+```powershell
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 32768,24336) {
+    python -B -X utf8 "$eng/coast_turn.py" "$dir/old-$n" $a --count $n --surface $surface
+    python -B -X utf8 "$eng/coast_turn.py" "$dir/rays-$n" $c --count $n --surface $surface --reference "$dir/old-$n"
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+**Cpu 组**核对独立差分。先按同档 `caster-depth/frames-体数.jsonl` 复核新图、投影和相机计数，旧图对照 `sphere-poles` 的同名记录。另可按以下步骤重算差分并校验每帧。归档的 `poses` 和 `rays` 分别取自 `frames.json` 和 `visibility.jsonl`，本地原图不提交。
+
+```powershell
+foreach ($n in 32768,24336) {
+    python -B -X utf8 "$eng/depth_images.py" "$dir/old-$n" "$dir/rays-$n" "$dir/diff-$n.jsonl" turn
+    python -B -X utf8 -c "import sys,pathlib;sys.path.insert(0,'xgc/bench/engines');import coast_turn;print(coast_turn.verify_visibility(*map(pathlib.Path,sys.argv[1:])))" "$dir/rays-$n/visibility.jsonl" "$dir/diff-$n.jsonl"
+}
+python -B -X utf8 "$eng/test_grid.py" GridTests.test_cascade_journey_visibility GridTests.test_cascade_journey_thousand_frames GridTests.test_turn_frames_are_excluded_from_timing
+```
+
+`counts` 计像素，`energy` 累计三个通道的绝对码值差。行按墙面有挡、墙面无遮挡、刚体有挡、刚体无遮挡、背光面、未命中排列。列为变暗、变亮、同时有增有减。`largest` 是最大通道差第一次出现处的横坐标、纵坐标、行号和列号，均从零起算，完全相同的帧记为空。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

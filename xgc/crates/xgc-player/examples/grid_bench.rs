@@ -25,6 +25,8 @@ mod thread_time;
 mod checkpoints;
 #[path = "grid_bench/patrol.rs"]
 mod patrol;
+#[path = "grid_bench/visibility.rs"]
+mod visibility;
 
 const MODELS: [&str; 3] = ["builtin://cube", "builtin://cylinder", "builtin://sphere"];
 const SHADOW_STAGES: [&str; 9] = [
@@ -422,6 +424,10 @@ fn main() {
         let mut camera_skips = Vec::with_capacity(if turning { finish } else { 0 });
         let sequence = std::env::var_os("XGC_GRID_TURN_FRAMES").is_some();
         assert!(!sequence || (turning && !trace && samples == 240 && probe.is_none()));
+        let mut visibility = std::env::var_os("XGC_GRID_TURN_REFERENCE").map(|previous| {
+            assert!(sequence && [width, height] == [1920, 1080] && project.is_some());
+            visibility::Visibility::new(&dir, PathBuf::from(previous))
+        });
         for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
             let capture = frame >= end;
@@ -660,6 +666,9 @@ fn main() {
                 let pixels = gpu
                     .read_texture_rgba8(&target.texture, width, height)
                     .unwrap();
+                if let Some(proof) = &mut visibility {
+                    proof.record(frame - warm, &world, &pixels);
+                }
                 fs::write(dir.join(format!("turn-{}.rgba", frame - warm)), pixels).unwrap();
             }
             if capture {

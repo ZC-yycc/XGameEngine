@@ -1100,6 +1100,83 @@ class GridTests(unittest.TestCase):
     DEPTH_PROGRAMS = {"grid-oa": "df5f2f588fb797d9a2b677bceb6e1a26bcbb485ea00c0160abd149983684abf4",
                       "grid-ob": "6323eb0eabf4a87c8b22f2d2e01b3d4f548244337b12b3db74e25274d184c0a6"}
 
+    def test_cascade_journey_thousand_frames(self):
+        root = EVIDENCE / "cascade-journey"
+        programs = self.DEPTH_PROGRAMS
+        images, devices = {}, set()
+        target = {side: [] for side in programs}
+        for tag, names in [("first", list(programs)), ("second", list(reversed(programs)))]:
+            head = self.check_dynamic(f"cascade-journey/{tag}", names, 8, 175000,
+                                      images, short_frames=1000, static_frames=1000)
+            self.assertEqual(head["binaries"], programs)
+            self.assertEqual(head["percentile"], 99)
+            for r in map(json.loads, (root/f"{tag}.jsonl").read_text().splitlines()[1:]):
+                if "device" in r:
+                    devices.add(r["device"])
+                elif r["case"] == "175000-1":
+                    self.assertLessEqual(r["p99_us"], 16666)
+                    self.assertEqual(r["late"], 0)
+                    target[r["side"]].append(r["p99_us"])
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(target["grid-ob"], [6861, 8169, 6706, 6972, 7526, 6747, 6848, 6733, 7075, 7088, 6908])
+        self.assertEqual(target["grid-oa"], [6816, 6680, 7242, 7119, 6846, 7396, 7160, 6689, 7261, 7046, 6798])
+        order = []
+        for i in range(1, 6):
+            for name in list(programs)[::1 if i % 2 else -1]:
+                path = root/f"trace-{i}-{name}.jsonl"
+                h, row = map(json.loads, path.read_text().splitlines())
+                self.assertEqual(h["binary"], programs[name])
+                self.assertIn(h["device"], devices)
+                self.assertEqual(h["plan"], run.plan(["175000d"], 24, 1000))
+                self.assertEqual((h["moving"], h["common"]), (frame_phases.MOVING, frame_phases.COMMON))
+                self.assertEqual(row["case"], "175000-1")
+                self.assertEqual(row["png_sha256"], images[row["case"]])
+                frame_phases.validate(row)
+                self.assertEqual(len(list(frame_phases.thread_spans(row))), 1000)
+                self.assertEqual(row["upload_bytes"], [175000*96]*2 + [175000*16]*1022)
+                order.append(dict(round=i, side=name, binary=h["binary"]))
+        self.assertEqual(list(map(json.loads, (root/"trace-order.jsonl").read_text().splitlines())), order)
+
+    def test_cascade_journey_visibility(self):
+        root = EVIDENCE / "cascade-journey"
+        for n in (32768, 24336):
+            poses = json.loads((root/f"poses-{n}.jsonl").read_text())
+            previous = EVIDENCE / "caster-depth"
+            expected = json.loads((previous/f"frames-{n}.jsonl").read_text())
+            check_workers(f"{n}-3", poses["workers"], 8, 240)
+            self.assertEqual(poses, dict(expected, side="grid-oc", binary="f8ae6765fdeb539528cae2f01b1ceecee300acc21dd43488b864d0ef592b38d7"))
+            proof = root/f"rays-{n}.jsonl"
+            diff = previous/f"images-{n}.jsonl"
+            totals = coast_turn.verify_visibility(proof, diff)
+            for field, expected in (("counts", (529867, 104641, 229) if n == 32768 else (560046, 115274, 379)),
+                                    ("energy", (92359149, 4251626, 6557) if n == 32768 else (98877925, 4685200, 6964))):
+                values = totals[field]
+                self.assertFalse(any(values[5]))
+                self.assertFalse(any(t[2] for t in values))
+                same = sum(t[i % 2] for i, t in enumerate(values[:4]))
+                opposite = sum(t[1 - i % 2] for i, t in enumerate(values[:4]))
+                self.assertEqual((same, opposite, sum(values[4])), expected)
+            rows = list(map(json.loads, proof.read_text().splitlines()))
+            i = next(j for j, row in enumerate(rows) if row["peak"])
+            r = rows[i]
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/"invalid.jsonl"
+                for bad in (dict(r, step=i+1), dict(r, largest=[1920, 0, 0, 0]), dict(r, peak=0),
+                            dict(r, counts=[[0]*3]*6), dict(r, energy=r["energy"][:-1])):
+                    path.write_text("\n".join(map(json.dumps, [*rows[:i], bad, *rows[i+1:]])), encoding="utf8")
+                    with self.assertRaises(ValueError):
+                        coast_turn.verify_visibility(path, diff)
+                with patch.dict(coast_turn.os.environ, XGC_GRID_LAYOUT="turn"):
+                    surface = Path(tmp)/"mat"
+                    surface.mkdir()
+                    ref = dict(poses, surface_sha256=window_shadows.surface_digest(surface))
+                    for altered in (dict(ref, plan=""), ref):
+                        (Path(tmp)/"frames.json").write_text(json.dumps(altered), encoding="utf8")
+                        (Path(tmp)/"turn-0.rgba").write_bytes(b"wrong")
+                        with self.assertRaises(ValueError):
+                            coast_turn.capture(Path(tmp)/"out", path, n, surface,
+                                               "1920x1080", reference=Path(tmp))
+
     def test_caster_depth_projection_and_images(self):
         root = EVIDENCE / "caster-depth"
         for lit, wide, label, prior in (("vertical", "zenith", "start", "receiver"),
@@ -1579,7 +1656,8 @@ class GridTests(unittest.TestCase):
 
     def test_turn_frames_are_excluded_from_timing(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_GRID_LAYOUT="turn",
-                                                               XGC_GRID_TURN_FRAMES="1"):
+                                                               XGC_GRID_TURN_FRAMES="1",
+                                                               XGC_GRID_TURN_REFERENCE="stale"):
             root = Path(tmp)
             for enabled, frames in ((True, 240), (False, 100), (False, 6000)):
                 with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
@@ -1587,6 +1665,16 @@ class GridTests(unittest.TestCase):
                         run.run(root / str(frames), "xgc", window_shadows.plan(32768, frames),
                                 60, 8, extent="1920x1080", turn_frames=enabled)
                     self.assertEqual("XGC_GRID_TURN_FRAMES" in spawn.call_args.kwargs["env"], enabled)
+                    self.assertNotIn("XGC_GRID_TURN_REFERENCE", spawn.call_args.kwargs["env"])
+            for enabled, size in ((False, "1920x1080"), (True, "1280x720")):
+                with self.assertRaises(ValueError):
+                    run.run(root / size, "xgc", window_shadows.plan(32768, 240), 60, 8, surface=root,
+                            extent=size, turn_frames=enabled, turn_reference=root)
+            with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
+                with self.assertRaises(InterruptedError):
+                    run.run(root/"rays", "xgc", window_shadows.plan(32768, 240), 60, 8, surface=root,
+                            extent="1920x1080", turn_frames=True, turn_reference=root)
+                self.assertEqual(spawn.call_args.kwargs["env"]["XGC_GRID_TURN_REFERENCE"], str(root.resolve()))
             with self.assertRaises(ValueError):
                 run.run(root / "wrong", "xgc", window_shadows.plan(32768), 60, 8, turn_frames=True)
             run.os.environ["XGC_GRID_LAYOUT"] = "interleaved"

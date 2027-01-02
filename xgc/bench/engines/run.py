@@ -70,7 +70,7 @@ def cpu_times(handle):
 
 
 def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None,
-        extent=DEFAULT_EXTENT, turn_frames=False):
+        extent=DEFAULT_EXTENT, turn_frames=False, turn_reference=None):
     if extent not in EXTENTS or (extent != DEFAULT_EXTENT and engine != "xgc"):
         raise ValueError("实窗分辨率不受支持")
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
@@ -98,6 +98,11 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
     # 只有显式姿态复核可改变运动序列。不可从父进程带入正式性能测试。
     env.pop("XGC_GRID_CHECKPOINTS", None)
     env.pop("XGC_GRID_TURN_FRAMES", None)
+    env.pop("XGC_GRID_TURN_REFERENCE", None)
+    if turn_reference is not None:
+        if not turn_frames or extent != "1920x1080" or not surface or not surface.is_dir():
+            raise ValueError("几何对照只用于 1080p 项目材质转向逐帧读回")
+        env["XGC_GRID_TURN_REFERENCE"] = str(turn_reference.resolve(strict=True))
     if turn_frames:
         fields = cases.split()
         if (engine != "xgc" or env.get("XGC_GRID_LAYOUT") != "turn" or checkpoint_interval is not None
