@@ -4,7 +4,7 @@ import json
 import os
 from math import ceil, isfinite
 from pathlib import Path
-from statistics import median
+from statistics import StatisticsError, correlation, median
 from unittest.mock import patch
 
 import frame_phases
@@ -106,8 +106,8 @@ def capture(root, programs, surface, count, shadows=False, device=False, long_ru
     shadows |= device
     if len(programs) not in (1, 2) or not surface:
         raise ValueError("需要一份基线或一对程序和同一份海岸材质")
-    if long_run and (device or len(programs) != 1):
-        raise ValueError("长测仅支持单程序 CPU 分段，设备时间戳最多 1024 帧")
+    if long_run and len(programs) != 1:
+        raise ValueError("长测只支持单程序连续采集")
     with patch.dict(os.environ, XGC_GRID_TRACE="1"):
         os.environ.pop("XGC_GRID_TASK_CLOCK", None)
         if task_clock:
@@ -208,8 +208,8 @@ def analyze(source, *, shadows=False, device=False):
     labels = head["phases"]
     rounds = head["rounds"]
     frames = 6000 if rounds == 1 else 100
-    if rounds == 1 and (len(head["binaries"]) != 1 or device or any("gpu" in r for r in rows)):
-        raise ValueError("长测应为单程序 CPU 分段")
+    if rounds == 1 and len(head["binaries"]) != 1:
+        raise ValueError("长测应为单程序连续采集")
     if (rounds not in (1, 5) or labels != frame_phases.COMMON
             or head["plan"] != window_shadows.plan(count, frames)):
         raise ValueError("分段或预热计划不符")
@@ -304,6 +304,69 @@ def neighbors(source):
     return result
 
 
+def camera_cycles(cpu):
+    """按相机的 240 步周期分组。横移每组四次往返。物体独立旋转，不保证姿态重复。"""
+    if len(cpu) != 6000 or any(type(t) is not int or t <= 0 for t in cpu):
+        raise ValueError("相机周期对照需要连续 6000 帧的正整数微秒")
+    groups = [cpu[i:i+240] for i in range(0, len(cpu), 240)]
+    # 固定比较最初四组与最后四组，同一相机相位相减，不按耗时选取区间。
+    changes = [b-a for a, b in zip(cpu[:960], cpu[-960:], strict=True)]
+    return dict(late=[sum(t*60 > 10**6 for t in g) for g in groups],
+                first_us=median(cpu[:960]), last_us=median(cpu[-960:]),
+                delta_us=median(changes), slower=sum(t > 0 for t in changes))
+
+
+def long_device_summary(source):
+    """同一进程逐帧对齐。仅按帧号配对，绝不把设备时钟当作调用线程时钟。"""
+    traces = neighbors(source)
+    if len(traces) != 1:
+        raise ValueError("长测需要单程序连续采集")
+    name, frames = next(iter(traces.items()))
+    if len(frames) != 6000 or any(row[3] is None for row in frames[:-1]):
+        raise ValueError("必须是一个连续的 6000 帧进程")
+    cpu = [us for us, _, _, _ in frames]
+    gaps = [ns for _, ns, _, _ in frames]
+    late = {i for i, t in enumerate(cpu) if t*60 > 10**6}
+    slow_gpu = {i for i, t in enumerate(gaps) if t*60 > 10**9}
+
+    def counts(indices):
+        groups = [0]*6
+        burst = longest = 0
+        for i in range(len(frames)):
+            if i in indices:
+                groups[i//1000] += 1
+                burst += 1
+                longest = max(burst, longest)
+            else:
+                burst = 0
+        return groups, longest
+
+    # 每个偏移只统计存在的配对帧。负数代表设备帧号较小。设备可流水执行，重合不等于因果。
+    overlap = []
+    for shift in range(-8, 9):
+        paired = [j + shift for j in late if 0 <= j + shift < len(frames)]
+        overlap.append((shift, len(paired), sum(i in slow_gpu for i in paired)))
+    # 分半检查相邻帧的耗时变化。各偏移使用同一批整帧，首尾各留八帧，禁止跨半段配对。
+    def changes(values):
+        return [b-a for a, b in zip(values, values[1:])]
+
+    by_half = []
+    for start in (0, 3000):
+        host = changes(cpu[start+8:start+2992])
+        coefficients = []
+        for shift, _, _ in overlap:
+            device = changes(gaps[start+8+shift:start+2992+shift])
+            try:
+                coefficients.append(correlation(host, device))
+            except StatisticsError:  # 任意一侧变化量恒定时，相关系数无定义。
+                coefficients.append(None)
+        by_half.append(coefficients)
+    return dict(side=name, cpu=counts(late), gpu=counts(slow_gpu), overlap=overlap,
+                camera_cycles=camera_cycles(cpu),
+                delta_correlation=by_half, frame_p99_us=sorted(cpu)[5939],
+                interval_p99_ns=sorted(gaps)[5939])
+
+
 def report_neighbors(records):
     keys = ("update", "hierarchy", "acquire", "shadows")
     columns = [frame_phases.COMMON.index(k) for k in keys]
@@ -360,9 +423,10 @@ if __name__ == "__main__":
     parser.add_argument("--thread", action="store_true", help="Windows 调用线程累计周期和内核、用户时间")
     parser.add_argument("--task-clock", action="store_true", help="同时采集分组刚体任务所在工作线程的累计计数")
     mode.add_argument("--neighbors", action="store_true", help="复核已有设备记录的相邻帧间隔")
+    mode.add_argument("--timeline", action="store_true", help="核对 6000 帧设备结束间隔、连续超期与邻帧重合")
     parser.add_argument("--packing", action="store_true", help="跟踪分组刚体缓冲和工作线程任务")
     parser.add_argument("--shadow-filter", action="store_true", help="同材质过滤改动的配对分段")
-    parser.add_argument("--long", action="store_true", help="单程序采集 6,000 帧 CPU 分段")
+    parser.add_argument("--long", action="store_true", help="单程序连续采集 6,000 帧，可同时启用设备计时")
     parser.add_argument("--extent", default=DEFAULT_EXTENT, choices=EXTENTS)
     parser.add_argument("--lighting-pair", action="store_true", help="两版交替，各自用独立的受光参考图")
     args = parser.parse_args()
@@ -376,6 +440,9 @@ if __name__ == "__main__":
     if args.long and not args.programs:
         parser.error("--long 仅用于采集")
     path = args.path
+    if args.timeline:
+        print(json.dumps(long_device_summary(path), ensure_ascii=False))
+        raise SystemExit(0)
     if args.neighbors:
         report_neighbors(neighbors(path))
         raise SystemExit(0)

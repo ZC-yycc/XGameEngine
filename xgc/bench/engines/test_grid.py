@@ -44,6 +44,7 @@ import town_sky
 import town_shadow
 import coast_trace
 import coast_turn
+import wall_filter
 import rigid_packing
 import rigid_extents
 import rigid_motion
@@ -1216,6 +1217,70 @@ class GridTests(unittest.TestCase):
             self.assertEqual(sum(late), sample["late"])
             self.assertEqual(len(coast_trace.thread_samples(source)[name]), 6000)
 
+    def test_shadow_texel_weights_and_cascade_band(self):
+        eye = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        frame = eye + [0]*48 + eye*4 + [.5, .65, .8, 1, 0, 0, 1, 4, 1, 1, 1, 1, 0, .2, 0, .01]
+        point = (0, 0, .45)
+        layers = wall_filter.footprint(frame, point)
+        self.assertEqual([row[0] for row, _ in layers], [0, 1])
+        self.assertAlmostEqual(layers[0][1], .5)
+        self.assertEqual(layers[0][0][3], [(511, 511, .25), (512, 511, .25),
+                                           (511, 512, .25), (512, 512, .25)])
+        self.assertEqual(wall_filter.taps(0, 1, 2), [(0, 1, .25)]*4)
+        for v in wall_filter.darkening(layers, [[0, 1, 1, 1], [1]*4]):
+            self.assertAlmostEqual(v, .078125)
+        self.assertEqual(wall_filter.darkening(layers, [[.43]*4]*2), (0, 1))
+        # 首层四点等距，不能断言最近点一定受挡。略偏向右下后，左上只影响过滤。
+        depths = [[0, 1, 1, 1], [1]*4]
+        low, high = wall_filter.nearest_bounds(layers, depths)
+        self.assertEqual(low, 0)
+        self.assertAlmostEqual(high, .5)
+        shifted = wall_filter.footprint(frame, (.0001, -.0001, .45))
+        self.assertEqual(wall_filter.nearest_bounds(shifted, depths), (0, 0))
+        self.assertGreater(wall_filter.darkening(shifted, depths)[0], .01)
+        with self.assertRaises(ValueError):
+            wall_filter.darkening(layers, [[0.]*4])
+        with self.assertRaises(ValueError):
+            wall_filter.darkening(layers, [[float("nan")]*4]*2)
+        with self.assertRaises(ValueError):
+            wall_filter.screen_delta([960, 541, [1]*3, [0]*3], eye, point)
+        frame[140] = 1
+        with self.assertRaisesRegex(ValueError, "双线性"):
+            wall_filter.footprint(frame, point)
+
+    def test_wall_filter_evidence(self):
+        root = EVIDENCE / "coast-device-long"
+        for n, frames, total, delta in ((24336, 67, 148, 34374), (32768, 64, 210, 63777)):
+            rows = wall_filter.read_lines(root / f"wall-{n}.jsonl")
+            self.assertEqual(rows[0]["side"], "grid-oi")
+            self.assertEqual(rows[0]["binary"], "1e0cd6e62811d48580ae916d5055e7bd25e1d4430be9ef2f0d908ad1d4529831")
+            data = wall_filter.analyze(rows, n)
+            report = wall_filter.summary(data)
+            self.assertEqual((report["frames"], report["pixels"], sum(q["delta"] for q in data)),
+                             (frames, total, delta))
+            self.assertTrue(all(0 <= q["low"] <= q["high"] <= 1 for q in data))
+            self.assertTrue(all(q["layers"] == [3] and len(q["adjacent"]) == 2 for q in data))
+            self.assertEqual(report["lower_above_one_percent"], total)
+            keys = ("nearest_blocked", "neighbors_only", "neighbors_delta", "full",
+                    "full_delta", "isolated", "isolated_delta")
+            self.assertEqual(tuple(report[k] for k in keys),
+                             (138, 10, 261, 55, 24663, 65, 12633) if n == 24336 else
+                             (197, 13, 447, 114, 51057, 57, 11301))
+            patch_frame = 45 if n == 24336 else 90
+            subset = wall_filter.summary([q for q in data if q["step"] == patch_frame])
+            self.assertEqual((subset["nearest_blocked"], subset["full"], subset["isolated"]),
+                             (7, 6, 6) if n == 24336 else (11, 5, 2))
+            point = next(p for row in rows[1:] for p in row["points"] if p["depths"])
+            point["samples"][1][0] += 1
+            with self.assertRaisesRegex(ValueError, "位置"):
+                wall_filter.analyze(rows, n)
+            point["samples"][1][0] -= 1
+            point["depths"][0].pop()
+            with self.assertRaisesRegex(ValueError, "纹素"):
+                wall_filter.analyze(rows, n)
+            with self.assertRaisesRegex(ValueError, "240"):
+                wall_filter.analyze(rows[:-1], n)
+
     def test_wall_coverage_matches_changed_pixels(self):
         root = EVIDENCE / "root-slots"
         previous = EVIDENCE / "cascade-journey"
@@ -1805,7 +1870,8 @@ class GridTests(unittest.TestCase):
     def test_turn_frames_are_excluded_from_timing(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_GRID_LAYOUT="turn",
                                                                XGC_GRID_TURN_FRAMES="1",
-                                                               XGC_GRID_TURN_REFERENCE="stale"):
+                                                               XGC_GRID_TURN_REFERENCE="stale",
+                                                               XGC_GRID_WALL_DEPTH="1"):
             root = Path(tmp)
             for enabled, frames in ((True, 240), (False, 100), (False, 6000)):
                 with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
@@ -1814,6 +1880,7 @@ class GridTests(unittest.TestCase):
                                 60, 8, extent="1920x1080", turn_frames=enabled)
                     self.assertEqual("XGC_GRID_TURN_FRAMES" in spawn.call_args.kwargs["env"], enabled)
                     self.assertNotIn("XGC_GRID_TURN_REFERENCE", spawn.call_args.kwargs["env"])
+                    self.assertNotIn("XGC_GRID_WALL_DEPTH", spawn.call_args.kwargs["env"])
             for enabled, size in ((False, "1920x1080"), (True, "1280x720")):
                 with self.assertRaises(ValueError):
                     run.run(root / size, "xgc", window_shadows.plan(32768, 240), 60, 8, surface=root,
@@ -1821,14 +1888,119 @@ class GridTests(unittest.TestCase):
             with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
                 with self.assertRaises(InterruptedError):
                     run.run(root/"rays", "xgc", window_shadows.plan(32768, 240), 60, 8, surface=root,
-                            extent="1920x1080", turn_frames=True, turn_reference=root)
+                            extent="1920x1080", turn_frames=True, turn_reference=root, wall_depth=True)
                 self.assertEqual(spawn.call_args.kwargs["env"]["XGC_GRID_TURN_REFERENCE"], str(root.resolve()))
+                self.assertEqual(spawn.call_args.kwargs["env"]["XGC_GRID_WALL_DEPTH"], "1")
+            with self.assertRaisesRegex(ValueError, "墙面深度"):
+                run.run(root/"invalid-depth", "xgc", window_shadows.plan(32768), 60, 8, wall_depth=True)
             with self.assertRaises(ValueError):
                 run.run(root / "wrong", "xgc", window_shadows.plan(32768), 60, 8, turn_frames=True)
             run.os.environ["XGC_GRID_LAYOUT"] = "interleaved"
             with self.assertRaises(ValueError):
                 run.run(root / "straight", "xgc", window_shadows.plan(32768, 240), 60, 8, turn_frames=True)
             self.assertEqual(run.os.environ["XGC_GRID_TURN_FRAMES"], "1")
+
+    def test_continuous_gpu_work_matches_uninstrumented_coast(self):
+        folder = "coast-device-long"
+        root = EVIDENCE / folder
+        programs = {"grid-of": "e0c5a9fb79c6cc2e3a3e3be3dc2082db7cda6890049ff8d9bc012bf04c05a50d",
+                    "grid-og": "50a82d004ecdb9de403b984b476874b79ed78df1dd70fe6382331eeae08f482f"}
+        for layout, name in (("interleaved", "grid-of"), ("turn", "grid-of"),
+                             ("interleaved", "grid-og"), ("turn", "grid-og")):
+            paired = name == "grid-og"
+            reference_tag = f"{layout}-32768"
+            tag = "one-" + reference_tag if paired else reference_tag
+            program = {name: programs[name]}
+            short_programs = programs if paired else program
+            short = self.check_shadow_windows(f"{folder}/{tag}", list(short_programs),
+                                              short_programs, 32768, 5, "coast", surface_all=paired)
+            self.assertEqual(short, self.check_shadow_windows(
+                f"{folder}/{tag}-device", [name], program, 32768, 1, "coast", frames=6000))
+            reference = EVIDENCE / "root-slots" / f"{reference_tag}-long.jsonl"
+            _, images, baseline = map(json.loads, reference.read_text().splitlines())
+            path = root / f"{tag}-device.jsonl"
+            head, captured, sample = map(json.loads, path.read_text().splitlines())
+            self.assertEqual((head["extent"], head["layout"]), ("1920x1080", layout))
+            self.assertEqual(captured["rgba_sha256"], images["rgba_sha256"])
+            self.assertEqual(captured["errors"], images["errors"])
+            self.assertEqual(sample["device"], baseline["device"])
+            self.assertEqual(sample["shadow_work"], baseline["shadow_work"])
+            if layout == "turn":
+                self.assertEqual(sample["camera_culled"], baseline["camera_culled"])
+            self.assertEqual(len(coast_trace.thread_samples(path)[name]), 6000)
+            timeline = coast_trace.long_device_summary(path)
+            self.assertEqual(timeline["side"], name)
+            self.assertEqual(timeline["frame_p99_us"], sample["p99_us"])
+            self.assertEqual(timeline["cpu"][0], coast_trace.verify_replay(root/f"{tag}.jsonl", path))
+            self.assertEqual(sum(timeline["cpu"][0]), sample["late"])
+            self.assertEqual(sum(timeline["camera_cycles"]["late"]), sample["late"])
+            expected = {("interleaved", "grid-of"): (6, 1), ("turn", "grid-of"): (2, 0),
+                        ("interleaved", "grid-og"): (3, 0), ("turn", "grid-og"): (0, 0)}
+            self.assertEqual((sample["late"], sum(timeline["gpu"][0])), expected[layout, name])
+            for half in timeline["delta_correlation"]:
+                self.assertEqual(half.index(max(half))-8, -3 if paired else -4)
+            gpu = sample["gpu"]
+            self.assertEqual(gpu["boundaries"][-1], [36144, 18072])
+            self.assertEqual(len(gpu["boundaries"]), 6024)
+            # 第 4097 个通道跨入下一查询集。中途丢一个通道和末尾少一次提交均应被拒绝。
+            for key, pos in (("passes", 4096), ("submissions", -1), ("boundaries", -1)):
+                values = gpu[key].copy()
+                del values[pos]
+                with self.assertRaises(ValueError):
+                    coast_trace.device_steps(dict(sample, gpu=dict(gpu, **{key: values})))
+
+    def test_camera_cycles_compare_the_same_phases(self):
+        times = list(range(1, 241))*25
+        times[-960:] = [2*t for t in times[-960:]]
+        result = coast_trace.camera_cycles(times)
+        self.assertEqual(result, dict(late=[0]*25, first_us=120.5, last_us=241,
+                                      delta_us=120.5, slower=960))
+        with self.assertRaises(ValueError):
+            coast_trace.camera_cycles(times[1:])
+        for prefix, peak, count in (("", 22, 143), ("back-", 11, 92)):
+            path = EVIDENCE/"root-slots"/f"{prefix}interleaved-32768-long.jsonl"
+            sample = json.loads(path.read_text().splitlines()[-1])
+            result = coast_trace.camera_cycles(sample["frame_us"])
+            self.assertEqual(sum(result["late"]), sample["late"])
+            self.assertEqual((result["late"].index(count), max(result["late"])), (peak, count))
+
+    def test_device_timeline_keeps_boundaries_and_both_clocks(self):
+        cpu = {0, 1, 999, 1000, 5999}
+        gpu = {0, 998, 999, 5998}
+        frames = [(16666 + (i in cpu), 16666666 + (i in gpu), [], None if i == 5999 else (0, []))
+                  for i in range(6000)]
+        with patch.object(coast_trace, "neighbors", return_value={"grid": frames}):
+            summary = coast_trace.long_device_summary(None)
+            self.assertEqual(summary["cpu"], ([3, 1, 0, 0, 0, 1], 2))
+            self.assertEqual(summary["gpu"], ([3, 0, 0, 0, 0, 1], 2))
+            self.assertEqual(summary["overlap"][6:11],
+                             [(-2, 3, 1), (-1, 4, 4), (0, 5, 2), (1, 4, 0), (2, 4, 0)])
+            self.assertEqual(summary["delta_correlation"][1], [None]*17)
+            self.assertAlmostEqual(summary["delta_correlation"][0][7], 1.0)
+            self.assertEqual((summary["frame_p99_us"], summary["interval_p99_ns"]), (16666, 16666666))
+            frames[2999] = (16666, 16666666, [], None)
+            with self.assertRaisesRegex(ValueError, "连续"):
+                coast_trace.long_device_summary(None)
+
+    def test_long_coast_device_capture_keeps_one_continuous_process(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, exe, surface = Path(tmp), Path("grid"), Path("coast")
+            def inspect(folder, programs, count, identical, rounds, project, **options):
+                self.assertEqual((folder, programs, count, identical, rounds, project),
+                                 (root, [exe], 32768, True, 1, surface))
+                self.assertTrue(options["long_run"])
+                self.assertEqual(options["extent"], "1920x1080")
+                for name in ("DEVICE", "TRACE", "THREAD"):
+                    self.assertEqual(run.os.environ[f"XGC_GRID_{name}"], "1")
+            with patch.object(window_shadows, "measure", side_effect=inspect) as launch, \
+                    patch.object(coast_trace, "write_profile") as write:
+                coast_trace.capture(root, [exe], surface, 32768, device=True, thread=True,
+                                    long_run=True, extent="1920x1080")
+                launch.assert_called_once()
+                write.assert_called_once_with(root, 32768, True, False, True, True)
+                with self.assertRaisesRegex(ValueError, "单程序"):
+                    coast_trace.capture(root, [exe, Path("b")], surface, 32768, device=True, long_run=True)
+                launch.assert_called_once()
 
     def test_requested_device_clock_also_collects_shadow_intervals(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -3613,10 +3785,8 @@ class GridTests(unittest.TestCase):
                             for t in late))
         line = json.loads(folder.read_text().splitlines()[-1])
         cascade_views.work(line["shadow_work"], "terraces", 24336, 6000, [12, 63795])
-        with self.assertRaisesRegex(ValueError, "单程序"):
+        with self.assertRaisesRegex(ValueError, "时间戳"):
             coast_trace.analyze(folder, device=True)
-        with self.assertRaisesRegex(ValueError, "1024"):
-            coast_trace.capture(None, [None], True, 24336, device=True, long_run=True)
 
     def test_interleaved_shadow_geometry_and_complete_frames(self):
         folder = "interleaved-casters"

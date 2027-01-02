@@ -70,7 +70,7 @@ def cpu_times(handle):
 
 
 def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None,
-        extent=DEFAULT_EXTENT, turn_frames=False, turn_reference=None):
+        extent=DEFAULT_EXTENT, turn_frames=False, turn_reference=None, wall_depth=False):
     if extent not in EXTENTS or (extent != DEFAULT_EXTENT and engine != "xgc"):
         raise ValueError("实窗分辨率不受支持")
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
@@ -99,6 +99,11 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
     env.pop("XGC_GRID_CHECKPOINTS", None)
     env.pop("XGC_GRID_TURN_FRAMES", None)
     env.pop("XGC_GRID_TURN_REFERENCE", None)
+    env.pop("XGC_GRID_WALL_DEPTH", None)
+    if wall_depth:
+        if turn_reference is None:
+            raise ValueError("墙面深度需要几何对照")
+        env["XGC_GRID_WALL_DEPTH"] = "1"
     if turn_reference is not None:
         if not turn_frames or extent != "1920x1080" or not surface or not surface.is_dir():
             raise ValueError("几何对照只用于 1080p 项目材质转向逐帧读回")

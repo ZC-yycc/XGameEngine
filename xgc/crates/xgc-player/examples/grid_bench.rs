@@ -414,9 +414,11 @@ fn main() {
         let mut submissions: Vec<(&'static str, Duration)> = Vec::new();
         let mut boundaries = Vec::new();
         if device_trace {
-            assert!(trace && mixed && probe.is_none() && end <= 1024);
-            gpu.begin_pass_timings((end * 8) as u32).unwrap();
-            submissions.reserve(end * 5);
+            assert!(trace && mixed && probe.is_none());
+            // 四级阴影、主绘制、色调映射。由设备采集器跨查询集分配，整轮结束后再回读。
+            let passes = u32::try_from(end).unwrap().checked_mul(6).unwrap();
+            gpu.begin_pass_timings(passes).unwrap();
+            submissions.reserve(end * 3);
             boundaries.reserve(end);
         }
         let finish = end + if mixed { shots.len() * 4 } else { 1 };
@@ -428,6 +430,8 @@ fn main() {
             assert!(sequence && [width, height] == [1920, 1080] && project.is_some());
             visibility::Visibility::new(&dir, PathBuf::from(previous))
         });
+        let wall_depth = std::env::var_os("XGC_GRID_WALL_DEPTH").is_some();
+        assert!(!wall_depth || visibility.is_some());
         for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
             let capture = frame >= end;
@@ -667,7 +671,20 @@ fn main() {
                     .read_texture_rgba8(&target.texture, width, height)
                     .unwrap();
                 if let Some(proof) = &mut visibility {
-                    proof.record(frame - warm, &world, &pixels);
+                    let step = frame - warm;
+                    if proof.record(step, &world, &pixels) && wall_depth {
+                        // 用同一世界再次绘制，只读本步。实窗颜色完全一致才保存四层深度。
+                        let (_, planes) = renderer
+                            .probe_rigid_game(&gpu, &target.texture, &world, &text)
+                            .unwrap();
+                        assert_eq!(planes.shadow_size, size);
+                        let replay = gpu
+                            .read_texture_rgba8(&target.texture, width, height)
+                            .unwrap();
+                        assert!(replay == pixels, "取深度时画面变化，帧 {step}");
+                        fs::write(dir.join(format!("wall-{step}.frame")), planes.frame).unwrap();
+                        fs::write(dir.join(format!("wall-{step}.depth")), planes.depth).unwrap();
+                    }
                 }
                 fs::write(dir.join(format!("turn-{}.rgba", frame - warm)), pixels).unwrap();
             }

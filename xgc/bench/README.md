@@ -2080,6 +2080,88 @@ foreach ($n in 24336,32768) {
 python -B -X utf8 "$eng/test_grid.py" GridTests.test_root_slot_timings_and_versions GridTests.test_root_slot_windows GridTests.test_root_slot_coast_stages GridTests.test_wall_coverage_matches_changed_pixels
 ```
 
+## 海岸长测的设备时间戳
+
+[结论与限制](../../Docs/决策记录.md#海岸长测的设备时间戳) · [逐帧数据](evidence/coast-device-long/) · [时间线复算](engines/coast_trace.py) · [通道与提交采集](../crates/xgc-render/src/gpu/timestamps.rs)
+
+从仓库根执行，使用 [Cpu 锁](../../tools/README.md#同机验证互斥)构建。将 `grid_bench` 的 Release 程序单独存为 `$dir/grid-of.exe`。两条路线按横移、转向顺序取得 Measure 独占，关闭无关的 `XGC_GRID_*` 设置。使用已有的原生海岸材质，不变更阴影范围、分辨率和实体数。
+
+```powershell
+cargo build --manifest-path xgc/Cargo.toml --locked --release -p xgc-player --example grid_bench
+```
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$exe = "$dir/grid-of.exe"
+foreach ($layout in 'interleaved','turn') {
+    $env:XGC_GRID_LAYOUT = $layout
+    $short = "$dir/$layout-32768"
+    $long = "$short-device"
+    python -B -X utf8 "$eng/window_shadows.py" $short $exe --count 32768 --identical --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/coast_trace.py" $long --programs $exe --count 32768 --surface $surface --extent 1920x1080 --device --thread --long
+    python -B -X utf8 "$eng/coast_trace.py" "$long/profile.jsonl" --reference "$short/samples.jsonl"
+    python -B -X utf8 "$eng/coast_trace.py" "$long/profile.jsonl" --timeline
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+每条路线先测五轮各 100 帧，关闭分段。另开一个进程预热 24 帧，再连续计 6,000 帧，同时记录调用线程、队列提交和 GPU。固定姿态的 16 张回读在计时外。每帧六个通道，各有起止时间戳，另有三次提交。核对 6,024 个累计边界及通道顺序。证据目录以场景名保存短测 `samples.jsonl`，长测 `profile.jsonl` 再加 `-device`。用 Cpu 锁执行以下回归。
+
+```powershell
+python -B -X utf8 "$eng/test_grid.py" GridTests.test_long_coast_device_capture_keeps_one_continuous_process GridTests.test_device_timeline_keeps_boundaries_and_both_clocks GridTests.test_continuous_gpu_work_matches_uninstrumented_coast GridTests.test_camera_cycles_compare_the_same_phases
+```
+
+`--timeline` 只接收一轮连续长测。整帧来自调用线程相邻帧起点差，单位为微秒。设备间隔取六通道中最晚的结束时间与上一帧对应值之差，单位为纳秒，首帧用最后一个预热帧作对照。两项独立按精确的 1/60 秒判断。`cpu`、`gpu` 分别给出每千帧超期数及全程最长连续超期帧数。`overlap` 逐项为设备帧号减去整帧帧号、存在配对的整帧超期数、其中设备间隔也超期的次数。只比较同一进程，首尾缺失的邻帧不计入分母。不得直接相减两个时钟的时间戳或用设备结束间隔推算显示延迟。
+
+`delta_correlation` 的两行分别来自前后各 3,000 帧。各列与 `overlap` 的偏移一致，按 −8 至 +8 帧排列。每半段留出首尾各八帧，对整帧耗时与设备结束间隔各自做相邻一阶差分，再对齐 2,983 对差值计算皮尔逊相关系数。任一侧差值恒定时输出 `null`。此项只用于定位错开的尖峰与周期，不解释为延迟或固定排队深度。
+
+输出中的 `camera_cycles` 将整帧按 240 步分组，列出每组超期次数。它把最初和最后 960 帧按相机位置配对，给出两端耗时中位数、逐对差值中位数（微秒）及变慢次数。物体的自转和位移独立于相机周期。同样可对没有设备时间戳的正式长测复算。
+
+```powershell
+foreach ($prefix in '','back-') {
+    $log = "xgc/bench/evidence/root-slots/${prefix}interleaved-32768-long.jsonl"
+    python -B -X utf8 -c "import sys,json,pathlib;sys.path.insert(0,sys.argv[1]);import coast_trace;print(coast_trace.camera_cycles(json.loads(pathlib.Path(sys.argv[2]).read_text().splitlines()[-1])['frame_us']))" $eng $log
+}
+```
+
+**改变呈现请求的独立试验。** `grid-of` 从 `b4df8ee` 只改 [grid_bench.rs](../crates/xgc-player/examples/grid_bench.rs) 里 `if device_trace` 的通道和提交计数，尚未增加墙面取样。`grid-og` 在同一文件的 `config.present_mode = wgpu::PresentMode::Immediate;` 后临时增加 `config.desired_maximum_frame_latency = 1;`。两版分别构建，试验后恢复原值。归档的程序摘要可在各文件首行核对。重新测量请用独立输出目录，记录重建程序自己的摘要。
+
+```powershell
+$trial = "$dir/grid-og.exe"
+foreach ($layout in 'interleaved','turn') {
+    $env:XGC_GRID_LAYOUT = $layout
+    $pair = "$dir/one-$layout-32768"
+    python -B -X utf8 "$eng/window_shadows.py" $pair $exe $trial --count 32768 --identical --surface-all --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/coast_trace.py" "$pair-device" --programs $trial --count 32768 --surface $surface --extent 1920x1080 --device --thread --long
+    python -B -X utf8 "$eng/coast_trace.py" "$pair-device/profile.jsonl" --reference "$pair/samples.jsonl"
+    python -B -X utf8 "$eng/coast_trace.py" "$pair-device/profile.jsonl" --timeline
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+**墙面复核。** 保存本轮完成后的 Release 程序为 `grid-oi.exe`。按[前轮墙面步骤](#无父链修订号与墙面覆盖)准备 `4ab180d` 的相同场景 240 帧原图和 `frames.json`。在 Window 锁内运行第一段。实窗先取颜色，几何检测发现墙面疑点时在同一世界状态重绘并核对完整 RGBA，再存四层阴影深度和帧参数。此过程只验证画面，不与计时同跑。原图、帧参数及深度全图合计约 10 GB，保留在本机。
+
+```powershell
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 24336,32768) {
+    python -B -X utf8 "$eng/coast_turn.py" "$dir/wall-$n" "$dir/grid-oi.exe" --count $n --surface $surface --reference "$dir/oa-images-$n" --wall-depth
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+```
+
+在 Cpu 锁内执行下段。第一条从完整回读生成新文件。已有归档时可以跳过生成，直接对归档执行第二条。
+
+```powershell
+foreach ($n in 24336,32768) {
+    python -B -X utf8 "$eng/wall_filter.py" "$dir/wall-$n.jsonl" --count $n --extract "$dir/wall-$n" "$dir/oa-images-$n"
+    python -B -X utf8 "$eng/wall_filter.py" "xgc/bench/evidence/coast-device-long/wall-$n.jsonl" --count $n
+}
+python -B -X utf8 "$eng/test_grid.py" GridTests.test_shadow_texel_weights_and_cascade_band GridTests.test_wall_filter_evidence
+```
+
+[复算脚本](engines/wall_filter.py)按帧核对旧图和新图摘要、独立几何分类、相机、投射和剔除工作量。每个疑点保留世界交点、各级四邻深度、前后帧及当前帧投影位置和两版 RGB。按[实际着色程序](../crates/xgc-render/src/scene_shading.wgsl)的分级、偏置、比较插值、轮廓校正和级间混合复算。最近纹素按四点中权重最大者选，等距时给出上下界。`neighbors_only` 表示最近纹素在偏置范围内始终受光，但四点过滤的遮挡系数下界大于 1%。`isolated` 只统计前后帧均能投回屏幕、且两版在这两个投影位置颜色均相同的中心变化。
+
 ## 转向海岸与多模型相机剔除
 
 [逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)

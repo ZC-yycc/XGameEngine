@@ -304,7 +304,8 @@ impl Visibility {
         }
     }
 
-    pub(super) fn record(&mut self, step: usize, world: &World, rgba: &[u8]) {
+    /// 是否有中心和 16 个子样点均未受挡、但变暗的墙面需要检查设备深度。
+    pub(super) fn record(&mut self, step: usize, world: &World, rgba: &[u8]) -> bool {
         const W: usize = 1920;
         const H: usize = 1080;
         let old = std::fs::read(self.previous.join(format!("turn-{step}.rgba"))).unwrap();
@@ -321,6 +322,7 @@ impl Visibility {
         let mut energy = counts;
         let mut wall_counts = [[[0u64; 18]; 3]; 2];
         let mut wall_energy = wall_counts;
+        let mut clear_wall = Vec::new();
         let mut largest = None;
         let mut peak = 0u8;
         let mut scene = None;
@@ -332,18 +334,18 @@ impl Visibility {
             let x = pixel % W;
             let y = pixel / W;
             let bodies = scene.get_or_insert_with(|| objects(world));
-            let query = |u: f64, v: f64| {
+            let ray_at = |u: f64, v: f64| {
                 let clip = [
                     2. * (x as f64 + u) / W as f64 - 1.,
                     1. - 2. * (y as f64 + v) / H as f64,
                     0.5,
                 ];
-                let ray = Ray {
+                Ray {
                     origin,
                     dir: sub(transform(&inverse, clip, 1.), origin),
-                };
-                classify(ray, bodies, &self.models, light)
+                }
             };
+            let query = |u, v| classify(ray_at(u, v), bodies, &self.models, light);
             let class = query(0.5, 0.5);
             let darker = (0..3).any(|c| b[c] < a[c]);
             let brighter = (0..3).any(|c| b[c] > a[c]);
@@ -367,14 +369,21 @@ impl Visibility {
                 let bucket = wall_coverage(query);
                 wall_counts[class][kind][bucket] += 1;
                 wall_energy[class][kind][bucket] += total;
+                if (class, kind, bucket) == (1, 0, 0) {
+                    let ray = ray_at(0.5, 0.5);
+                    let (_, distance, _) = hit(ray, bodies, &self.models, None).unwrap();
+                    clear_wall.push(([x, y], ray.at(distance), total));
+                }
             }
         }
         let record = serde_json::json!({
             "step":step, "counts":counts, "energy":energy, "largest":largest, "peak":peak,
-            "wall_counts":wall_counts, "wall_energy":wall_energy,
+            "wall_counts":wall_counts, "wall_energy":wall_energy, "clear_wall":clear_wall,
+            "view_proj":matrix,
         });
         writeln!(self.out, "{record}").unwrap();
         self.out.flush().unwrap();
+        !clear_wall.is_empty()
     }
 }
 
