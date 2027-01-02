@@ -106,6 +106,8 @@ pub struct Frame<'a> {
     pub info: WindowInfo,
     pub gpu: &'a Graphics,
     pub tree: &'a mut WidgetTree,
+    /// 本帧取得纹理时交给 wgpu 的配置。自动呈现模式仍由驱动能力决定。
+    pub configuration: &'a wgpu::SurfaceConfiguration,
     pub target: &'a wgpu::Texture,
     pub encoder: &'a mut wgpu::CommandEncoder,
 }
@@ -126,18 +128,16 @@ impl Frame<'_> {
     }
 }
 
-fn configure(
-    surface: &wgpu::Surface<'_>,
-    gpu: &Graphics,
+fn configuration(
+    caps: wgpu::SurfaceCapabilities,
     size: PhysicalSize<u32>,
-) -> Result<(), String> {
-    let max = gpu.device.limits().max_texture_dimension_2d;
+    max: u32,
+) -> Result<wgpu::SurfaceConfiguration, String> {
     if size.width > max || size.height > max {
         return Err(format!(
             "Window exceeds the graphics device limit of {max} pixels. Reduce the window size."
         ));
     }
-    let caps = surface.get_capabilities(&gpu.adapter);
     let format = caps
         .formats
         .into_iter()
@@ -148,25 +148,28 @@ fn configure(
             )
         })
         .ok_or("This display does not support an sRGB editor surface.")?;
-    if !caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
-        return Err("This display does not support synchronized presentation.".into());
+    // 只检查自动模式能否工作，具体选择交给 wgpu。
+    use wgpu::PresentMode::{Fifo, Immediate, Mailbox};
+    if !caps
+        .present_modes
+        .iter()
+        .any(|mode| matches!(mode, Immediate | Mailbox | Fifo))
+    {
+        return Err("This display has no supported presentation mode.".into());
     }
-    surface.configure(
-        &gpu.device,
-        &wgpu::SurfaceConfiguration {
-            // 仅支持读取的表面允许显式截帧。普通呈现不复制像素。
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | (caps.usages & wgpu::TextureUsages::COPY_SRC),
-            format,
-            width: size.width,
-            height: size.height,
-            present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
-            alpha_mode: wgpu::CompositeAlphaMode::Auto,
-            view_formats: Vec::new(),
-        },
-    );
-    Ok(())
+    Ok(wgpu::SurfaceConfiguration {
+        // 仅支持读取的表面允许显式截帧。普通呈现不复制像素。
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | (caps.usages & wgpu::TextureUsages::COPY_SRC),
+        format,
+        width: size.width,
+        height: size.height,
+        // 主窗和浮窗都只请求一帧排队。实际延迟需单独测量。
+        present_mode: wgpu::PresentMode::AutoNoVsync,
+        desired_maximum_frame_latency: 1,
+        alpha_mode: wgpu::CompositeAlphaMode::Auto,
+        view_formats: Vec::new(),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -209,7 +212,7 @@ pub(super) struct Screen {
     pub info: WindowInfo,
     pub tree: WidgetTree,
     pub device: super::input::Device,
-    configured: Option<PhysicalSize<u32>>,
+    configured: Option<wgpu::SurfaceConfiguration>,
     retry: Retry,
 }
 
@@ -300,9 +303,19 @@ impl Screen {
             self.info.surface_generation += 1;
         }
         let surface = self.surface.as_ref().expect("表面已创建");
-        if self.configured != Some(self.info.size) {
-            configure(surface, gpu, self.info.size)?;
-            self.configured = Some(self.info.size);
+        let size = self.info.size;
+        if self
+            .configured
+            .as_ref()
+            .is_none_or(|c| (c.width, c.height) != (size.width, size.height))
+        {
+            let config = configuration(
+                surface.get_capabilities(&gpu.adapter),
+                size,
+                gpu.device.limits().max_texture_dimension_2d,
+            )?;
+            surface.configure(&gpu.device, &config);
+            self.configured = Some(config);
         }
         Ok(surface)
     }
@@ -343,6 +356,7 @@ impl Screen {
             info: self.info,
             gpu,
             tree: &mut self.tree,
+            configuration: self.configured.as_ref().expect("已取得配置后的表面纹理"),
             target: &frame.texture,
             encoder: &mut encoder,
         })?;
@@ -361,6 +375,59 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn capabilities(modes: Vec<wgpu::PresentMode>) -> wgpu::SurfaceCapabilities {
+        wgpu::SurfaceCapabilities {
+            formats: vec![
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureFormat::Bgra8UnormSrgb,
+            ],
+            present_modes: modes,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn native_editor_requests_one_frame_without_vsync() {
+        use wgpu::PresentMode::{AutoNoVsync, Fifo, Immediate, Mailbox};
+        for modes in [
+            vec![Immediate, Fifo],
+            vec![Mailbox, Fifo],
+            vec![Fifo],
+            vec![Immediate],
+            vec![Mailbox],
+        ] {
+            let config =
+                configuration(capabilities(modes), PhysicalSize::new(624, 378), 4096).unwrap();
+            assert_eq!(
+                (config.present_mode, config.desired_maximum_frame_latency),
+                (AutoNoVsync, 1)
+            );
+            assert_eq!((config.width, config.height), (624, 378));
+            assert_eq!(config.format, wgpu::TextureFormat::Bgra8UnormSrgb);
+            assert_eq!(config.usage, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        }
+    }
+
+    #[test]
+    fn window_configuration_checks_capabilities_before_configuring_the_surface() {
+        use wgpu::PresentMode::{Fifo, FifoRelaxed};
+        let size = PhysicalSize::new(512, 320);
+        for modes in [vec![], vec![FifoRelaxed]] {
+            assert!(configuration(capabilities(modes), size, 512).is_err());
+        }
+        let mut caps = capabilities(vec![Fifo]);
+        caps.formats = vec![wgpu::TextureFormat::Rgba8Unorm];
+        assert!(configuration(caps, size, 512).is_err());
+        assert!(configuration(capabilities(vec![Fifo]), size, 511).is_err());
+        let mut caps = capabilities(vec![Fifo]);
+        caps.usages |= wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+        let config = configuration(caps, size, 512).unwrap();
+        assert_eq!(
+            config.usage,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+        );
+    }
 
     #[test]
     fn zero_extent_or_hidden_never_draws() {

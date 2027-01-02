@@ -261,6 +261,23 @@ impl Application for Probe {
         assert!(frame.target.format().is_srgb());
         let size = PhysicalSize::new(frame.target.width(), frame.target.height());
         assert_eq!(size, frame.info.size);
+        let config = frame.configuration;
+        let request = (config.present_mode, config.desired_maximum_frame_latency);
+        println!(
+            "window={i} generation={} stage={:?} request={request:?} size={}x{}",
+            frame.info.surface_generation, self.stage, config.width, config.height
+        );
+        // 获取纹理后用正常错误路径退出，避免在释放交换链时发生二次 panic。
+        if request != (wgpu::PresentMode::AutoNoVsync, 1) {
+            return Err(format!(
+                "Unexpected editor presentation request {request:?}."
+            ));
+        }
+        if config.format != frame.target.format()
+            || (config.width, config.height) != (size.width, size.height)
+        {
+            return Err("The window texture does not match its surface configuration.".into());
+        }
         let stats = frame.layout(Default::default(), &mut |_, _| {
             unreachable!("空窗口没有文字")
         })?;

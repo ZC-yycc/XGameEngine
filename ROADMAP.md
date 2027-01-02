@@ -52,7 +52,7 @@
 
 [执行计划与 Goal 启动指令](xgc/acceptance/m3-mouse/编辑器框架重构.md) / [任务顺序](Docs/差距分析.md#编辑器-ui-框架重构) / [进度读法](xgc/acceptance/m3-mouse/编辑器框架重构.md#进度与交接)
 
-当前任务为 UI14，工作分支 `codex/xgc-ui-rebuild`。三档双屏拖出、停靠、回收、主窗和浮窗重启定位与读写失败后原位重试通过。两屏均为 96 DPI，下一步在混合 DPI 实机上往返并断开副屏重启。正式图形入口、业务面板和截图待接入。工程锁内复核、插件登记与移除、输入映射制作与手柄、回放与计时、框选、多分支复制、画布导航、灯槽、多选变换、动画、粒子曲线、过场、脚本创建和混音监听仍待 Core 审核。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)吸收已验主线。
+当前任务为 UI14，工作分支 `codex/xgc-ui-rebuild`。三档双屏拖出、停靠、回收、主窗和浮窗重启定位与读写失败后原位重试通过。两窗的单帧呈现请求已复核。两屏均为 96 DPI，下一步在混合 DPI 实机上往返并断开副屏重启。正式图形入口、业务面板和截图待接入。工程锁内复核、插件登记与移除、输入映射制作与手柄、回放与计时、框选、多分支复制、画布导航、灯槽、多选变换、动画、粒子曲线、过场、脚本创建和混音监听仍待 Core 审核。按[同步点](xgc/acceptance/m3-mouse/编辑器框架重构.md#四个同步点)吸收已验主线。
 
 #### 基线、拆除与反射
 
@@ -78,7 +78,7 @@
 #### 工作区与应用入口
 
 - [ ] [UI13 统一工作区与停靠树](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui13-统一工作区与停靠树) 🟨 已验待合入 [三区操作与复跑](xgc/docs/modules/编辑器.md#工作区与停靠树)，[实窗与回归](xgc/acceptance/m3-mouse/ui13.zip)覆盖同窗拆分、页签检索、最大化、取消、隐藏和找回。
-- [ ] [UI14 原生浮窗与个人布局](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui14-原生浮窗与个人布局) 🟨 部分通过 [三档实窗、布局与回归](xgc/acceptance/m3-mouse/ui14.zip)、[损坏布局与重试](xgc/acceptance/m3-mouse/ui14-recovery.zip)、[主窗和浮窗重启定位](xgc/acceptance/m3-mouse/ui14-placement.zip)。缺真实混合 DPI 与断开副屏重启，见[复跑步骤](xgc/docs/modules/编辑器.md#原生浮窗与个人布局)。
+- [ ] [UI14 原生浮窗与个人布局](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui14-原生浮窗与个人布局) 🟨 部分通过 [三档实窗、布局与回归](xgc/acceptance/m3-mouse/ui14.zip)、[损坏布局与重试](xgc/acceptance/m3-mouse/ui14-recovery.zip)、[主窗和浮窗重启定位](xgc/acceptance/m3-mouse/ui14-placement.zip)、[双窗呈现与对照](xgc/acceptance/m3-mouse/ui14-presentation.zip)。缺真实混合 DPI 与断开副屏重启，见[复跑步骤](xgc/docs/modules/编辑器.md#原生浮窗与个人布局)。
 - [ ] [UI15 接通唯一编辑器入口](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui15-接通唯一编辑器入口)
 - [ ] [UI16 双视口与试玩时钟](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui16-双视口与试玩时钟)
 

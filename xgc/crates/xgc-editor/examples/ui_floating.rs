@@ -156,8 +156,12 @@ impl Application for App<'_> {
                 .map_err(|e| e.to_string())?;
             let info = frame.info;
             println!(
-                "phase={phase} {report} size={}x{} scale={}",
-                info.size.width, info.size.height, info.scale_factor
+                "phase={phase} {report} size={}x{} scale={} request={:?} latency={}",
+                info.size.width,
+                info.size.height,
+                info.scale_factor,
+                frame.configuration.present_mode,
+                frame.configuration.desired_maximum_frame_latency
             );
         }
         frame.paint(painter, &list)?;

@@ -249,7 +249,7 @@ impl Application for Probe {
                     assert_eq!(self.record_ns.len(), FRAMES);
                     assert!(data.snapshot.is_none());
                     println!(
-                        "display frames={FRAMES} fifo_wall_ns={wall} record_ns={:?}",
+                        "display frames={FRAMES} wall_ns={wall} record_ns={:?}",
                         self.record_ns
                     );
                     let pair = data.pair.as_ref().unwrap();
@@ -273,6 +273,12 @@ impl Application for Probe {
 
     fn draw(&mut self, mut frame: Frame<'_>) -> Result<(), String> {
         let data = self.data.as_mut().unwrap();
+        if self.step == 0 {
+            println!(
+                "request={:?} latency={}",
+                frame.configuration.present_mode, frame.configuration.desired_maximum_frame_latency
+            );
+        }
         let verifying = self.step < CASES.len();
         if verifying {
             data.prepare(&mut self.state, self.step)?;
