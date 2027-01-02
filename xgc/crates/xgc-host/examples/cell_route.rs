@@ -91,8 +91,8 @@ fn main() {
         motion::check(root);
         return;
     }
-    let visual = args[2] == "images";
-    let returning = args[2] == "return";
+    let visual = matches!(args[2].as_str(), "images" | "return-images");
+    let returning = matches!(args[2].as_str(), "return" | "return-images");
     let paced = matches!(args[2].as_str(), "paced" | "drive" | "return");
     assert!(paced || visual || args[2] == "cpu");
     let gpu = visual.then(|| GpuContext::headless().unwrap());
@@ -246,7 +246,13 @@ fn main() {
             }
         }
         if let (Some(gpu), Some(texture)) = (&gpu, &target) {
-            if [0, 63, 64, 65, 1664, 2112, 6272, 9984].contains(&frame) {
+            // 折返按同一世界位置配对。单元边界两侧各保留多帧，检查源区卸载与重新装入。
+            let sample = if returning {
+                matches!(frame, 0 | 188..=196 | 316..=324 | 512)
+            } else {
+                [0, 63, 64, 65, 1664, 2112, 6272, 9984].contains(&frame)
+            };
+            if sample {
                 let texture = texture.as_texture().unwrap();
                 let stats = renderer.render(gpu, texture, w).unwrap();
                 assert_eq!(stats.directional_shadow_passes, 4);

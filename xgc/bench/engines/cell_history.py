@@ -10,19 +10,21 @@ from cell_commit import stages
 from cell_route import check_route, compare, run, stats
 
 
-def crossings():
+def crossings(leg, trips):
     live = set()
-    for step in range(9985):
-        t = step % 3328
-        x = 781 + (192 + min(t, 3328 - t)) // 128
+    for step in range(leg * 2 * trips + 1):
+        t = step % (2 * leg)
+        x = 781 + (192 + min(t, 2 * leg - t)) // 128
         wanted = {(x + dx, z) for dx in (-1, 0, 1) for z in range(-782, -779)}
         if wanted != live:
             yield step, x, wanted - live, live | wanted
             live = wanted
 
 
-PATH = list(crossings())
+PATH = list(crossings(1664, 3))
+RETURN_PATH = list(crossings(256, 1))
 COUNTS = (None, 0, 1, 10000)
+RETEST = {"empty": 0, "single": 1, "many": 10000}
 BASELINE = (0, 1, 10000, 10000, 1, 0)
 
 
@@ -37,10 +39,15 @@ def diagnose(path, root, before):
 
 
 def plan(mode):
-    if mode in ("empty", "single"):
+    if mode in ("return", "return-reverse"):
+        for pair in range(5):
+            first = (pair + int(mode == "return-reverse")) % 2
+            for variant in (first, 1 - first):
+                yield pair, 10000, variant
+    elif mode in RETEST:
         for pair in range(20):
             for variant in (pair % 2, 1 - pair % 2):
-                yield pair, int(mode == "single"), variant
+                yield pair, RETEST[mode], variant
     elif mode in ("reference", "drive"):
         yield 0, 10000, int(mode == "drive")
     elif mode == "images":
@@ -69,25 +76,28 @@ def capture(path, root, programs, mode):
         write(dict(mode=mode, binaries=digests, index_sha256=sha256(raw).hexdigest(), cells=cells))
         for pair, edits, variant in plan(mode):
             extra = [] if edits is None else [str(edits)]
-            task = {"images": "images", "drive": "drive", "reference": "drive"}.get(mode, "cpu")
+            task = {"images": "images", "return": "return", "return-reverse": "return",
+                    "drive": "drive", "reference": "drive"}.get(mode, "cpu")
             row = run(programs[variant], root, task, *extra)
             assert binaries() == digests and raw == (root / "fixture.json").read_bytes()
             write(dict(pair=pair, edits=edits, variant=variant, **row))
             print(mode, pair, edits, variant, stats([e[5] for e in row["events"][1:]]), flush=True)
 
 
-def check_history(row, sizes, count):
+def check_history(row, sizes, count, *, returning=False):
+    steps = RETURN_PATH if returning else PATH
     h = row["history"]
     assert h["edits"] == count and h["cells"] == math.ceil(count / 127)
     assert h["removed"] == count // 4 and h["changed"] == count - count // 4 + 1
     assert h["bytes"] > 0 and len(h["digest"]) == 64 and h["capture_ns"] >= 0
-    assert row["visited"] == 48 and len(row["frames"]) == row["hits"] == 9985
-    assert min(row["frames"]) > 0 and 0 <= row["late"] <= 78
+    assert row["visited"] == (15 if returning else 48)
+    assert len(row["frames"]) == row["hits"] == (513 if returning else 9985)
+    assert min(row["frames"]) > 0 and 0 <= row["late"] < len(steps)
     seeded = sorted(sizes, key=lambda c: (c[1], c[0]), reverse=True)[:h["cells"]]
     assert all(z > -780 for _, z in seeded)
     total = sum(sizes[c] for c in seeded)
     peak = 0
-    for event, (step, x, new, both) in zip(row["events"], PATH, strict=True):
+    for event, (step, x, new, both) in zip(row["events"], steps, strict=True):
         t, cx, cz, size, ready, commit = event
         assert (t, cx, cz) == (step, x, -781)
         assert size == sum(sizes[c] for c in new) and ready >= 0 and commit > 0
@@ -95,7 +105,7 @@ def check_history(row, sizes, count):
         total += size
         peak = max(peak, sum(sizes[c] for c in both))
     s = row["stream"]
-    assert s["jobs"] == s["activated"] == s["unloaded"] + 9 == 243 + len(seeded)
+    assert s["jobs"] == s["activated"] == s["unloaded"] + 9 == sum(len(e[2]) for e in steps) + len(seeded)
     assert s["bytes_read"] == total and s["peak_source_bytes"] == peak <= 1_500_000
     assert s["peak_slots"] == 12 and s["peak_entities"] == 1537
     assert s["stale"] == s["canceled"] == s["failures"] == 0
@@ -104,18 +114,20 @@ def check_history(row, sizes, count):
 
 def measure(row):
     _, _, phases = stages(row)
-    assert len(phases) == 78
+    assert len(phases) == (4 if len(row["frames"]) == 513 else 78)
     host = [v["host_ns"] for v in phases.values()]
     commits = sorted(v["commit_ns"] for v in phases.values())
     frames = row["frames"][1:]
     steady = [t for i, t in enumerate(frames, start=1) if i not in phases]
-    # 固定 9,984 步的最近秩 P99 是倒数第 100 步，用同一批步号核对换区占比。
-    tail = sorted(range(1, len(row["frames"])), key=row["frames"].__getitem__, reverse=True)[:100]
+    # 长路线的最近秩 P99 是第 100 慢的一步，短折返是第 6 慢的一步。
+    rank = len(frames) - math.ceil(.99 * len(frames)) + 1
+    tail = sorted(range(1, len(row["frames"])), key=row["frames"].__getitem__, reverse=True)[:rank]
     return dict(commit50=stats(commits)[0], commit95=commits[math.ceil(.95 * len(commits)) - 1] / 1000,
                 commit99=stats(commits)[1], over=sum(v > 1000000 for v in commits),
                 host50=stats(host)[0], host99=stats(host)[1], frame99=stats(frames)[1],
                 steady99=stats(steady)[1], crossings_in_tail=sum(i in phases for i in tail),
                 crossing_ms=sum(commits) / 1e6, ready_ms=sum(e[4] for e in row["events"][1:]) / 1e6,
+                boundary_ms=sum(row["frames"][step] for step in phases) / 1e6,
                 worst=max(frames) / 1000, route_ms=sum(frames) / 1e6,
                 peak_mib=row["peak_sample_bytes"] / (1 << 20))
 
@@ -133,7 +145,7 @@ def verify(directory, baseline=None):
     samples = set()
     groups = {n: [[], []] for n in COUNTS}
     modes = ["forward", "reverse", "images"]
-    modes.extend(name for name in ("empty", "single", "reference", "drive") if (directory / f"{name}.jsonl").is_file())
+    modes.extend(name for name in (*RETEST, "reference", "drive") if (directory / f"{name}.jsonl").is_file())
     for mode in modes:
         with (directory / f"{mode}.jsonl").open(encoding="utf8") as raw:
             head = json.loads(next(raw))
@@ -171,7 +183,7 @@ def verify(directory, baseline=None):
                     assert digest not in samples and not row["images"]
                     samples.add(digest)
                     if mode not in ("reference", "drive"):
-                        key = mode if mode in ("empty", "single") else count
+                        key = mode if mode in RETEST else count
                         groups.setdefault(key, [[], []])[variant].append(measure(row))
     with (baseline or directory / "baseline.jsonl").open(encoding="utf8") as raw:
         for item, count in zip(raw, BASELINE, strict=True):
@@ -183,9 +195,9 @@ def verify(directory, baseline=None):
     return groups
 
 
-def paced(row):
+def paced(row, length=9985):
     starts = row["starts"]
-    assert len(starts) == len(row["frames"]) == 9985
+    assert len(starts) == len(row["frames"]) == length
     assert all(b >= a + cost for a, b, cost in zip(starts, starts[1:], row["frames"]))
     assert all(t * 60 >= i * 10**9 - 6000 for i, t in enumerate(starts))
     ends = [t + cost for t, cost in zip(starts, row["frames"], strict=True)]
@@ -205,8 +217,8 @@ def report(directory, baseline):
                 print(mode, "60 Hz", paced(row))
                 print("分项 P50/P99/最大（微秒）", times)
                 print("最慢提交步号与分项（纳秒）", worst, phases[worst])
-    # 将两档追加复测和原始配对同时列入总计，原始组仍单独报告。
-    for n, mode in enumerate(("empty", "single")):
+    # 将追加复测和原始配对同时列入总计，原始组仍单独报告。
+    for mode, n in RETEST.items():
         if mode in groups:
             groups[f"{mode}-all"] = [a + b for a, b in zip(groups[n], groups[mode], strict=True)]
     for count, (before, after) in groups.items():
@@ -223,7 +235,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--before", type=Path)
-    operation.add_argument("--mode", choices=("forward", "reverse", "images", "empty", "single", "reference", "drive"))
+    operation.add_argument("--mode", choices=("forward", "reverse", "images", *RETEST, "reference", "drive", "return", "return-reverse"))
     parser.add_argument("--root", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--programs", type=Path, nargs=2)

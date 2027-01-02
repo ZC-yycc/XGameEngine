@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import cell_commit
 import cell_history
+import cell_return
 import cell_journey
 import cell_motion
 import cell_packages
@@ -80,6 +81,33 @@ ANCHORED = CELL_SHADERS["bb3d14593b288feb04e1617c6214f5747442afd7"]
 
 
 class GridTests(unittest.TestCase):
+    def test_cell_return_trials(self):
+        folder = EVIDENCE / "cell-return"
+        groups, pairs = cell_return.verify(folder)
+        self.assertEqual(list(map(len, pairs)), [10, 10])
+        for key in cell_history.RETEST:
+            self.assertEqual(list(map(len, groups[key])), [20, 20])
+        for n in cell_history.COUNTS:
+            self.assertEqual(list(map(len, groups[n])), [10, 10])
+        with (folder / "return.jsonl").open(encoding="utf8") as raw:
+            header = json.loads(next(raw))
+            sample = json.loads(next(raw))
+        sizes = {(x, z): n for x, z, n in header["cells"]}
+        sample["events"][3][0] -= 1
+        with self.assertRaises(AssertionError):
+            cell_history.check_history(sample, sizes, 10000, returning=True)
+        sample["events"][3][0] += 1
+        sample["host"][3][1] = sample["events"][3][5]
+        with self.assertRaises(AssertionError):
+            cell_return.breakdown(sample)
+        with (folder / "sweep.jsonl").open(encoding="utf8") as raw:
+            next(raw)
+            sample = json.loads(next(raw))
+        anchor = sample["images"][0]
+        sample["images"][-2][3] = "0" * 64
+        with self.assertRaises(AssertionError):
+            cell_return.check_images(sample, anchor)
+
     def test_cell_history_trials(self):
         folder = EVIDENCE / "cell-history"
         baseline = folder / "baseline.jsonl"

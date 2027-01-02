@@ -481,6 +481,31 @@ python -B -X utf8 bench/engines/test_grid.py GridTests.test_cell_history_trials
 - `stream` 包括布置和第零步，不含计时后逐区回访。`events` 只含路线上的 79 组，首装与 78 次切换分开。提交包含宿主、世界交换和物理刷新。宿主时间按同次提交减去五个内部分项计算。`frames` 还包含移动、等待、预取、模拟和射线。整步 P99 取第零步之后 9,984 步的最近秩。每轮切换 P99 等于该轮最慢的提交。无休眠的压力测量考察排队和阻塞，60 Hz 单次检查实际截止时间。
 - 总结按轮报中位与范围，配对差用每对相对变化的中位数和 10,000 次有放回抽样的 95% 区间。计时进程与画面进程分开，所有时间原值为纳秒。Windows 峰值为进程工作集采样，包含布置与回访。完整存读档另见下节。
 
+### 分区返程与预取
+
+[结论和限制](../../Docs/决策记录.md#分区返程与预取) · [原始记录](evidence/cell-return/) · [分项校验](engines/cell_return.py) · [行驶程序](../crates/xgc-host/examples/cell_route.rs)
+
+在 `xgc/` 执行。第一条命令逐组复算现有记录。第二条还检查改坏切换步号、耗时与读回摘要的反例。
+
+```powershell
+python -B -X utf8 bench/engines/cell_return.py bench/evidence/cell-return
+python -B -X utf8 bench/engines/test_grid.py GridTests.test_cell_return_trials
+```
+
+重采在各自的独立工作树执行 `cargo build --locked --release -p xgc-host --features window-input,window-audio --example cell_route`。计时对照为 `0807410`，候选为 `3c02436`，两者使用完全相同的行驶程序。最后一组折返画面用本节所在提交另编译，加了采样点，不参与计时。三份程序都在同一台机器使用同一原生目录，生成方式见[上一节](#一万条休眠进度与跨区移动)。为新结果建空目录，例如 `bench/evidence/return-local/`，与 `cell-history/` 同级。命令用占位名表示本地路径。按[互斥要求](../../tools/README.md#同机验证互斥)分开运行。
+
+| 次序 | 在 `python -B -X utf8 bench/engines/` 后接以下脚本和参数 | 统计单位 |
+|---|---|---|
+| 诊断 | `cell_return.py <结果> --root <原生目录> --before <旧程序>` | 无节拍一万条一次，再测 60 Hz 折返零条一次、一万条两次 |
+| 短折返 | `cell_history.py <结果> --root <原生目录> --programs <旧程序> <候选> --mode return` | 一万条，交替先后五对，再将模式改为 `return-reverse` 反序五对，每进程 513 步 |
+| 连续压力 | 同上分别改用 `forward` 和 `reverse` | 四档，每档十对，整轮 9,985 步。零、一和一万条记录另用 `empty`、`single`、`many` 各追加二十对 |
+| 60 Hz 长线 | 同上分别改用 `reference` 和 `drive` | 一万条，两版各一轮 166.4 秒 |
+| 独立读回 | 同上用 `images`，另跑 `cell_return.py <结果> --root <原生目录> --sweep <画面程序>` | 长线每版两档各八帧，折返两档各二十帧 |
+
+短线以每步 1 m 从 X=192 m 到 448 m 再原路返回。第 64、192、321、449 步跨界，源区在第 192 步退出、第 321 步重装。折返画面在第 0、188～196、316～324、512 步读取。对比第 i 步与第 512−i 步的相同机位，另核对零条和一万条记录的整组摘要。首次装入不计入切换分位，检查截止时间时保留第零步。短线只用来重复观察指定事件。
+
+每行 `host` 与 `events` 逐项对应，依次为捕获常驻状态、提交时合并进度及核对容量、对齐保留单元、激活与迁移的纳秒数。四项与 `commits` 的五项之和不得超过外层提交。构建请求与预取轮询计入整步，后台准备计入各工作线程累计的 `decode_ns`。整步耗时、数据未就绪次数、实际完成时间超过截止的步数和 1 ms 提交预算分别报告。
+
 ### 分区进度与跨进程回访
 
 [版本及实测](../../Docs/决策记录.md#分区进度与跨进程回访)。从 `xgc/` 按上节分别构建四份程序，沿用同一份 256 单元的原生目录。依次比较 `37c6175` → `37f4753`、`37f4753` → `1aeb100`、`1aeb100` → `d078d5a` 的装卸实现。每次采集加 `--paired-paced`，完整节拍另外运行五次。每份配对均有十次独立进程全程、两端各八帧 GPU 读回、十次 321 步节拍对照。
