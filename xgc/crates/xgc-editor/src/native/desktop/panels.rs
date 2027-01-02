@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod first_frame;
 
+use super::camera::{self, InspectorTools, Overlay};
 use super::game_display::{Display, Tools};
 use super::*;
 use crate::{hud_ops, native::Viewport, properties::inspector::Inspector};
@@ -21,6 +22,7 @@ pub(super) struct Panel {
     inspector: Option<Box<Details>>,
     message: Option<Id>,
     pub game: Option<Tools>,
+    pub overlay: Option<Overlay>,
 }
 
 struct Details {
@@ -28,6 +30,8 @@ struct Details {
     version: u64,
     title: Id,
     form: Option<Inspector>,
+    camera: Option<InspectorTools>,
+    component: Option<u32>,
     pose: Option<Transform>,
 }
 
@@ -45,7 +49,8 @@ pub(super) struct Document {
     renderer: Renderer,
     targets: ViewTargets,
     text: GameText,
-    scene: Option<Viewport>,
+    pub scene: camera::Scene,
+    pub preview: camera::Preview,
     pub game: Display,
 }
 
@@ -95,7 +100,8 @@ impl Document {
             renderer,
             targets: Default::default(),
             text,
-            scene: None,
+            scene: Default::default(),
+            preview: Default::default(),
             game: Display::default(),
         })
     }
@@ -175,12 +181,20 @@ impl Document {
             .and_then(|id| world.key(id))
             .and_then(|key| world.get::<Transform>(key))
             .copied();
+        let camera =
+            entity.filter(|&id| !self.state.is_playing() && camera::camera(world, id).is_some());
         if p.inspector.as_ref().is_some_and(|d| {
-            d.entity != entity || d.version != self.version || d.pose.is_some() != pose.is_some()
+            d.camera.is_some() != camera.is_some()
+                || d.entity != entity
+                || d.version != self.version
+                || d.pose.is_some() != pose.is_some()
         }) {
             let old = p.inspector.take().unwrap();
             if let Some(form) = old.form {
                 form.remove(t)?;
+            }
+            if let Some(camera) = old.camera {
+                t.destroy(camera.root)?;
             }
             t.destroy(old.title)?;
         }
@@ -189,19 +203,42 @@ impl Document {
                 .and_then(|id| self.names.get(&id))
                 .map_or("Select an entity to inspect it.", String::as_str);
             let title = t.mount(body, Label::new(title))?;
-            let form = if pose.is_some() {
-                Some(Inspector::component(t, body, &self.state, Transform::ID.0)?)
-            } else {
-                None
-            };
+            let camera = camera
+                .map(|id| InspectorTools::mount(t, body, &self.state, id, pose.is_some()))
+                .transpose()?;
+            if let Some(tools) = &camera {
+                // 窄栏里的向量会换行，滚动表单不能挤掉用于切回镜头的控件。
+                let line = t.view_metrics().unwrap().2.control_height;
+                let rows = t.children(tools.root)?.len() as f64;
+                height(t, title, line)?;
+                height(t, tools.root, rows * (line + 4.) + 4.)?;
+            }
             p.inspector = Some(Box::new(Details {
                 entity,
                 version: self.version,
                 title,
-                form,
+                form: None,
+                component: None,
+                camera,
                 pose,
             }));
-        } else if let Some(details) = &mut p.inspector {
+        }
+        if let Some(details) = &mut p.inspector {
+            let component = if let Some(c) = &details.camera {
+                c.sync(t, &self.state, entity.unwrap())?;
+                Some(c.component(t))
+            } else {
+                pose.map(|_| Transform::ID.0)
+            };
+            if details.component != component {
+                if let Some(old) = details.form.take() {
+                    old.remove(t)?;
+                }
+                details.form = component
+                    .map(|value| Inspector::component(t, body, &self.state, value))
+                    .transpose()?;
+                details.component = component;
+            }
             if self.state.is_playing() && pose != details.pose {
                 if let Some(form) = &mut details.form {
                     form.refresh_play_transform(t, &self.state)?;
@@ -230,6 +267,9 @@ impl Document {
             if p.generation != self.generation && id.kind() == Kind::Hierarchy {
                 continue;
             }
+            if let Some(o) = &p.overlay {
+                changed |= o.input(t, &mut self.state, &mut self.preview);
+            }
             if let Some(tools) = &p.game {
                 if self.game.read(t, tools) {
                     self.playback.input.release();
@@ -249,6 +289,13 @@ impl Document {
             }
             if let Some(d) = &mut p.inspector {
                 if d.entity == self.state.inspected() && d.version == self.version {
+                    if let Some(c) = &d.camera {
+                        changed |= c.input(&mut self.state, d.entity.unwrap(), &mut self.preview);
+                        if d.component != Some(c.component(t)) {
+                            changed = true;
+                            continue;
+                        }
+                    }
                     if let Some(form) = &mut d.form {
                         let previewing =
                             !std::ptr::eq(form.view_world(&self.state), self.state.world());
@@ -388,7 +435,23 @@ impl Document {
                 continue;
             };
             match id.kind() {
-                Kind::Scene => scene = Some(area),
+                Kind::Scene => {
+                    scene = Some(area);
+                    let target = self.preview.sync(&self.state);
+                    let title = target
+                        .and_then(|id| self.names.get(&id))
+                        .map_or("Camera", String::as_str);
+                    Overlay::arrange(
+                        &mut w.state_mut(id).overlay,
+                        t,
+                        body,
+                        area,
+                        target,
+                        title,
+                        &self.preview,
+                    )?;
+                    t.layout(size, scale, theme, &mut measure)?;
+                }
                 Kind::Game => {
                     let panel = w.state_mut(id);
                     if panel.game.is_none() {
@@ -427,7 +490,8 @@ impl Document {
             Ok(())
         };
         if let Some(size) = scene {
-            resize(&mut self.scene, size)?;
+            resize(&mut self.scene.texture, size)?;
+            self.scene.edges.clear();
         }
         if let Some(size) = game {
             resize(&mut self.game.texture, size)?;
@@ -435,6 +499,7 @@ impl Document {
         let forms = w
             .registered()
             .filter_map(|id| w.state(id).inspector.as_ref()?.form.as_ref());
+        let mut observer = None;
         let render = |state: &EditorState,
                       renderer: &mut Renderer,
                       camera: Option<xgc_render::SceneView<'_>>| {
@@ -471,7 +536,7 @@ impl Document {
                     .play_observer()
                     .ok_or("The Scene camera is unavailable.")?;
                 let mut camera = xgc_render::SceneView::new(
-                    self.scene.as_ref().unwrap().texture(),
+                    self.scene.texture.as_ref().unwrap().texture(),
                     orbit.view(size),
                 );
                 camera.shading = orbit.shading;
@@ -489,15 +554,37 @@ impl Document {
                             view.scene_frame(
                                 state,
                                 &mut self.renderer,
-                                self.scene.as_ref().unwrap().target(),
+                                self.scene.texture.as_ref().unwrap().target(),
                             )
                         })
                         .transpose()?;
+                    observer = camera.as_ref().map(|v| v.camera.0);
                     render(state, &mut self.renderer, camera)
                 })
                 .ok_or("Cannot open the scene view.")?
         };
         result.map_err(|e| e.to_string())?;
+        if let Some(view) = observer {
+            let s = w.primary(Kind::Scene);
+            if let Some(overlay) = &w.state(s).overlay {
+                let world = w
+                    .registered()
+                    .filter_map(|id| w.state(id).inspector.as_ref()?.form.as_ref())
+                    .map(|form| form.view_world(&self.state))
+                    .find(|world| !std::ptr::eq(*world, self.state.world()))
+                    .unwrap_or(self.state.world());
+                self.preview.prepare(
+                    &self.state,
+                    world,
+                    &self.gpu,
+                    painter,
+                    &mut self.scene,
+                    view,
+                );
+                overlay.finish(t, &self.preview)?;
+                t.layout(size, scale, theme, &mut measure)?;
+            }
+        }
         Ok(())
     }
 
@@ -527,12 +614,15 @@ impl Document {
                 for &(id, body) in &bodies {
                     let p = w.state(id);
                     if item == body && id.kind() == Kind::Scene {
-                        if let Some(v) = &self.scene {
-                            return Look {
-                                viewport: Some(v.image()),
-                                ..Default::default()
-                            };
-                        }
+                        return Look {
+                            viewport: Some(&self.scene),
+                            ..Default::default()
+                        };
+                    }
+                    if let Some(style) =
+                        p.overlay.as_ref().and_then(|v| v.look(item, &self.preview))
+                    {
+                        return style;
                     }
                     if let Some(tools) = &p.game {
                         if item == tools.canvas {
@@ -545,7 +635,7 @@ impl Document {
                             return look;
                         }
                     }
-                    if let Some(look) = p.look(item) {
+                    if let Some(look) = p.look(item, &self.preview, &self.state) {
                         return look;
                     }
                 }
@@ -557,7 +647,12 @@ impl Document {
 }
 
 impl Panel {
-    fn look(&self, item: Id) -> Option<Look<'static>> {
+    fn look(
+        &self,
+        item: Id,
+        preview: &camera::Preview,
+        state: &EditorState,
+    ) -> Option<Look<'static>> {
         if Some(item) == self.message {
             return Some(Look {
                 face: Face::Muted,
@@ -584,6 +679,13 @@ impl Panel {
             }
         }
         if let Some(d) = &self.inspector {
+            if let Some(style) = d
+                .camera
+                .as_ref()
+                .and_then(|c| c.look(item, d.entity == preview.target(state)))
+            {
+                return Some(style);
+            }
             if d.title == item {
                 return Some(Look {
                     face: Face::Heading,

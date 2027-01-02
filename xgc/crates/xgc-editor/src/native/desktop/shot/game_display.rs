@@ -32,7 +32,7 @@ impl Snapshot<'_> {
             .as_ref()
             .unwrap()
     }
-    fn click(&mut self, rect: Pixels) {
+    pub(super) fn click(&mut self, rect: Pixels) {
         let p = std::array::from_fn(|i| (rect.min[i] + rect.max[i]) as f32 / 2.);
         self.tree.press(Button::Left, p);
         self.tree.release(Button::Left, p, 1., None);

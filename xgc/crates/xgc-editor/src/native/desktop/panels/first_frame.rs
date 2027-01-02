@@ -14,7 +14,10 @@ fn paint(frame: &mut Snapshot<'_>) -> (Pixels, Vec<u8>) {
     let pixels = frame.rgba().unwrap();
     let area = frame.scene_area();
     assert!(area.min.iter().all(|x| *x > 0));
-    assert_eq!(area.size(), frame.doc.scene.as_ref().unwrap().size());
+    assert_eq!(
+        area.size(),
+        frame.doc.scene.texture.as_ref().unwrap().size()
+    );
     (area, pixels)
 }
 

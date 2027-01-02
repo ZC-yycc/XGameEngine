@@ -442,21 +442,20 @@ cargo test --manifest-path xgc/Cargo.toml -p xgc-editor --lib gizmo_tests --lock
 
 ## 相机画中画与视锥
 
-在仓库根目录执行。第二组测试需要 GPU 和已准备的 XGame。测试只读打开展示场景，画幅和编辑器机位留在内存里。
+在独立 Editor 树使用准备好的 XGame 副本。普通测试按 Cpu 锁运行。显卡读回与 Windows 实窗按 Window 锁串行执行，后者需要 96 DPI 和至少 1920×1080 的客户区。先构建同版 `xgc-editor` 和工程插件，`$env:XGC_SAVE_PROJECT` 指向已初始化的副本。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- camera_preview:: hierarchy_tests::camera:: wire::
-$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
-$env:XGC_CAMERA_OUTPUT = (New-Item -ItemType Directory -Path "tmp/camera-$([guid]::NewGuid())" -Force).FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored camera_preview_matches_game_edges camera_framing_at_three_widths
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- native::desktop::camera:: --test-threads=1
+$env:XGC_CAMERA_OUTPUT = (New-Item -ItemType Directory -Path "outputs/camera-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored --nocapture --test-threads=1 native::desktop::shot::camera:: native::desktop::camera::
+if ($LASTEXITCODE) { throw 'Camera readback failed' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_camera.py xgc/target/debug/xgc-editor.exe $env:XGC_SAVE_PROJECT "$env:XGC_CAMERA_OUTPUT/control.json" "$env:XGC_CAMERA_OUTPUT/native"
 ```
 
-- 镜头与游戏输出在不含 HUD 的静态场景中，按同一机位、同一尺寸核对四种画幅的全部 RGBA 字节和四边标记。切到停用机位不能改变游戏相机。修改视角后画面应变化，撤销后恢复原图且可以重做。移除固定的相机组件后预览消失。
-- 三档交互在 1280、1440、1920 宽度各输出六张图。依次检查 `camera`、`filter` 中的镜头和跟随脚本，`frustum` 中的视锥方向，`aspects` 和 `portrait` 中的画幅选择与竖屏裁切。最后在 `pin` 中确认选中 Spinner 后仍显示 Main Camera。
-- 在画面上滚动、从标题左上角内侧 2 像素处右拖，观察机位应保持不动。点击画面返回相机，关闭后从属性重新打开。检查视口尺寸、世界数据、撤销和未保存状态。
-
-Windows 实窗另用 XGame 临时副本。先不改值保存一次，留作序列化对照。搜索 `camera` 回车，查看视锥并固定画面，再搜索 `spinner` 回车。点击预览返回相机，取消启用，撤销、重做，检查保存前文件未变。保存并重开，重复上述操作重新启用。每次对照 `showcase.json`，只应改变 #35 的 `active`、实体版本和场景版本。窗口拉窄后可能保留侧栏宽度，按实窗图钉位置点击。
+- 普通组检查停用机位、活动相机、无效镜头和视锥裁剪。显卡组匹配四项。静态场景不含 HUD，四种画幅逐字节比较游戏相机与预览，检查四边标记。只改环境、撤销视角、切换到坏镜头和移除固定组件均须刷新。
+- 1280、1440、1920 三档各留八张图。检查 `camera`、`filter` 和 `transform` 的镜头、跟随脚本与组件切换，再看 `frustum`、`aspects`、`portrait` 的方向和裁切。三档横竖取景均须报告 `hidden_endpoints=0`。`pin` 中选中 Spinner 后应保留 Main Camera，点击图像重选相机。`closed` 应同时清除预览和视锥。右拖与滚轮不得穿透，检查视口尺寸、世界、历史和未保存状态。
+- [实窗脚本](scripts/verify_camera.py)从层级列表点选 #35 和 #16，只向自己的窗口投递消息。先停用相机并保存，再重开并启用。两次均验证撤销、重做和保存前磁盘未变。与未编辑的 `control.json` 比较，每次只可改变 #35 的 `active`、实体与场景修订号。核对[原始记录](ui16-camera.zip)时区分控件树截图与 `camera/disable`、`camera/enable` 两组实窗截图。
 
 ## 刚体与碰撞范围
 

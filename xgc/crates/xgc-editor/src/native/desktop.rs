@@ -1,5 +1,6 @@
 //! 正式入口。每个进程维护一份编辑状态、个人布局和共享设备。
 mod bar;
+mod camera;
 mod game_display;
 mod game_input;
 mod panels;

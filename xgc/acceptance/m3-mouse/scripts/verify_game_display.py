@@ -26,6 +26,14 @@ def exercise(hwnd, folder, wait, click, frame, post):
 
     def option(x, i, name=None):
         click(left + x, 86)
+        if name == "devices":
+            # 只点击一次。等八行菜单都画出来再采集，避免把上一帧 Fit 当成菜单。
+            def presented():
+                im = frame()
+                colors = [im.getpixel((left + 174, 113 + 26 * row)) for row in range(8)]
+                return colors == [(37, 76, 117)] + [(39, 44, 53)] * 7
+
+            wait(presented, "八档画幅菜单")
         if name:
             menu = capture(name)
         click(left + x, 113 + 26 * i)
@@ -78,6 +86,7 @@ def exercise(hwnd, folder, wait, click, frame, post):
         assert zoom.crop((left + 80, 104, right, bottom - 40)).tobytes() == pan.crop(
             (left, 144, right - 80, bottom)).tobytes(), "平移改变像素"
         option(222, 0)
+        wait(lambda: not changed(fit, frame().convert("RGB"), game), "缩放、平移后恢复 Fit")
         devices = option(43, 7, "devices")
         diff = changed(fit, devices, (left + 4, 103, left + 165, 299))
         assert diff and diff[3] - diff[1] > 144, "Game 缺少八档画幅选择"

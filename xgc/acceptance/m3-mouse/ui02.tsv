@@ -480,14 +480,14 @@ Profiler	分支新增	UI23	阻止在工程中建立归档目录	归档输出路�
 Profiler	分支新增	UI23	打开失败后保留来源视图	归档选择和原视图	失败不丢当前帧	app::stats::archive::tests::profile_archive_open_preserves_originating_view_after_failure	UI23 待接新入口	待 Core 交接后复验
 Profiler	分支新增	UI23	拒绝越界、缺帧与重编号报告	S6 时钟、帧号和测量界限	显式缺测保留原位	app::stats::display::tests::profile_display_rejects_crossed_bounds_incomplete_or_renumbered_samples	UI23 待接新入口	profiler::display::tests::profile_display_rejects_crossed_bounds_incomplete_or_renumbered_samples，待验新入口
 Profiler	分支新增	UI23	缩放后仍能看到选中帧	起止范围和选中序号	到达首尾或重置不越界	app::stats::timeline::tests::profile_range_zoom_keeps_selection_and_resets_at_edges	UI23 待接新入口	profiler::display::tests::profile_range_zoom_keeps_selection_and_resets_at_edges，待验新入口
-Camera Preview	原有	UI16	四种画幅的取景边缘与游戏相机逐像素一致	相机投影、选中对象与游戏图像	更换机位后可撤销，不激活预览机位	app::camera_preview::tests::camera_preview_matches_game_edges_at_all_aspects	UI16 待接新入口	待验新入口
-Camera Preview	原有	UI16	拒绝无效镜头并指出原因	视角、近远裁剪面与重做栈	不自动修参数，不清重做	app::camera_preview::tests::invalid_lens_keeps_authored_parameters_and_redo	UI16 待接新入口	待验新入口
-Camera Preview	分支新增	UI16	只改环境光和灯光时刷新画面	环境、修订号和取景纹理	还原照明后还原取景	app::camera_preview::tests::light_check_lighting_invalidates_camera_picture_without_entity_edit	UI16 待接新入口	待新入口复验仅改变灯光的取景刷新
-Camera Preview	原有	UI16	锁定或切换到关闭的相机	取景目标和实际活动相机	停止后返回选择且不改活动性	app::camera_preview::tests::pinning_or_switching_to_a_disabled_camera_never_activates_it	UI16 待接新入口	待验新入口
-Camera Preview	原有	UI16	三档核对相机画中画与视锥	画面、画幅与机位	只读预览不改工程	app::hierarchy_tests::camera::camera_framing_at_three_widths	UI16 待接新入口	待验新入口
-Inspector	原有	UI16	标示实际用于游戏的相机	活动相机及选择	查看其他相机不改变游戏视角	app::hierarchy_tests::camera::camera_inspector_identifies_the_effective_game_camera	UI16 待接新入口	待验新入口
-Camera Preview	原有	UI16	无效镜头不得显示其他机位的画面	目标编号与取景错误	修复后恢复当前镜头	app::hierarchy_tests::camera::invalid_camera_never_claims_to_show_another_view	UI16 待接新入口	待验新入口
-Camera Preview	原有	UI16	显示选中相机的取景范围	编辑机位和游戏投影	关闭取景后保留两个机位	app::hierarchy_tests::camera::selected_camera_exposes_framing_without_moving_the_editor_or_game	UI16 待接新入口	待验新入口
+Camera Preview	原有	UI16	四种画幅的取景边缘与游戏相机逐像素一致	相机投影、选中对象与游戏图像	更换机位后可撤销，不激活预览机位	app::camera_preview::tests::camera_preview_matches_game_edges_at_all_aspects	Scene 取景画幅与游戏相机对照	native::desktop::camera::tests::camera_preview_matches_game_edges_at_all_aspects
+Camera Preview	原有	UI16	拒绝无效镜头并指出原因	视角、近远裁剪面与重做栈	不自动修参数，不清重做	app::camera_preview::tests::invalid_lens_keeps_authored_parameters_and_redo	镜头参数校验与撤销	native::desktop::camera::tests::lens_errors_leave_the_draft_and_redo_intact
+Camera Preview	分支新增	UI16	只改环境光和灯光时刷新画面	环境、修订号和取景纹理	还原照明后还原取景	app::camera_preview::tests::light_check_lighting_invalidates_camera_picture_without_entity_edit	Scene 环境变化刷新取景	native::desktop::camera::tests::lighting_invalidates_camera_picture_without_entity_edit
+Camera Preview	原有	UI16	锁定或切换到关闭的相机	取景目标和实际活动相机	停止后返回选择且不改活动性	app::camera_preview::tests::pinning_or_switching_to_a_disabled_camera_never_activates_it	固定非活动机位、停止与移除相机	native::desktop::camera::tests::inactive_camera_follows_selection_without_taking_the_game_view
+Camera Preview	原有	UI16	三档核对相机画中画与视锥	画面、画幅与机位	只读预览不改工程	app::hierarchy_tests::camera::camera_framing_at_three_widths	Scene 画中画与 Show Frustum	native::desktop::shot::camera::camera_framing_at_three_widths，verify_camera.py
+Inspector	原有	UI16	标示实际用于游戏的相机	活动相机及选择	查看其他相机不改变游戏视角	app::hierarchy_tests::camera::camera_inspector_identifies_the_effective_game_camera	Inspector 相机状态与 Active	native::desktop::camera::tests::inspector_status_reports_the_actual_camera_and_inactive_targets，verify_camera.py
+Camera Preview	原有	UI16	无效镜头不得显示其他机位的画面	目标编号与取景错误	修复后恢复当前镜头	app::hierarchy_tests::camera::invalid_camera_never_claims_to_show_another_view	预览错误提示与恢复	native::desktop::camera::tests::invalid_camera_clears_pixels_and_recovers_after_undo
+Camera Preview	原有	UI16	显示选中相机的取景范围	编辑机位和游戏投影	关闭取景后保留两个机位	app::hierarchy_tests::camera::selected_camera_exposes_framing_without_moving_the_editor_or_game	Show Frustum、关闭与重开预览	native::desktop::shot::camera::camera_framing_at_three_widths，verify_camera.py
 Game	分支新增	UI16	改变游戏视图与场景的上下和左右关系	双视口位置及目标	不改变创作对象或模拟状态	app::hierarchy_tests::edges::dock_edges_game_above_and_left_follow_the_dragged_title	UI16 待接新入口	待 UI13 和 UI16 复验拖动、焦点和画面
 Game	分支新增	UI16	在同组、横排和竖排之间移动	视口组织与活动项	可返回同组，不丢焦点归属	app::hierarchy_tests::edges::dock_edges_game_drag_tabs_side_and_vertical_split	UI16 待接新入口	待 UI13 和 UI16 复验拖动、焦点和画面
 Game	分支新增	UI16	三档改变视口组织后核对图像和焦点	游戏纹理、场景输入和游戏焦点	切回不沿用已释放的输入	app::hierarchy_tests::edges::dock_edges_game_pixels_and_focus_after_dragging_titles	UI16 待接新入口	待 UI13 和 UI16 复验拖动、焦点和画面

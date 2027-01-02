@@ -368,7 +368,17 @@ impl Builder<'_> {
         let caption = if !readonly && f.asset.is_none() && values::quoted(v) {
             format!("{title} (JSON)")
         } else if let Some(unit) = &f.unit {
-            format!("{title} ({unit})")
+            // 字段名可能已经携带单位，窄栏不重复显示，字段路径保持原样。
+            let stem = title
+                .strip_suffix(unit)
+                .and_then(|s| s.strip_suffix(' '))
+                .unwrap_or(title);
+            let stem = match stem {
+                "Fov y" => "FOV Y",
+                "Fov x" => "FOV X",
+                _ => stem,
+            };
+            format!("{stem} ({unit})")
         } else {
             title.into()
         };
