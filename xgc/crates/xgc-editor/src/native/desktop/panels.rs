@@ -1,4 +1,7 @@
 //! 文档持有实际场景，工作区持有面板实例，原生窗口只负责显示所在的正文。
+#[cfg(test)]
+mod first_frame;
+
 use super::*;
 use crate::{hud_ops, native::Viewport, properties::inspector::Inspector};
 use std::collections::HashMap;

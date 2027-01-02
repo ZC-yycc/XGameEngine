@@ -74,35 +74,7 @@ pub fn shot(path: Option<PathBuf>, size: [u32; 2], output: &Path) -> Result<(), 
         return Err("Image exceeds the device limits. Choose a smaller size.".into());
     }
     let fonts = fonts::install(fonts::Sources::WithSystem)?;
-    let mut controls = ControlPainter::new(&fonts);
-    let mut tree = Tree::new();
-    let mut bar = Bar::mount(&mut tree, &state, None)?;
-    let root = tree.root();
-    let mut dock = Dock::mount(&mut tree, root, MAIN)?;
-    bar.footer(&mut tree)?;
-    let mut workspace = Workspace::new(|_, _| Panel::default());
-    let mut measure = |s: &str, h| fonts.measure(s, h);
-    tree.layout(size, 1., Default::default(), &mut measure)?;
-    dock.sync(&mut tree, &mut workspace, &mut measure, |_, _| true)?;
-    let mut scene = Document::new(state, gpu)?;
-    let mut painter = Painter::new(scene.gpu.device());
-    scene.prepare(
-        &mut tree,
-        &dock,
-        &mut workspace,
-        &fonts,
-        Some(&mut bar),
-        &painter,
-    )?;
-    let list = scene.draw(
-        &mut controls,
-        &mut tree,
-        &dock,
-        &workspace,
-        Some(&bar),
-        &painter,
-    )?;
-    let (rgba, _) = native::capture(&scene.gpu, &mut painter, &list)?;
+    let rgba = Snapshot::new(state, gpu, &fonts, size)?.rgba()?;
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(png::ColorType::Rgba);
@@ -112,4 +84,80 @@ pub fn shot(path: Option<PathBuf>, size: [u32; 2], output: &Path) -> Result<(), 
     writer.finish().map_err(|e| e.to_string())?;
     xgc_store::write_atomic(&file, &bytes)
         .map_err(|_| "Cannot write the screenshot. Check the output folder.".into())
+}
+
+/// 仅用于显式截图。保留正式文档、面板和纹理，取证时可在同一场景上重绘。
+pub(super) struct Snapshot<'a> {
+    pub(super) doc: Document,
+    fonts: &'a Fonts,
+    tree: Tree,
+    bar: Bar,
+    dock: Dock,
+    workspace: Workspace<Panel>,
+    painter: Painter,
+    controls: ControlPainter<'a>,
+}
+
+impl<'a> Snapshot<'a> {
+    pub(super) fn new(
+        state: EditorState,
+        gpu: GpuContext,
+        fonts: &'a Fonts,
+        size: [u32; 2],
+    ) -> Result<Self, String> {
+        let mut tree = Tree::new();
+        let mut bar = Bar::mount(&mut tree, &state, None)?;
+        let root = tree.root();
+        let mut dock = Dock::mount(&mut tree, root, MAIN)?;
+        bar.footer(&mut tree)?;
+        let mut workspace = Workspace::new(|_, _| Panel::default());
+        let mut measure = |s: &str, h| fonts.measure(s, h);
+        tree.layout(size, 1., Default::default(), &mut measure)?;
+        dock.sync(&mut tree, &mut workspace, &mut measure, |_, _| true)?;
+        let doc = Document::new(state, gpu)?;
+        let painter = Painter::new(doc.gpu.device());
+
+        Ok(Self {
+            doc,
+            fonts,
+            tree,
+            bar,
+            dock,
+            workspace,
+            painter,
+            controls: ControlPainter::new(fonts),
+        })
+    }
+
+    pub(super) fn rgba(&mut self) -> Result<Vec<u8>, String> {
+        self.doc.prepare(
+            &mut self.tree,
+            &self.dock,
+            &mut self.workspace,
+            self.fonts,
+            Some(&mut self.bar),
+            &self.painter,
+        )?;
+        let list = self.doc.draw(
+            &mut self.controls,
+            &mut self.tree,
+            &self.dock,
+            &self.workspace,
+            Some(&self.bar),
+            &self.painter,
+        )?;
+        let (rgba, _) = native::capture(&self.doc.gpu, &mut self.painter, &list)?;
+        Ok(rgba)
+    }
+
+    #[cfg(test)]
+    pub(super) fn scene_area(&self) -> xgc_ui::layout::Pixels {
+        let scene = self
+            .workspace
+            .registered()
+            .find(|id| id.kind() == Kind::Scene)
+            .unwrap();
+        let body = self.dock.body(scene).unwrap();
+        self.tree.geometry(body).unwrap().visible
+    }
 }

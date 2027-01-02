@@ -48,20 +48,29 @@ def run(exe, root, project, restart):
             time.sleep(0.04)
         raise RuntimeError(f"未出现 {title}，返回 {proc.poll()}\n{path.read_text(encoding='utf8', errors='replace')}")
 
-    def send(message, wparam=0, lparam=0, *, pause=True):
+    def post(*messages):
         if proc.poll() is not None or owner(hwnd) != proc.pid:
             raise RuntimeError("编辑器窗口归属改变")
-        if not user.PostMessageW(hwnd, message, wparam, lparam):
-            raise ct.WinError(ct.get_last_error())
-        if pause and message not in (0x200, 0x201):
-            time.sleep(0.09)
+        for message, wparam, lparam in messages:
+            if not user.PostMessageW(hwnd, message, wparam, lparam):
+                raise ct.WinError(ct.get_last_error())
+
+    def send(message, wparam=0, lparam=0):
+        post((message, wparam, lparam))
+        time.sleep(0.09)
+
+    def press(pos):
+        return (0x200, 0, pos), (0x201, 1, pos)
+
+    def release(pos):
+        # 桌面鼠标未跟随合成输入，系统可能已经报告离窗。松手事件不携带坐标，
+        # 必须先报告当前落点。按键只发一次。
+        return (0x200, 1, pos), (0x202, 0, pos)
 
     def click(x, y):
-        # 连续投递移动、按下和抬起，避免捕获后桌面指针的回报插入合成点击。
         pos = round(y * scale) << 16 | round(x * scale)
-        send(0x200, 0, pos)
-        send(0x201, 1, pos)
-        send(0x202, 0, pos)
+        post(*press(pos), *release(pos))
+        time.sleep(0.09)
 
     def key(code):
         payload = (user.MapVirtualKeyW(code, 0) << 16) | 1
@@ -114,25 +123,36 @@ def run(exe, root, project, restart):
             im.save(root / f"{name}.png")
             return im
 
-        def drag(*, pause=True):
+        field = (1045, 205, 1090, 219)
+
+        def drag(previous, *, switch=False):
             start, end = (211 << 16) | 1090, (211 << 16) | 1110
-            send(0x200, 0, start)
-            send(0x201, 1, start)
-            send(0x200, 1, end)
-            send(0x202, 0, end, pause=pause)
+            value = previous.crop(field).tobytes()
+            post(*press(start), (0x200, 1, end))
+            # 先核实按住时出现预览，区分没有开始拖动和松手后丢失修改。
+            wait(lambda: frame().crop(field).tobytes() != value, "X 拖动预览")
+            if switch:
+                game = (54 << 16) | 354
+                post(*release(end), *press(game), *release(game))
+            else:
+                post(*release(end))
 
         capture("ready")
         click(48, 19)
         capture("picker")
         key(27)
-        capture("dismissed")
-        drag()
-        capture("changed")
+        original = capture("dismissed")
+        drag(original)
+        edited = capture("changed")
+        assert edited.crop(field).tobytes() != original.crop(field).tobytes(), "首次拖动未改变 X"
         click(354, 54)
         capture("game")
         click(281, 54)
-        capture("scene")
+        view = capture("scene")
+        prompt = (990, 692, 1276, 717)
+        status = view.crop(prompt).tobytes()
         send(0x10)
+        wait(lambda: frame().crop(prompt).tobytes() != status, "关闭确认按钮")
         capture("dirty")
         click(1045, 705)
         click(1052, 18)
@@ -157,10 +177,8 @@ def run(exe, root, project, restart):
         click(48, 19)
         wait(lambda: frame().getpixel((277, 72)) == (22, 26, 32), "面板检索")
         key(27)
-        drag(pause=False)
-        click(354, 54)
+        drag(saved, switch=True)
         rapid = capture("rapid")
-        field = (1045, 205, 1090, 219)
         value = saved.crop(field).tobytes()
         changed = rapid.crop(field).tobytes() != value
         game = rapid.getpixel((390, 42)) == (37, 76, 117)
