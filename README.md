@@ -1,6 +1,6 @@
 # XGame Core（XGC）
 
-> **Editor 迁移分支**　当前只有只读命令 `xgc-editor --headless [PATH]`。下表的图形操作与整包启动均待复验。请勿把本分支作为发行版本使用。进度见[编辑器台账](ROADMAP.md#编辑器-ui-框架重构)。
+> **Editor 迁移分支**　用 `xgc-editor [PATH]` 打开编辑窗口，或按[入口说明](xgc/docs/user-guide.md#工作窗口)只读检查和截图。面板功能、试玩和整包启动仍在复验。请勿把本分支作为发行版本使用。进度见[编辑器台账](ROADMAP.md#编辑器-ui-框架重构)。
 
 > **体裁为使用指南。** 这个仓库的产品入口是 XGC。引擎工作区位于 [xgc](xgc/Cargo.toml)，示例项目位于 [projects/XGame](projects/XGame)。已验证范围和开放问题见[验收状态](ROADMAP.md#验收状态)。
 
@@ -37,7 +37,7 @@ if ($LASTEXITCODE) { throw '构建失败，请检查日志' }
 | 需要做什么 | 入口 |
 |---|---|
 | 玩示例游戏 | 双击 `dist\Games\XGame-Windows\XGame.exe`，保留同目录的 `XGame.xgpak` |
-| 查看随包项目 | 迁移期间 `Open-Editor.cmd` 暂不可用。使用本分支的 `xgc-editor --headless PATH` 检查副本 |
+| 查看随包项目 | 迁移期间 `Open-Editor.cmd` 暂不可用。用本分支的 `xgc-editor PATH` 查看准备好的工程副本 |
 | 检查项目 | `dist\XGC\xgc.exe check dist\XGC\projects\XGame` |
 | 连接 MCP | `dist\XGC\xgc.exe mcp --project dist\XGC\projects\XGame`，调用原生插件另需明确授权 |
 | 核对发布回执 | `dist\XGC\release.json`，记录程序、插件和回放结果 |

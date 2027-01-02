@@ -1,6 +1,6 @@
 # XGC 用户指南
 
-> **Editor 迁移分支**　本版只支持 `xgc-editor --headless [PATH]`。以下窗口、试玩、截图、授权和工具包启动步骤只描述待恢复的功能。新界面按创作任务设计，实测进度见[台账](../../ROADMAP.md#编辑器-ui-框架重构)。
+> **Editor 迁移分支**　[窗口和个人布局](#工作窗口)已接入。其余面板操作、试玩、插件授权和工具包启动按迁移计划逐项恢复。实测进度见[台账](../../ROADMAP.md#编辑器-ui-框架重构)。
 
 第一次使用 XGC 时，按 [§2.1](#21-一键构建与示例工程) 构建并打开 [XGame](../../projects/XGame/)。CLI 参数、协议与格式见[参考手册](reference.md)。下文命令默认从仓库根目录运行。
 
@@ -30,7 +30,7 @@ if ($LASTEXITCODE -ne 0) { throw 'XGC 构建失败' }
 
 构建成功后打开 `dist\XGC`。`Open-Editor.cmd` 暂不可用。`Play-XGame.cmd` 使用构建固定的插件授权启动 `package\` 里的游戏。目录还包含 `xgc-editor.exe`、`xgc-player.exe`、`xgc.exe`、`projects\XGame\` 和构建记录 `release.json`。后续构建会替换发布目录，需保留的修改请在源码项目中完成。签名发布可加 `-PublisherKey <仓库外私钥绝对路径>`，密钥和验签步骤见[发布者签名](#95-发布者签名)。
 
-**编辑源码项目**时先执行下面的命令。它只构建行为插件并在 `projects\XGame\` 生成可打开的工程。准备完毕后使用本工作分支的调试版执行只读检查。
+**编辑源码项目**时先执行下面的命令。它只构建行为插件并在 `projects\XGame\` 生成可打开的工程。准备完毕后先执行只读检查。
 
 ```powershell
 & '.\一键构建.cmd' -PrepareProject
@@ -95,25 +95,21 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 ## 5. 编辑器（`xgc-editor`）
 
 ```powershell
-# 只读检查准备好的源码项目
+# 不加路径时打开内置示例
+.\xgc\target\debug\xgc-editor.exe
+# 只读检查、截图和交互编辑分别启动
 .\xgc\target\debug\xgc-editor.exe --headless projects\XGame
+.\xgc\target\debug\xgc-editor.exe projects\XGame --ui-shot outputs\scene.png --ui-size 1440x900
+.\xgc\target\debug\xgc-editor.exe projects\XGame
 ```
 
-- 可传项目目录、`project.xgc` 或单个世界 JSON。不传路径时检查内置示例。必须明确指定 `--headless`，不能传插件授权。项目体检和类型目录分别使用 `xgc check` 和 `xgc schema`。
-- 编辑器 Play 与独立播放器使用同一份[运行时调度](reference.md)，物理、角色和脚本按相同顺序执行。
+路径可用项目目录、`project.xgc` 或单个世界 JSON。无头检查不打开窗口。截图使用默认布局，默认尺寸为 1280×720。请将 PNG 输出到工程之外。两种只读操作均不恢复编辑事务或读写个人布局。参数或打开失败返回 2。此入口暂不接受原生插件授权。项目体检和类型目录分别用 `xgc check` 和 `xgc schema`。
 
 ### 工作窗口
 
-在工具栏点 **Window** 打开窗口。默认停靠在底部。拖分隔线调整大小，点页签切换，仍可在上方选对象、编辑或撤销。
+在 **Hierarchy** 选中对象，展开 **Inspector** 中的 **Core / Transform**。拖动数值框调整位置，松手提交。用 **Undo**、**Redo** 撤销和重做。打开已有文件时点 **Save** 保存。主窗关闭时若还有修改，点 **Keep Editing** 继续编辑，或点 **Discard and Close** 放弃修改。内置示例没有保存路径。
 
-- 在 **Window** 的 **Arrange Panels** 表里找到 **Hierarchy**、**Inspector**、**Content Browser** 或 **Play Log**。点 **Right** 或 **Bottom** 把它移入对应的页签组。**Close** 关闭面板，**Home** 找回并放回默认位置。保存个人布局后，重启也会沿用位置和关闭状态。
-- **Dock Right** 把当前页签移到右侧，**Dock Bottom** 移回底部。两区可以各显示一个工具。把页签拖到另一个标题的左半边或右半边，蓝线指示松手后插入的位置。属性栏仍在默认位置时，右侧的 **Show Inspector** 可切回属性栏。窄于 1000 点时临时合并到底部，拉宽后恢复原分区。
-- 点 **Maximize**、双击当前页签或把指针停在工具内按 `Shift+Space` 放大。点 **Restore** 或在文本框外按 `Esc` 恢复。游戏继续模拟，画面隐藏时不收取游戏输入，顶栏仍可暂停、单步和停止。
-- **Hide** 暂时收起。在底栏点 **Play Log** 或 **Content Browser** 可切回所在页签并保留查询。面板留在原位时，底栏按钮会收起底部页签组。窄栏查看脚本时用 **Close Source** 回到原筛选。按 `F11` 最大化视口，再按一次或点 **Restore   F11** 恢复。
-- 宽度达到 1200 点时可以同时打开 **Content Browser** 和 **Play Log**，拖动两者之间的分隔线调整宽度。查看日志详情时底部让给日志，关闭详情后恢复资源栏。
-- **Editor Preferences** 用搜索框查字段或分类，例如输入 `snap`。查看[场景工具偏好](#场景工具偏好)和[个人布局](#个人布局)。
-- **Project Settings** 可[编辑工程名、画面、输入、物理层和资源位置](#工程设置)。点 **Open Scene List** 可编辑启动场景和构建顺序。
-- **Close** 关闭当前页签。场景列表、工程设置或构建配置有修改时，先保存或点 **Cancel** 明确丢弃。切换、拖动和收起窗口保留草稿，退出、另存工程或切工程前会回到待处理的页签。
+点 **Window** 搜索面板。可拖动页签停靠或移出一扇独立窗口，拖动分隔线调整大小。切换 **Scene** 和 **Game** 保留当前编辑内容。窗口位置见[个人布局](#个人布局)。尚未接入的工具会显示不可用提示。
 
 ### 工程设置
 
@@ -140,14 +136,11 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 
 ### 个人布局
 
-从 **Window** 或 **Editor Preferences → Layout** 切换布局。
+从主窗的 **Layout** 切换布局。
 
-- **Level Layout** 把 Hierarchy 和 Inspector 合并到右侧，底部显示工程资源，为 Scene 留出更多宽度。选中对象后点右侧 **Inspector** 切换到属性，点 **Hierarchy** 回到层级。
-- **Debug Layout** 同时打开 Scene、Game 和 Play Log。有工程且空间足够时，左下角同时显示资源。**Reset Layout** 回到默认分区。切换预设和重置只影响当前窗口。用 **Window** 找回收起的场景列表或构建任务。
-- **Columns Layout** 在宽度达到 1740 点时从左到右排列 Scene 与 Game、Hierarchy 与 Play Log、资源、Inspector。可分别拖动列间边界及日志上边界。缩窄、查看日志详情或打开其他停靠工具时会暂时让出空间。拉宽、关闭详情或收起工具即可返回。用 **Save Layout** 保留此次安排。
-- **Save Layout** 用当前分区替换本机保存的一份布局。下次启动自动应用。要永久恢复默认，依次点 **Reset Layout** 和 **Save Layout**。点 **Restore Layout** 放弃本次布局调整，取回已保存的分区。
-- 保存内容包括面板尺寸、底部和右侧各自的页签顺序及活动项、Scene 与 Game 的分隔比例和活动视图。窗口缩小时尺寸会受限。没有打开工程时，工程专用页签不会打开。最大化、搜索内容、未提交的输入和运行进度不写入布局。此前单组页签的布局文件需重新保存。
-- 无法读取时查看底栏。手动恢复失败保留当前布局，启动失败使用默认分区。重新保存可替换损坏的个人配置。只读截图不读写个人布局。
+- **Debug Layout** 同时显示 Scene 与 Game。**Reset Layout** 回到默认分区。预设只改变本次会话。
+- **Save Layout** 在本机保存当前分区、活动页签与窗口位置，下次打开自动应用。点 **Load Layout** 取回已保存的布局。要永久恢复默认，依次点 **Reset Layout** 和 **Save Layout**。
+- 布局不保存场景修改和输入草稿。加载失败时查看底栏。手动加载失败会保留现场，启动失败使用默认布局。再次保存可替换损坏的个人配置。
 
 ### Scene 与 Game
 

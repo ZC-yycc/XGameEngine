@@ -131,6 +131,11 @@ impl Inspector {
             _ => None,
         })
     }
+    /// 窗口调整和截图只需重新排版，不消费任何字段事件。
+    pub(crate) fn layout(&mut self, t: &mut Tree) -> Result<(), String> {
+        self.form.layout(t, &self.model)
+    }
+
     /// 返回本批是否实际修改目标。调整方法参数只改本地草稿。
     pub fn sync(
         &mut self,
@@ -139,7 +144,7 @@ impl Inspector {
     ) -> Result<bool, String> {
         let events = std::mem::take(&mut *self.form.events.borrow_mut());
         input::scrolling(t, self.form.root, &events)?;
-        self.form.layout(t, &self.model)?;
+        self.layout(t)?;
         if events.is_empty() && self.model.follow(t, self.host) {
             self.form.update_chain(t, self.ancestors())?;
         }

@@ -3167,6 +3167,7 @@ name = "xgc-editor"
 version = "0.1.0"
 dependencies = [
  "object",
+ "png",
  "serde",
  "serde_json",
  "wgpu",

@@ -39,6 +39,22 @@ fn inspect_native_project_without_touching_files_or_creating_preferences() {
         })
     };
     let before = snapshot();
+    for base in [root.clone(), root.join("scenes"), root.join("new/child")] {
+        let target = base.join("capture.png");
+        let out = run(&tmp.0)
+            .arg(&root)
+            .arg("--ui-shot")
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("outside the project"));
+        assert!(!target.exists() && !lock.exists());
+        assert!(!root.join("new").exists());
+        assert_eq!(snapshot(), before);
+    }
     for path in [
         root.clone(),
         root.join("project.xgc"),
@@ -64,10 +80,20 @@ fn inspect_native_project_without_touching_files_or_creating_preferences() {
 fn invalid_requests_fail_before_writing_output() {
     let tmp = Scratch::new();
     for args in [
-        &[][..],
+        &["--unknown"][..],
         &["missing"],
         &["--headless", "missing"],
-        &["--ui-shot", "out.png", "--ui-size", "1440x900"],
+        &[
+            "--headless",
+            "--ui-shot",
+            "out.png",
+            "--ui-size",
+            "1440x900",
+        ],
+        &["--ui-shot", "out.png", "--ui-size", "0x900"],
+        &["--ui-shot", "out.json"],
+        &["--ui-shot", "out.png", "missing"],
+        &["--ui-shot", "out.png", "--ui-size", "4294967295x900"],
         &["--headless", "--trust-native-plugin", "invalid"],
     ] {
         let out = run(&tmp.0).args(args).output().unwrap();

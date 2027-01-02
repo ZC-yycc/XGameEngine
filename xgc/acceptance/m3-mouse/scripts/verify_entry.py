@@ -1,0 +1,203 @@
+"""从正式入口验证原生窗口、个人布局命令与安全退出，只投递到自己的进程。"""
+import argparse
+import json
+import os
+import shutil
+from pathlib import Path
+import subprocess
+import time
+from PIL import ImageGrab
+from verify_input import callback, ct, owner, user, win
+
+user.IsWindowVisible.argtypes = [win.HWND]
+user.GetDpiForWindow.argtypes = [win.HWND]
+
+
+def find(pid):
+    result = {}
+
+    @callback
+    def visit(hwnd, unused):
+        if owner(hwnd) == pid and user.IsWindowVisible(hwnd):
+            text = ct.create_unicode_buffer(128)
+            if user.GetWindowTextW(hwnd, text, len(text)):
+                result[text.value] = hwnd
+        return True
+
+    if not user.EnumWindows(visit, 0):
+        raise ct.WinError(ct.get_last_error())
+    return result
+
+
+def run(exe, root, project, restart):
+    layout = root / "XGC/Editor/layout.json"
+    mode = "restart" if restart else "launch"
+    path = root / f"{mode}.log"
+    command = [str(exe)] + ([str(project)] if project else [])
+    env = dict(os.environ, LOCALAPPDATA=str(root), APPDATA=str(root),
+               XDG_STATE_HOME=str(root), TEMP=str(root), TMP=str(root))
+    with path.open("xb") as stream:
+        proc = subprocess.Popen(command, cwd=root, env=env, stdout=stream,
+                                stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def wait(test, title):
+        limit = time.monotonic() + 25
+        while time.monotonic() < limit and proc.poll() is None:
+            if result := test():
+                return result
+            time.sleep(0.04)
+        raise RuntimeError(f"未出现 {title}，返回 {proc.poll()}\n{path.read_text(encoding='utf8', errors='replace')}")
+
+    def send(message, wparam=0, lparam=0):
+        if proc.poll() is not None or owner(hwnd) != proc.pid:
+            raise RuntimeError("编辑器窗口归属改变")
+        if not user.PostMessageW(hwnd, message, wparam, lparam):
+            raise ct.WinError(ct.get_last_error())
+        if message != 0x200 and message != 0x201:
+            time.sleep(0.09)
+
+    def click(x, y):
+        # 连续投递移动、按下和抬起，避免捕获后桌面指针的回报插入合成点击。
+        pos = round(y * scale) << 16 | round(x * scale)
+        send(0x200, 0, pos)
+        send(0x201, 1, pos)
+        send(0x202, 0, pos)
+
+    def key(code):
+        payload = (user.MapVirtualKeyW(code, 0) << 16) | 1
+        send(0x100, code, payload)
+        send(0x101, code, payload | 0xC0000000)
+
+    def frame():
+        if proc.poll() is not None or owner(hwnd) != proc.pid:
+            raise RuntimeError("编辑器已退出")
+        return ImageGrab.grab(window=hwnd)
+
+    def menu():
+        # 核对菜单右侧四个空白位置。未弹出时不能把同色的 Scene 页签当作菜单。
+        im = frame()
+        column = [im.getpixel((round(277 * scale), round((45 + 26 * i) * scale)))
+                  for i in range(4)]
+        active = (37, 76, 117)
+        if column.count(active) == 1 and column.count((39, 44, 53)) == 3:
+            return column.index(active)
+        return None
+
+    def choose(index):
+        click(157, 19)
+        wait(lambda: menu() is not None, "Layout 菜单展开")
+        key(0x24)
+        for _ in range(index):
+            key(0x28)
+        wait(lambda: menu() == index, f"菜单选中第 {index+1} 项")
+        key(13)
+        wait(lambda: menu() is None, "Layout 菜单关闭")
+
+    def save():
+        # 存储层对相同字节跳过替换。移开本次测试已有的个人文件，要求窗口重新写出内存布局。
+        if layout.exists():
+            number = len(list(root.glob("before-*.json")))
+            layout.rename(root / f"before-{mode}-{number}.json")
+        choose(0)
+        wait(layout.is_file, "布局写入")
+        return json.loads(layout.read_bytes())
+
+    def edit():
+        # 固定的 XGame 验收工程。只对新建的副本操作，采集自己窗口的客户区。
+        scene = project / "scenes/showcase.json"
+        before = scene.read_bytes()
+
+        def capture(name):
+            time.sleep(0.35)
+            im = frame()
+            assert im.size == (1280, 720) and scale == 1, "此组坐标需要 1280×720 的 96 DPI 客户区"
+            im.save(root / f"{name}.png")
+
+        capture("ready")
+        click(48, 19)
+        capture("picker")
+        key(27)
+        capture("dismissed")
+        start, end = (211 << 16) | 1090, (211 << 16) | 1110
+        send(0x200, 0, start)
+        send(0x201, 1, start)
+        send(0x200, 1, end)
+        send(0x202, 0, end)
+        capture("changed")
+        click(354, 54)
+        capture("game")
+        click(281, 54)
+        capture("scene")
+        send(0x10)
+        capture("dirty")
+        click(1045, 705)
+        click(1052, 18)
+        capture("undo")
+        click(1150, 18)
+        capture("redo")
+        assert before == scene.read_bytes(), "保存之前写入场景"
+        click(1241, 18)
+        wait(lambda: scene.read_bytes() != before, "保存场景")
+        capture("saved")
+        data = json.loads(scene.read_bytes())["payload"]
+        assert data["revision"] == 1 and len(data["entities"]) == 24
+        changed = [e for e in data["entities"] if e["revision"]]
+        assert len(changed) == 1 and changed[0]["id"] == "12" and changed[0]["revision"] == 1
+        fields = next(c["fields"] for c in changed[0]["components"] if c["component"] == 257)
+        x, y, z = dict(fields)["position"]["value"]
+        assert abs(x - 0.2) < 1e-7 and y == -0.5 and z == 0
+        print(f"entity=12 revision=1 position={x},{y},{z}")
+
+    try:
+        hwnd = wait(lambda: find(proc.pid).get("XGC Editor"), "主窗口")
+        scale = user.GetDpiForWindow(hwnd) / 96
+        wait(lambda: frame().getpixel((round(112 * scale), round(2 * scale))) == (31, 35, 42),
+             "首次呈现工具栏")
+        if project:
+            edit()
+        elif restart:
+            before = json.loads(layout.read_bytes())
+            reopened = save()
+            assert reopened == before, "退出再打开后个人布局不同"
+        else:
+            assert not layout.exists(), "启动写入了布局"
+            default = save()
+            choose(3)
+            debug = save()
+            assert debug != default, "调试预设未生效"
+            choose(2)
+            choose(1)
+            time.sleep(0.4)
+            loaded = save()
+            assert loaded == debug, "加载没有恢复保存的预设"
+        send(0x10)
+        code = proc.wait(timeout=15)
+        if code:
+            raise RuntimeError(f"编辑器返回 {code}")
+        print(f"{mode} dpi={round(scale*96)} layout={layout.is_file()} exit={code}")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("out", type=Path, help="新建的独立临时目录")
+    parser.add_argument("--showcase", type=Path, help="从准备好的 XGame 生成专用编辑副本")
+    args = parser.parse_args()
+    folder = args.out.resolve()
+    if args.showcase:
+        source = args.showcase.resolve(strict=True)
+        if folder.is_relative_to(source) or not (source / "project.xgc").is_file():
+            raise ValueError("请使用独立输出和已初始化的 XGame")
+    folder.mkdir()
+    user.SetThreadDpiAwarenessContext(-4)
+    exe = args.exe.resolve(strict=True)
+    if args.showcase:
+        copy = shutil.copytree(source, folder / "XGame")
+        run(exe, folder, copy, False)
+    else:
+        for again in (False, True):
+            run(exe, folder, None, again)
