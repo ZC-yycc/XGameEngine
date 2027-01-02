@@ -292,6 +292,150 @@ fn changing_sun_keeps_offscreen_casters_and_equal_depth_order() {
 }
 
 #[test]
+fn mixed_camera_keeps_local_slots_and_offscreen_shadows() {
+    let _serial = GPU.lock().unwrap();
+    let Ok(gpu) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let small = target(&gpu, 64);
+    let large = target(&gpu, 192);
+    let sample = |full: bool, caster: bool| {
+        let mut world = World::new();
+        let eye = world.spawn((
+            GlobalTransform::default(),
+            Camera {
+                active: true,
+                fov_y_deg: 60.,
+                near: 0.1,
+                far: 40.,
+            },
+        ));
+        if full {
+            world.spawn((Velocity::default(),));
+        }
+        world.set_environment(SceneEnvironment {
+            ambient: [0.18; 3],
+            lights: vec![SceneLight {
+                casts_shadow: true,
+                shadow_resolution: 512,
+                ..SceneLight::directional("sun", [0.57, 0., -1.], [1.; 3], 1.0)
+            }],
+        });
+        let mut keys = Vec::new();
+        // 模型交错创建，两组各有不同的空洞与尾数，测试局部槽号与全局实体行的区别。
+        for i in 0..2051 {
+            let (position, scale, color) = match i {
+                0 => ([0., 0., -10.], [12., 12., 0.25], [1.; 4]),
+                32 => ([1.6, 0., -5.], [1.; 3], [1., 0., 0., 1.]),
+                64 => ([1.6, 0., -5.], [1.; 3], [0., 1., 0., 1.]),
+                97 => ([-1.6, 1., -5.], [1.; 3], [0., 0., 1., 1.]),
+                2049 => ([0., -1., -5.], [0.7; 3], [1., 1., 0., 1.]),
+                _ => ([80., 0., -5.], [0.1; 3], [1.; 4]),
+            };
+            keys.push(
+                world.spawn((
+                    GlobalTransform {
+                        position,
+                        scale,
+                        ..Default::default()
+                    },
+                    MeshRenderer {
+                        model: if i % 2 == 0 {
+                            "builtin://cube"
+                        } else {
+                            "builtin://cylinder"
+                        }
+                        .into(),
+                    },
+                    Material {
+                        base_color: color,
+                        ..Default::default()
+                    },
+                )),
+            );
+        }
+        // 一块完全位于相机左侧，仍能在可见墙面投影。
+        for i in (160..176).step_by(2) {
+            let tr = world.get_mut::<GlobalTransform>(keys[i]).unwrap();
+            tr.position = [if caster { -3.4 } else { -12. }, 0., -4.];
+            tr.scale = [1.; 3];
+        }
+        let mut renderer = Renderer::new(MeshCache::new("."));
+        renderer.set_sample_count(1);
+        let mut frames = vec![];
+        for (step, width) in [64, 192, 64, 64, 64, 64, 64].into_iter().enumerate() {
+            let texture = if width == 64 { &small } else { &large };
+            match step {
+                3 | 4 => {
+                    // 数量不变，整块换到另一处。模型、材质和实体顺序不变。
+                    let (show, hide) = if step == 3 { (129, 97) } else { (97, 129) };
+                    world
+                        .get_mut::<GlobalTransform>(keys[hide])
+                        .unwrap()
+                        .position[0] = 80.;
+                    world
+                        .get_mut::<GlobalTransform>(keys[show])
+                        .unwrap()
+                        .position[0] = -1.6;
+                }
+                5 => world.get_mut::<GlobalTransform>(eye).unwrap().position[0] = 200.,
+                6 => world.get_mut::<GlobalTransform>(eye).unwrap().position[0] = 0.,
+                _ => {}
+            }
+            renderer.begin_visibility_capture();
+            let stats = renderer
+                .render_game(&gpu, texture, &world, &Default::default())
+                .unwrap();
+            let capture = renderer.end_visibility_capture().unwrap().game.unwrap();
+            assert_eq!(stats.draws, keys.len());
+            assert_eq!(stats.directional_shadow_passes, 4);
+            assert_eq!(
+                capture.instances.iter().filter(|i| i.culled).count(),
+                stats.culled_instances
+            );
+            if full {
+                assert_eq!(stats.culled_instances, 0);
+            } else if step == 5 {
+                assert_eq!((stats.culled_instances, stats.draw_calls), (keys.len(), 0));
+            } else {
+                // 三个立方体块、一个圆柱块与模型末尾的单项，宽画面还会纳入左侧整块。
+                let kept = if width == 192 && caster { 41 } else { 33 };
+                assert_eq!(stats.culled_instances, keys.len() - kept, "第 {step} 步");
+                assert_eq!(capture.groups, 258);
+                assert!(capture.instances.iter().all(|i| i.group.is_some()));
+                assert_eq!(stats.draw_calls, 2);
+                let hidden = |i: usize| {
+                    capture
+                        .instances
+                        .iter()
+                        .find(|s| s.entity == world.entity(keys[i]).unwrap())
+                        .unwrap()
+                        .culled
+                };
+                assert_eq!(hidden(160), !caster || width == 64);
+                assert!(!hidden(2049));
+                assert_eq!(hidden(97), step == 3);
+                assert_eq!(hidden(129), step != 3);
+            }
+            frames.push(gpu.read_texture_rgba8(texture, width, 64).unwrap());
+        }
+        frames
+    };
+    let reference = sample(true, true);
+    let actual = sample(false, true);
+    for (index, (left, right)) in actual.iter().zip(&reference).enumerate() {
+        assert!(left == right, "第 {index} 步颜色与完整提交不同");
+    }
+    assert!(actual[0] == actual[2] && actual[2] == actual[4] && actual[4] == actual[6]);
+    assert!(actual[2] != actual[3]);
+    assert!(
+        actual[0] != sample(false, false)[0],
+        "视野外投射体应在墙面投影"
+    );
+}
+
+#[test]
 fn interleaved_shadow_meshes_keep_their_own_transforms() {
     let _serial = GPU.lock().unwrap();
     let Ok(gpu) = GpuContext::headless() else {

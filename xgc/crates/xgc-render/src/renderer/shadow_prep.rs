@@ -5,7 +5,7 @@
 //! 缓冲数、以及点光六面画了多少次，让回归能在同一台机器上直接观测"没有退化成
 //! 逐投射体建缓冲 / 点光阴影没接上"。
 
-use crate::camera::{invert, sub, translate_input, Mat4};
+use crate::camera::{invert, sub, translate_input};
 use crate::draw::DrawList;
 use crate::gpu::{GpuContext, GpuError};
 use crate::point_shadow::{self, PointShadow};
@@ -54,7 +54,7 @@ impl super::Renderer {
         context: &GpuContext,
         world: &World,
         list: &DrawList,
-        view_proj: Mat4,
+        cameras: super::CameraMatrices,
         camera_pos: [f32; 3],
         cascade_blend: f32,
     ) -> Result<PreparedShadows, GpuError> {
@@ -116,7 +116,7 @@ impl super::Renderer {
             if let Some(bounds) = bounds {
                 // 用相机相对坐标拟合，避免逆投影的远端切片随局部原点漂移。输出仍供邻域中的投射体使用。
                 let eye = camera_pos.map(f64::from);
-                if let Some(inverse) = invert(translate_input(view_proj, eye)) {
+                if let Some(inverse) = invert(translate_input(cameras.shadow, eye)) {
                     let anchor = world.origin().relative_to(xgc_world::WorldCell::ZERO);
                     let centered = crate::shot::Bounds {
                         min: sub(bounds.min, camera_pos),
@@ -179,6 +179,9 @@ impl super::Renderer {
                 });
             self.visibility
                 .shadows(context, cascades, rigid, self.markers.packing());
+            if let Some(rigid) = rigid {
+                self.visibility.mixed_camera(context, cameras.scene, &rigid);
+            }
         }
         let target = self
             .shadow

@@ -1,6 +1,6 @@
 //! 用海岸实窗同帧保存的矩阵回放筛选。只记录几何关系，不在计时帧内增加统计。
 use super::{
-    collect_spans, enclose, volume, Bounds, Layer, Mat4, RigidCasters, Volume, CASTER_GROUP,
+    collect_spans, enclose, volume, Bounds, Clip, Layer, Mat4, RigidCasters, Volume, CASTER_GROUP,
 };
 use std::{fs, path::PathBuf};
 

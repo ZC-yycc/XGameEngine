@@ -65,8 +65,8 @@ impl Visibility {
             .map(|(row, item)| InstanceVisibility {
                 entity: item.entity,
                 position: [item.transform[12], item.transform[13], item.transform[14]],
-                group: None,
-                culled: false,
+                group: self.camera_groups.get(row).copied(),
+                culled: self.camera_skips.get(row).is_some_and(|&k| k > 0),
                 shadow_culled: if stats.directional_shadow_passes == 0 {
                     0
                 } else {
@@ -102,7 +102,11 @@ impl Visibility {
         }
         let sample = ViewVisibility {
             instances,
-            groups: self.groups.len(),
+            groups: self
+                .camera_groups
+                .iter()
+                .max()
+                .map_or(self.groups.len(), |id| id + 1),
             shadow_passes: stats.directional_shadow_passes,
             culled: stats.culled_instances,
             shadow_culled: stats.culled_shadow_instances,

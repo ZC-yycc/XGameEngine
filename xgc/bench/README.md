@@ -1736,6 +1736,47 @@ Remove-Item Env:XGC_GRID_LAYOUT
 
 海岸固定交错布局、相机和四级投影负载。只有 `grid_bench` 使用 `XGC_GRID_EXTENT`，缺省 1280×720，1080p 在本机采用无边框窗口。以实际客户区、完整 RGBA 字节数和每级工作记录核对。不同分辨率分别对照本档的 4096² 参考，各档内部的 16 张图需逐字节一致。GPU 时间戳只用于定位瓶颈。正式长短测均关闭分段采集。
 
+## 转向海岸与多模型相机剔除
+
+[逐帧结果](evidence/turn-camera/) · [实测和取舍](../../Docs/决策记录.md#多模型相机剔除) · [回读工具](engines/coast_turn.py)
+
+两版都使用本节对应提交的 `grid_bench.rs`。基线 `grid-nr.exe` 的渲染库取 `fc9d959`，候选 `grid-ns.exe` 使用本次渲染库。按[同机互斥](../../tools/README.md#同机验证互斥)构建并各保留 Release 二进制。记录文件首行保存程序摘要。以下在仓库根独占 Measure 运行，`$dir` 使用新目录，`$a`、`$b` 分别指向基线与候选。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+$env:XGC_GRID_LAYOUT = 'turn'
+foreach ($n in 32768,24336) {
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/before-$n" --programs $a --device --count $n --surface $surface --extent 1920x1080
+    foreach ($exe in $a,$b) {
+        $name = [IO.Path]::GetFileNameWithoutExtension($exe)
+        python -B -X utf8 "$eng/coast_turn.py" "$dir/frames-$n-$name" $exe --count $n --surface $surface --extent 1920x1080
+    }
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/device-$n" --programs $a $b --device --count $n --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/pair-$n" $a $b --identical --surface-all --count $n --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/long-$n" $b --long --identical --count $n --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/long-$n/samples.jsonl" --reference "$dir/pair-$n/samples.jsonl"
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/reverse-$n" $b $a --identical --surface-all --count $n --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/prior-$n" $a --long --identical --count $n --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/prior-$n/samples.jsonl" --reference "$dir/reverse-$n/samples.jsonl"
+}
+$env:XGC_GRID_LAYOUT = 'interleaved'
+foreach ($n in 32768,24336) {
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/wide-$n" $a $b --identical --surface-all --count $n --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/window_shadows.py" "$dir/wide-long-$n" $b --long --identical --count $n --surface $surface --extent 1920x1080
+    python -B -X utf8 "$eng/coast_trace.py" "$dir/wide-long-$n/samples.jsonl" --reference "$dir/wide-$n/samples.jsonl"
+}
+Remove-Item Env:XGC_GRID_LAYOUT
+python -B -X utf8 "$eng/stability.py" "$dir/control-100000" $a $b --count 100000
+foreach ($n in 175000,200000,250000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/control-$n" $a $b --count $n --threads 8
+}
+# 首组 20 万体 P99 五轮都回退，另做五对换序并保留原版长测。
+python -B -X utf8 "$eng/stability.py" "$dir/return-200000" $b $a --count 200000 --threads 8
+```
+
+转向沿用交错海岸的物体分布、位姿、相机横移和投影。绕 Y 轴的角度按 240 个固定步余弦变化，左右各 40°。主通道按实例计剔除数，方向光另记各级合计绘制与剔除数。240 帧读回在预热 24 帧后开始，只输出图像和工作量，禁止写入正式 CSV。计时任务清除继承的读回开关。同版每个进程的预热、重合的运动帧和末尾 16 个回读位置必须对上。两版主通道允许剔除数不同，阴影工作量和每帧 RGBA 摘要必须相同。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

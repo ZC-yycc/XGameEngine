@@ -80,6 +80,11 @@ def verify_replay(short, long_run):
         overlap = steps[:frame_phases.WARM+100] + steps[-shots:]
         if any(r["shadow_work"] != overlap for r in trials):
             raise ValueError("长短测相同帧的投影绘制或剔除量不符")
+    if ref.get("layout") == "turn":
+        skipped = data[0]["camera_culled"]
+        window_shadows.check_camera(skipped, count, 6000)
+        if any(r["camera_culled"] != skipped[:frame_phases.WARM+100] + skipped[-shots:] for r in trials):
+            raise ValueError("长短测相同帧的主视角剔除量不符")
     before, after = captures[side], replay[side]
     keys = {f"{size}-{f}" for size in window_shadows.SIZES for f in window_shadows.PHASES}
     a, b = before["rgba_sha256"], after["rgba_sha256"]

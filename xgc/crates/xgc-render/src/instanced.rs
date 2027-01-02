@@ -296,6 +296,7 @@ pub(crate) struct InstancedRequest<'a> {
     /// 仅无姿态、单模型静态场景提供。键变化时必须重新写实例流。
     pub(crate) static_cache_key: Option<u64>,
     pub(crate) indices: &'a super::visibility::Indices,
+    pub(crate) camera_slots: &'a [std::ops::Range<u32>],
 }
 
 #[derive(Clone)]
@@ -549,10 +550,15 @@ impl RenderCache {
 
         request.markers.mark("upload");
         // 可见数不写入常驻分组，相机转回时仍须能取回全部实例。
-        for draw in &mut prepared {
-            draw.count = draw.count.min(request.indices.count);
-        }
-        prepared.retain(|draw| draw.count > 0);
+        let visible = |draw: &Prepared<'_>| {
+            if request.camera_slots.is_empty() {
+                return 0..draw.count.min(request.indices.count);
+            }
+            let slots = request.camera_slots[draw.slot].clone();
+            debug_assert!(slots.len() <= draw.count as usize && slots.end <= request.indices.count);
+            slots
+        };
+        prepared.retain(|draw| !visible(draw).is_empty());
         let mut encoder =
             context
                 .device()
@@ -603,9 +609,9 @@ impl RenderCache {
                 pass.set_bind_group(2, &mesh.texture_group, &[]);
                 if let Some(indices) = &mesh.index_buffer {
                     indices.bind(&mut pass);
-                    pass.draw_indexed(0..mesh.indices, 0, 0..draw.count);
+                    pass.draw_indexed(0..mesh.indices, 0, visible(draw));
                 } else {
-                    pass.draw(0..mesh.vertices, 0..draw.count);
+                    pass.draw(0..mesh.vertices, visible(draw));
                 }
             }
         }

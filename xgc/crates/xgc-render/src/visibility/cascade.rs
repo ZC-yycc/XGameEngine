@@ -1,4 +1,4 @@
-//! 方向光正交投影的分组判空。沿模型原顺序合并连续区间，只有内部存在空洞才写入索引。
+//! 相机与方向光各自筛选刚体，沿模型原顺序合并连续区间，只有内部存在空洞才写入索引。
 
 use super::{Bounds, Mat4};
 use std::ops::Range;
@@ -7,6 +7,7 @@ use std::ops::Range;
 pub(crate) const CASTER_GROUP: usize = 8;
 const _: () = assert!(crate::workers::CHUNK % CASTER_GROUP == 0);
 
+#[derive(Clone, Copy)]
 pub(crate) struct RigidCasters<'a> {
     pub(crate) scene: Bounds,
     pub(crate) groups: &'a [Vec<u32>],
@@ -65,13 +66,37 @@ impl Layer {
         &mut self,
         matrix: Mat4,
         rigid: &RigidCasters<'_>,
+        spans: &[Bounds],
+        capture: Option<&mut [usize]>,
+    ) {
+        if let Some(clip) = volume(matrix, rigid.scene) {
+            self.select(&clip, rigid, spans, capture);
+        }
+    }
+
+    pub(super) fn camera(
+        &mut self,
+        matrix: Mat4,
+        rigid: &RigidCasters<'_>,
+        spans: &[Bounds],
+        capture: Option<&mut [usize]>,
+    ) {
+        if matrix.iter().all(|x| x.is_finite()) {
+            self.select(&super::Frustum::new(matrix), rigid, spans, capture);
+        }
+    }
+
+    fn select<V: Clip>(
+        &mut self,
+        volume: &V,
+        rigid: &RigidCasters<'_>,
         mut spans: &[Bounds],
         mut capture: Option<&mut [usize]>,
     ) {
-        let Some(volume) = volume(matrix, rigid.scene) else {
-            return;
-        };
-        let Some(scene_mask) = volume.classify::<true>(&rigid.scene, ALL) else {
+        let Some(scene_mask) = volume.classify::<true>(&rigid.scene, V::MASK) else {
+            if V::LOCAL {
+                self.slots.resize(rigid.groups.len(), 0..0);
+            }
             self.clear_only = true;
             self.culled = rigid.groups.iter().map(Vec::len).sum();
             if let Some(counts) = capture {
@@ -85,13 +110,15 @@ impl Layer {
         for rows in rigid.groups {
             let (group, rest) = chunks.split_at(rows.len().div_ceil(CASTER_GROUP));
             chunks = rest;
+            // 投影矩阵共用一张表，主通道的实例数据则按模型分别绑定。
+            let base = if V::LOCAL { 0 } else { first };
             let begin = kept;
             let mut start = None;
             let mut visit = |offset: usize, count: usize, skip: bool| {
                 let len = count.min(rows.len() - offset);
                 if skip {
                     if let Some(a) = start.take() {
-                        self.runs.push(a..first + offset as u32);
+                        self.runs.push(a..base + offset as u32);
                     }
                     if let Some(counts) = capture.as_deref_mut() {
                         for &row in &rows[offset..offset + len] {
@@ -99,7 +126,7 @@ impl Layer {
                         }
                     }
                 } else {
-                    start.get_or_insert(first + offset as u32);
+                    start.get_or_insert(base + offset as u32);
                     kept += len as u32;
                 }
             };
@@ -129,10 +156,10 @@ impl Layer {
                 }
             }
             if let Some(a) = start {
-                self.runs.push(a..first + rows.len() as u32);
+                self.runs.push(a..base + rows.len() as u32);
             } else if kept == begin {
                 // 全空模型仍占据对应的批次序号。
-                self.runs.push(first..first);
+                self.runs.push(base..base);
             }
             self.slots.push(begin..kept);
             first += rows.len() as u32;
@@ -163,17 +190,26 @@ struct Volume {
     axes: [Axis; 3],
 }
 
-impl Volume {
+trait Clip {
+    const MASK: u16;
+    const LOCAL: bool;
+    fn classify<const COARSE: bool>(&self, bounds: &Bounds, mask: u16) -> Option<u16>;
+}
+
+impl Clip for super::Frustum {
+    const MASK: u16 = PLANES;
+    const LOCAL: bool = true;
+
     // None 表示严格分离。父盒完全落入的半空间或轴区间也包含全部子盒，
     // 仅将尚未证实的位传给下层。判外仍然逐盒使用原有的保守余量。
     fn classify<const COARSE: bool>(&self, bounds: &Bounds, mut mask: u16) -> Option<u16> {
         let mut planes = mask & PLANES;
         if planes != 0 {
-            let threshold = self.frustum.outside_threshold(bounds);
+            let threshold = self.outside_threshold(bounds);
             while planes != 0 {
                 let index = planes.trailing_zeros() as usize;
                 planes &= planes - 1;
-                let plane = &self.frustum.planes[index];
+                let plane = &self.planes[index];
                 if super::Frustum::support::<true>(plane, bounds) < threshold {
                     return None;
                 }
@@ -182,6 +218,16 @@ impl Volume {
                 }
             }
         }
+        Some(mask)
+    }
+}
+
+impl Clip for Volume {
+    const MASK: u16 = ALL;
+    const LOCAL: bool = false;
+
+    fn classify<const COARSE: bool>(&self, bounds: &Bounds, mask: u16) -> Option<u16> {
+        let mut mask = self.frustum.classify::<COARSE>(bounds, mask)?;
         let mut axes = mask >> 6;
         while axes != 0 {
             let index = axes.trailing_zeros() as usize;
@@ -207,8 +253,9 @@ impl Volume {
         }
         Some(mask)
     }
-
-    #[cfg(test)]
+}
+#[cfg(test)]
+impl Volume {
     fn disjoint(&self, bounds: &Bounds) -> bool {
         self.classify::<false>(bounds, ALL).is_none()
     }

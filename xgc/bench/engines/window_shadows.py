@@ -75,13 +75,16 @@ def surface_digest(path):
 
 def check_cascades(layout, steps, count, frames):
     """严格计入独立预热、采样和 16 帧回读的投射工作。所有有效层都必须画齐三个模型。"""
-    if layout not in ("coast", "terraces", "interleaved") or len(steps) != 24 + frames + 16:
+    if layout not in ("coast", "terraces", "interleaved", "turn") or len(steps) != 24 + frames + 16:
         raise ValueError("场景布局或投射帧数异常")
     for i, (draws, culled) in enumerate(steps):
         lit = i - (24 + frames) not in range(4, 8)
         if not lit:
             if draws or culled:
                 raise ValueError("关闭方向光投影后仍有投射工作")
+        elif layout == "turn":
+            if draws != 12 or not 0 <= culled <= 4 * (count + 1) - draws:
+                raise ValueError("转向时四级投影必须各有三种模型")
         elif layout in ("interleaved", "terraces"):
             # 远层保留全量。前三层每模型至少一项，连续平台还可核对已知的两种分组粒度。
             limit = 3 * (count + 1)
@@ -91,6 +94,12 @@ def check_cascades(layout, steps, count, frames):
                 raise ValueError("近中远投射体分组数量不符")
         elif draws not in (3, 6, 9, 12) or culled != (4 - draws//3) * (count+1):
             raise ValueError("级联绘制与实际剔除量不符")
+
+
+def check_camera(skipped, count, frames):
+    if (len(skipped) != 24 + frames + 16
+            or any(type(k) is not int or not 0 <= k <= count for k in skipped)):
+        raise ValueError("转向时主视角的剔除数或帧数不正确")
 
 
 def filter_pair(meta):
@@ -198,6 +207,10 @@ def _trials(folder, programs, count, identical, rounds, surface, long_run=False,
                         raise ValueError("未运行指定场景")
                     check_cascades(layout, steps, count, frames)
                     report["shadow_work"] = steps
+                    if layout == "turn":
+                        skipped = json.loads((batch / f"{key}.camera").read_text())
+                        check_camera(skipped, count, frames)
+                        report["camera_culled"] = skipped
                 if sample["draws"] != 3:
                     raise ValueError("主绘制次数不符")
                 shots = {f"{size}-{f}": digest(batch / f"{count}-{size}-{f}.rgba")

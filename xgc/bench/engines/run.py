@@ -70,7 +70,7 @@ def cpu_times(handle):
 
 
 def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoint_interval=None,
-        extent=DEFAULT_EXTENT):
+        extent=DEFAULT_EXTENT, turn_frames=False):
     if extent not in EXTENTS or (extent != DEFAULT_EXTENT and engine != "xgc"):
         raise ValueError("实窗分辨率不受支持")
     # 子进程在程序目录启动，计划、输出和日志不能相对它的工作目录解析。
@@ -97,6 +97,14 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
         env["XGC_GRID_EXTENT"] = extent
     # 只有显式姿态复核可改变运动序列。不可从父进程带入正式性能测试。
     env.pop("XGC_GRID_CHECKPOINTS", None)
+    env.pop("XGC_GRID_TURN_FRAMES", None)
+    if turn_frames:
+        fields = cases.split()
+        if (engine != "xgc" or env.get("XGC_GRID_LAYOUT") != "turn" or checkpoint_interval is not None
+                or len(cases.splitlines()) != 1 or len(fields) != 6
+                or fields[1] != "3" or fields[-2:] != ["24", "240"]):
+            raise ValueError("转向回读只接受一个 240 帧多模型场景")
+        env["XGC_GRID_TURN_FRAMES"] = "1"
     if checkpoint_interval is not None:
         if engine != "xgc" or checkpoint_interval < 4 or "XGC_GRID_PROBE" not in env:
             raise ValueError("姿态复核需要 XGC 分层探针和至少四帧间隔")
@@ -142,6 +150,10 @@ def run(folder, engine, cases, timeout, threads=None, *, surface=None, checkpoin
         raise ValueError(device)
     if engine == "xgc" and f"threads={threads or 1}" not in device.split():
         raise ValueError(f"播放器未确认请求的 {threads or 1} 线程配置")
+    if turn_frames:
+        if list(folder.glob("*.csv")):
+            raise ValueError("逐帧回读不能产生正式计时")
+        return {"device": device}
     if checkpoint_interval is not None:
         print("读取固定姿态，排除计时", flush=True)
         return {"device": device, "checkpoint_interval": checkpoint_interval}

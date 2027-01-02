@@ -475,10 +475,7 @@ impl Renderer {
         cameras: CameraMatrices,
         mut lighting: FrameLighting,
     ) -> Result<RenderStats, GpuError> {
-        let CameraMatrices {
-            scene: view_proj,
-            shadow: shadow_view_proj,
-        } = cameras;
+        let view_proj = cameras.scene;
         let clear_color = self.scene_clear_color();
         let views = self.hdr_scene_views(context, self.scene_sample_count(context));
         let format = target.format();
@@ -493,7 +490,7 @@ impl Renderer {
             context,
             world,
             list,
-            shadow_view_proj,
+            cameras,
             lighting.eye,
             self.shadow_settings.cascade_blend,
         )?;
@@ -611,6 +608,7 @@ impl Renderer {
             textures,
             static_cache_key: static_instance_key,
             indices: self.visibility.main(),
+            camera_slots: self.visibility.camera_slots(),
         };
         let mut draw_calls = self.cache.draw_list_instanced(context, &mut request)?;
         self.markers.mark("main");

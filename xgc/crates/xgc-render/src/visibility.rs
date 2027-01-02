@@ -309,6 +309,31 @@ impl Indices {
         }
     }
 
+    fn upload_runs(
+        &mut self,
+        context: &GpuContext,
+        layer: &cascade::Layer,
+        scratch: &mut Scratch,
+        elapsed: impl Fn() -> u64,
+    ) -> (u64, u64, u64, u64) {
+        let write = !layer.runs.is_empty() && layer.runs != self.uploaded_runs;
+        let selected = elapsed();
+        if !write {
+            return (0, selected, selected, selected);
+        }
+        let bytes = &mut scratch.bytes;
+        bytes.clear();
+        for slots in &layer.runs {
+            bytes.extend(slots.clone().flat_map(u32::to_le_bytes));
+        }
+        let encoded = elapsed();
+        self.upload(context, bytes);
+        self.uploaded_runs.clone_from(&layer.runs);
+        self.matrix = None;
+        debug_assert_eq!(layer.slots.last().unwrap().end, self.count);
+        (bytes.len() as u64, selected, encoded, elapsed())
+    }
+
     fn update(
         &mut self,
         context: &GpuContext,
@@ -362,6 +387,9 @@ pub(super) struct Visibility {
     main: Indices,
     sun: [Indices; SHADOW_CASCADES],
     rigid_sun: [cascade::Layer; SHADOW_CASCADES],
+    rigid_main: cascade::Layer,
+    camera_skips: Vec<usize>,
+    camera_groups: Vec<usize>,
     caster_spans: Vec<Bounds>,
     captured_skips: Vec<usize>,
     scratch: Scratch,
@@ -411,6 +439,9 @@ impl Visibility {
     }
 
     pub fn prepare(&mut self, context: &GpuContext, count: usize, matrix: Mat4) {
+        self.rigid_main.reset();
+        self.camera_skips.clear();
+        self.camera_groups.clear();
         if self.direct.count < count as u32 {
             self.scratch.bytes.clear();
             self.scratch
@@ -468,23 +499,8 @@ impl Visibility {
                     let begin = elapsed();
                     layer.prepare(matrix, &rigid, &self.caster_spans, capture);
                     // 光矩阵与投射体每帧重算。相同总数也可能有不同空洞，须核对全部起止槽。
-                    let write = !layer.runs.is_empty() && layer.runs != indices.uploaded_runs;
-                    let selected = elapsed();
-                    let (written, encoded, uploaded) = if write {
-                        let bytes = &mut self.scratch.bytes;
-                        bytes.clear();
-                        for slots in &layer.runs {
-                            bytes.extend(slots.clone().flat_map(u32::to_le_bytes));
-                        }
-                        let encoded = elapsed();
-                        indices.upload(context, bytes);
-                        indices.uploaded_runs.clone_from(&layer.runs);
-                        indices.matrix = None;
-                        debug_assert_eq!(layer.slots.last().unwrap().end, indices.count);
-                        (bytes.len() as u64, encoded, elapsed())
-                    } else {
-                        (0, selected, selected)
-                    };
+                    let (written, selected, encoded, uploaded) =
+                        indices.upload_runs(context, layer, &mut self.scratch, elapsed);
                     if let Some(record) = timings.as_deref_mut() {
                         record.cascades.push([
                             layer.culled as u64,
@@ -510,8 +526,49 @@ impl Visibility {
         }
     }
 
+    /// 方向光完成完整投射体筛选后，借用同一帧的包围盒。按主视角实际投影重新分类。
+    pub(crate) fn mixed_camera(
+        &mut self,
+        context: &GpuContext,
+        matrix: Mat4,
+        rigid: &RigidCasters<'_>,
+    ) {
+        debug_assert!(self.groups.is_empty());
+        let capture = self.capture.as_ref().map(|_| {
+            let len = rigid.groups.iter().map(Vec::len).sum();
+            self.camera_groups.resize(len, 0);
+            self.camera_skips.resize(len, 0);
+            for (id, rows) in rigid
+                .groups
+                .iter()
+                .flat_map(|g| g.chunks(CASTER_GROUP))
+                .enumerate()
+            {
+                for &row in rows {
+                    self.camera_groups[row as usize] = id;
+                }
+            }
+            self.camera_skips.as_mut_slice()
+        });
+        self.rigid_main
+            .camera(matrix, rigid, &self.caster_spans, capture);
+        self.main
+            .upload_runs(context, &self.rigid_main, &mut self.scratch, || 0);
+    }
+
+    pub fn camera_slots(&self) -> &[Range<u32>] {
+        &self.rigid_main.slots
+    }
+
     pub fn main(&self) -> &Indices {
-        if self.groups.is_empty() || self.main.ordered {
+        if self.groups.is_empty() {
+            return if self.rigid_main.runs.is_empty() {
+                &self.direct
+            } else {
+                &self.main
+            };
+        }
+        if self.main.ordered {
             &self.direct
         } else {
             &self.main
@@ -537,7 +594,7 @@ impl Visibility {
     pub fn culled(&self, count: usize, levels: usize) -> (usize, usize) {
         if self.groups.is_empty() {
             return (
-                0,
+                self.rigid_main.culled,
                 self.rigid_sun.iter().take(levels).map(|l| l.culled).sum(),
             );
         }

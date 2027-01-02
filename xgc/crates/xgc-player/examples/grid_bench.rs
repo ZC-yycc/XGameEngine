@@ -255,7 +255,8 @@ fn main() {
         let mixed = moving == 3;
         assert!(moving <= 3);
         let layout = std::env::var("XGC_GRID_LAYOUT").unwrap_or_default();
-        let interleaved = layout == "interleaved";
+        let turning = layout == "turn";
+        let interleaved = turning || layout == "interleaved";
         let terraces = interleaved || layout == "terraces";
         assert!(layout.is_empty() || (mixed && (terraces || layout == "coast")));
         assert!(!terraces || n > 284);
@@ -418,6 +419,9 @@ fn main() {
         }
         let finish = end + if mixed { shots.len() * 4 } else { 1 };
         let mut shadow_work = Vec::with_capacity(if mixed { finish } else { 0 });
+        let mut camera_skips = Vec::with_capacity(if turning { finish } else { 0 });
+        let sequence = std::env::var_os("XGC_GRID_TURN_FRAMES").is_some();
+        assert!(!sequence || (turning && !trace && samples == 240 && probe.is_none()));
         for frame in 0..finish + usize::from(extra) {
             let now = Instant::now();
             let capture = frame >= end;
@@ -481,7 +485,14 @@ fn main() {
                 // 批量档只有独立相机在动，保持首帧已传播的实例不变。
                 world.get_mut::<GlobalTransform>(eye).unwrap().position = position;
             } else {
-                world.get_mut::<Transform>(eye).unwrap().position = position;
+                let camera = world.get_mut::<Transform>(eye).unwrap();
+                camera.position = position;
+                if turning {
+                    // 横移不变，每 240 步向左右各转 40 度。正式采样和独立全帧回读共用同一路线。
+                    let phase = std::f32::consts::TAU * (f % 240) as f32 / 240.;
+                    let (s, c) = (20_f32.to_radians() * phase.cos()).sin_cos();
+                    camera.rotation = [0., s, 0., c];
+                }
             }
             if mixed {
                 for &(key, y, i) in &objects {
@@ -604,14 +615,21 @@ fn main() {
                     shadow_steps.push((ns, renderer.last_batch_rebuilds().3));
                 }
             }
-            assert_eq!(
-                (stats.draws, stats.culled_instances),
-                (n + usize::from(mixed), 0)
-            );
+            assert_eq!(stats.draws, n + usize::from(mixed));
+            if turning {
+                assert!(stats.culled_instances < stats.draws);
+                camera_skips.push(stats.culled_instances);
+            } else {
+                assert_eq!(stats.culled_instances, 0);
+            }
             let layers = if mixed && size != 0 { 4 } else { 0 };
             assert_eq!(stats.directional_shadow_passes, layers);
             assert_eq!(stats.ui_draws, 0);
-            if terraces {
+            if turning {
+                // 转向时近级投影可以出画。基准脚本在同相位逐帧比较投射量。
+                assert!(stats.directional_shadow_draw_calls <= layers * MODELS.len());
+                assert!(stats.culled_shadow_instances <= layers * stats.draws);
+            } else if terraces {
                 // 每级都必须出现三种模型。远层必须保留全部物体，近层可以裁掉各模型两端。
                 assert_eq!(stats.directional_shadow_draw_calls, layers * MODELS.len());
                 assert!(stats.culled_shadow_instances <= layers.saturating_sub(1) * stats.draws);
@@ -636,6 +654,13 @@ fn main() {
             }
             if frame >= warm && !capture {
                 workers.push(renderer.last_view_workers());
+            }
+            if sequence && (warm..end).contains(&frame) {
+                assert_eq!(window.inner_size(), extent);
+                let pixels = gpu
+                    .read_texture_rgba8(&target.texture, width, height)
+                    .unwrap();
+                fs::write(dir.join(format!("turn-{}.rgba", frame - warm)), pixels).unwrap();
             }
             if capture {
                 assert_eq!(window.inner_size(), extent);
@@ -663,7 +688,7 @@ fn main() {
                         writeln!(csv, "{},{}", (pair[1] - pair[0]).as_micros(), us).unwrap();
                     }
                     // 插入固定姿态及同步读回的进程不产生可用于计时的文件。
-                    if checkpoints.is_none() {
+                    if checkpoints.is_none() && !sequence {
                         fs::write(path.with_extension("csv"), csv).unwrap();
                     }
                     fs::write(
@@ -691,6 +716,14 @@ fn main() {
         }
         if mixed {
             assert_eq!(shadow_work.len(), finish);
+            if turning {
+                assert_eq!(camera_skips.len(), finish);
+                fs::write(
+                    path.with_extension("camera"),
+                    serde_json::to_vec(&camera_skips).unwrap(),
+                )
+                .unwrap();
+            }
             // 16 张正式画面都已读取并呈现。此后才查开关，仅取最后一帧仍驻留的线性颜色。
             if std::env::var_os("XGC_GRID_FINAL_HDR").is_some() {
                 assert!(probe.is_none() && !trace && !extra);

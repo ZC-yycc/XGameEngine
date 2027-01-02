@@ -39,6 +39,7 @@ import town_maps
 import town_sky
 import town_shadow
 import coast_trace
+import coast_turn
 import rigid_packing
 import rigid_extents
 import rigid_motion
@@ -939,6 +940,108 @@ class GridTests(unittest.TestCase):
                 for invalid, reason in (("adapter", "设备"), ("image", "画面")):
                     with self.assertRaisesRegex(ValueError, reason):
                         window_shadows.paired_lighting(root/invalid, a, b, 32768, root)
+
+    def test_turning_camera_keeps_complete_color_and_casts_shadows(self):
+        folder = "turn-camera"
+        root = EVIDENCE / folder
+        programs = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122",
+                    "grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f"}
+        for n in (32768, 24336):
+            def path(tag):
+                return root / f"{tag}-{n}.jsonl"
+
+            frames = [json.loads((root / f"frames-{n}-{s}.jsonl").read_text()) for s in ("nr", "ns")]
+            coast_turn.verify(frames, path("pair"), path("after"))
+            for short, long in (("pair", "after"), ("reverse", "prior"), ("wide", "wide-long")):
+                coast_trace.verify_replay(path(short), path(long))
+            labels = {"prior": ["grid-nr"], "after": ["grid-ns"], "wide-long": ["grid-ns"],
+                      "before": ["grid-nr"], "reverse": list(reversed(programs))}
+            captures = {}
+            work = {}
+            for tag in ("before", "device", "pair", "reverse", "after", "prior", "wide", "wide-long"):
+                names = labels.get(tag, list(programs))
+                hashes = {name: programs[name] for name in names}
+                timed = tag in ("prior", "after", "wide-long")
+                length = 6000 if timed else 100
+                layout = "interleaved" if tag.startswith("wide") else "turn"
+                a, b, _ = self.check_shadow_windows(f"{folder}/{tag}-{n}", names, hashes, n,
+                    1 if timed else 5, "coast", frames=length, surface_all=len(names) == 2)
+                self.assertEqual((a, b), (captures.setdefault(layout, a), captures[layout]))
+                head, *rows = map(json.loads, path(tag).read_text().splitlines())
+                self.assertEqual((head["layout"], head["extent"]), (layout, "1920x1080"))
+                if tag in ("before", "device"):
+                    samples = coast_trace.analyze(path(tag), device=True)
+                    self.assertEqual([len(samples[s]) for s in names], [500] * len(names))
+                for s in rows:
+                    if "frame_us" not in s:
+                        continue
+                    self.assertIn("1920x1080", s["device"].split())
+                    window_shadows.check_cascades(layout, s["shadow_work"], n, length)
+                    k = layout, length
+                    self.assertEqual(s["shadow_work"], work.setdefault(k, s["shadow_work"]))
+                    if layout == "turn":
+                        hidden = s["camera_culled"]
+                        window_shadows.check_camera(hidden, n, length)
+                        expected = frames[list(programs).index(s["side"])]["camera_culled"]
+                        self.assertEqual(hidden[:124] + hidden[-16:], expected[:124] + expected[-16:])
+                        if s["side"] == "grid-nr":
+                            self.assertFalse(any(hidden))
+                        else:
+                            self.assertGreater(max(hidden[24:-16]), n // 4)
+            # 只按正式长测实录排序。物体独立转动，不能将 240 个回读计数简单复制 25 轮。
+            trial = json.loads(path("after").read_text().splitlines()[-1])
+            skipped = trial["camera_culled"][24:-16]
+            times = trial["frame_us"]
+            self.assertEqual(len(skipped), len(times))
+            worst = sorted(range(len(times)), key=times.__getitem__, reverse=True)[:60]
+            near_full = [x * 4 < n + 1 for x in skipped]  # 含接影墙
+            self.assertEqual((sum(near_full), sum(near_full[i] for i in worst)),
+                             (2154, 54) if n == 32768 else (2550, 59))
+
+            old = EVIDENCE / f"parallel-clusters/long-{n}-1920x1080.jsonl"
+            self.assertEqual(captures["interleaved"], json.loads(old.read_text().splitlines()[1])["rgba_sha256"])
+            self.assertNotEqual(captures["turn"], captures["interleaved"])
+            # 故意交换相邻两帧、改投影计数、将主相机伪装成完整提交，各自必须被拒绝。
+            row = frames[-1]
+            for field, value in (("images", row["images"][:135] + row["images"][135:137][::-1] + row["images"][137:]),
+                                 ("shadow_work", row["shadow_work"][:201] + [[12, 1]] + row["shadow_work"][202:]),
+                                 ("camera_culled", [0] * len(row["camera_culled"]))):
+                with self.assertRaises(ValueError):
+                    coast_turn.verify([frames[0], dict(row, **{field: value})], path("pair"), path("after"))
+
+    def test_turn_camera_preserves_dynamic_controls(self):
+        programs = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122",
+                    "grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f"}
+        images = {}
+        for n in (100000, 175000, 200000, 250000):
+            head = self.check_dynamic(f"turn-camera/control-{n}", list(programs), 1 if n == 100000 else 8, n, images)
+            self.assertEqual(head["binaries"], programs)
+            self.assertEqual(head["default_threads"], n == 100000)
+            if n == 200000:
+                reverse = self.check_dynamic("turn-camera/return-200000", list(reversed(programs)),
+                                             8, n, images)
+                self.assertEqual(reverse["binaries"], programs)
+                self.assertFalse(reverse["default_threads"])
+            for row in map(json.loads, (EVIDENCE/f"parallel-clusters/control-{n}.jsonl").read_text().splitlines()):
+                if "case" in row:
+                    self.assertEqual(images[row["case"]], row["png_sha256"])
+
+    def test_turn_frames_are_excluded_from_timing(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_GRID_LAYOUT="turn",
+                                                               XGC_GRID_TURN_FRAMES="1"):
+            root = Path(tmp)
+            for enabled, frames in ((True, 240), (False, 100), (False, 6000)):
+                with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
+                    with self.assertRaises(InterruptedError):
+                        run.run(root / str(frames), "xgc", window_shadows.plan(32768, frames),
+                                60, 8, extent="1920x1080", turn_frames=enabled)
+                    self.assertEqual("XGC_GRID_TURN_FRAMES" in spawn.call_args.kwargs["env"], enabled)
+            with self.assertRaises(ValueError):
+                run.run(root / "wrong", "xgc", window_shadows.plan(32768), 60, 8, turn_frames=True)
+            run.os.environ["XGC_GRID_LAYOUT"] = "interleaved"
+            with self.assertRaises(ValueError):
+                run.run(root / "straight", "xgc", window_shadows.plan(32768, 240), 60, 8, turn_frames=True)
+            self.assertEqual(run.os.environ["XGC_GRID_TURN_FRAMES"], "1")
 
     def test_requested_device_clock_also_collects_shadow_intervals(self):
         with tempfile.TemporaryDirectory() as tmp:
