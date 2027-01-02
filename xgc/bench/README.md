@@ -1766,7 +1766,7 @@ for n, workers, programs in [(200000, 8, [prior, a, b]), (100000, 1, [a, b])]:
 "@ | python -B -X utf8 - $dir $prior $a $b
 ```
 
-实窗设备诊断和第四级离屏回放均用 Measure，回放只比较同帧的绘制列表和光栅条件。八项轮换顺序，每项每轮 40 次，共五轮。每次取自身时间戳差。时间戳每轮单独归零，各试验的绘制列表有交集，禁止累加子项推算完整一帧。
+实窗设备诊断和第四级离屏回放均用 Measure。本节原测只比较同帧的绘制列表和光栅条件，八项轮换顺序，每项每轮 40 次，共五轮。当前脚本另测[球面索引和投影覆盖](#单线程分组与远级阴影)，仍以原始全量深度为对照。每次取自身时间戳差。时间戳每轮单独归零，各试验的绘制列表有交集，禁止累加子项推算完整一帧。
 
 ```powershell
 $env:XGC_GRID_LAYOUT = 'interleaved'
@@ -1808,6 +1808,33 @@ Remove-Item Env:XGC_GRID_LAYOUT
 ```
 
 在 Cpu 锁下复核 `python -B -X utf8 xgc/bench/engines/test_grid.py -k test_moving_blocks`。运动序列六版只允许活动线程数不同。海岸要求短测与长测在重合相位的投影与颜色一致，转向时额外逐步核对主相机剔除数。
+
+## 单线程分组与远级阴影
+
+[结果和适用范围](../../Docs/决策记录.md#单线程分组与远级阴影) · [实窗、离屏与分段原始记录](evidence/cluster-union/) · [投影回放](engines/instance_replay.py)
+
+沿用[刚体实窗的构建、隔离与计时方法](#刚体更新与分组融合)。从仓库根执行。`$old` 指向 `4815a49` 的 `grid-ns.exe`，`$a` 指向 `392d6ac` 的 `grid-ny.exe`，`$b` 指向本节提交的 `grid-nz.exe`。Rust 库测试和运动测试分别用本节的 `$render` 与 `$motion`。工作目录和变量均为本树专用。前三条只比较默认单线程。每次五轮，每轮反转程序顺序，末项再跑 6,000 帧。前测单列，不并入三版配对。
+
+```powershell
+$eng = 'xgc/bench/engines'
+$surface = 'xgc/crates/xgc-render/examples/coast'
+python -B -X utf8 "$eng/stability.py" "$dir/before-100000" $old $a --count 100000
+python -B -X utf8 "$eng/stability.py" "$dir/control-100000" $old $a $b --count 100000
+python -B -X utf8 "$eng/stability.py" "$dir/reverse-100000" $b $a $old --count 100000
+foreach ($n in 175000,200000,250000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/control-$n" $a $b --count $n --threads 8
+}
+foreach ($n in 250000,200000,175000) {
+    python -B -X utf8 "$eng/stability.py" "$dir/reverse-$n" $b $a --count $n --threads 8
+}
+python -B -X utf8 "$eng/instance_replay.py" "$dir/proxy" $render --grid $b --surface $surface
+```
+
+上面各项用 Measure。20 万体另做一次独立复验。先用 `$b $a` 跑 `repeat-reverse-200000`，再用 `$a $b` 跑 `repeat-control-200000`，两次均传 `--count 200000 --threads 8`。按先后两次分别统计，不挑较快一组。分段按上节脚本将循环改为 `[(100000, 1, [a, b]), (200000, 8, [a, b])]`。1080p 横移和转向沿用上节两档海岸命令。320 帧运动单独用 Window，调用 `python -B -X utf8 "$eng/instance_replay.py" "$dir/temporal" $motion`。结果只能用于工作量和画面校验。
+
+前测 `fourth.jsonl` 使用 `392d6ac` 的脚本、实窗和库测试复核八项。新测 `proxy.jsonl` 在相同海岸相位增加八种球面索引，回放始终使用原捕获的方向光投影与投射体矩阵。每轮 16 项依次轮转 48 次，共五轮。球体单独回读只核对轮廓。按清除值 1 区分覆盖，分别计减少、新增以及两侧均有几何且深度不同的纹素。深度误差只在最后一类上取绝对差的 P99 和最大值。以第四级光照矩阵和物体矩阵的乘积求解析球体横纵投影直径，记录两者较大者的最小值、中位数与最大值。
+
+按 Cpu 锁运行 `python -B -X utf8 xgc/bench/engines/test_grid.py` 校验顺序、程序摘要、分段、全图与覆盖计数，按原始微秒值复算整帧统计。
 
 ## 转向海岸与多模型相机剔除
 

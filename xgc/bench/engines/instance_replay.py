@@ -1,10 +1,12 @@
 """分别核对单模型刚体的时域运动与多模型海岸第四级深度。计时只取独立深度回放的设备时间戳。"""
 import argparse
 import json
+import math
 import os
 import struct
 import subprocess
 from pathlib import Path
+from statistics import median
 from unittest.mock import patch
 
 from coast_probe import depth_coverage, KEYS
@@ -39,6 +41,47 @@ def motion(root, test):
             raise ValueError(f"第 {i} 帧画面不同")
     write(root/"motion.jsonl", dict(binary=sha, device=(folder/"device.txt").read_text(),
                                    size=[192, 108], instances=8221, images=images, work=steps))
+
+
+def depth_error(reference, candidate):
+    """单列覆盖变化和双方都覆盖的深度偏差，不能把清屏值当成几何深度。"""
+    if len(reference) != len(candidate) or not reference or len(reference) % 4:
+        raise ValueError("回放深度尺寸不同或损坏")
+    lost = gained = common = 0
+    delta = []
+    for (x,), (y,) in zip(struct.iter_unpack("<f", reference),
+                          struct.iter_unpack("<f", candidate), strict=True):
+        if not (0 <= x <= 1 and 0 <= y <= 1):
+            raise ValueError("回放深度越界")
+        if x < 1 and y < 1:
+            common += 1
+            if x != y:
+                delta.append(abs(x - y))
+        elif x < 1:
+            lost += 1
+        elif y < 1:
+            gained += 1
+    delta.sort()
+    return dict(lost=lost, gained=gained, common=common, changed=len(delta),
+                changed_p99=delta[math.ceil(.99 * len(delta)) - 1] if delta else 0,
+                worst=delta[-1] if delta else 0)
+
+
+def projected_spheres(planes, side):
+    """从第四级正交投影与每个球体的三列基向量求解析椭圆的横纵直径，单位为阴影纹素。"""
+    light = struct.unpack_from("<16f", planes[0].read_bytes(), 448)
+    if light[3::4] != (0, 0, 0, 1):
+        raise ValueError("需要第四级正交投影")
+    spans = []
+    for model in struct.iter_unpack("<16f", planes[1].read_bytes()[21847 * 64:]):
+        # 内建球体直径为 1。按矩阵行向量的长度求范围，取投影后较长的一边。
+        def diameter(row):
+            return math.hypot(*(sum(light[row+4*k]*model[j+k] for k in range(3))
+                                for j in (0, 4, 8))) * side / 2
+        spans.append(max(diameter(0), diameter(1)))
+    if len(spans) != 10922 or not all(math.isfinite(s) and s > 0 for s in spans):
+        raise ValueError("球体矩阵或数量异常")
+    return [min(spans), median(spans), max(spans)]
 
 
 def far(root, test, grid, surface):
@@ -87,10 +130,18 @@ def far(root, test, grid, surface):
     last = depth["layers"][-1]
     if depths["all"] != [last["sha256"], last["covered"]]:
         raise ValueError("实窗和回放的第四级深度不同")
+    errors = {}
+    for label, _ in report["proxies"]:
+        errors[label] = {
+            key: depth_error((replay/f"{key}.depth").read_bytes(),
+                             (replay/f"{stem}.depth").read_bytes())
+            for key, stem in (("all", label), ("sphere", f"{label}-sphere"))
+        }
     images = {k: digest(capture / f"{count}-{k}.rgba") for k in sorted(KEYS)}
     write(root/"far.jsonl", dict(**report, grid=hashes[0], binary=hashes[1], surface=hashes[2],
           plan=win.plan(count), key=key, window=window["device"], layout=layout,
-          workers=workers, shadow_work=work, rgba_sha256=images, planes=before, depth=depth, replay=depths))
+          workers=workers, shadow_work=work, rgba_sha256=images, planes=before, depth=depth, replay=depths,
+          sphere_texels=projected_spheres(planes, 1024), errors=errors))
 
 
 if __name__ == "__main__":

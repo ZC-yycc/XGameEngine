@@ -15,6 +15,7 @@ import cell_packages
 import cell_route
 import cell_town
 import frame_phases
+import instance_replay
 import origin_route
 import run
 import save_phases
@@ -958,15 +959,22 @@ class GridTests(unittest.TestCase):
         previous = {"grid-nr": "a951c88942d8174f1045a64e746b940bef5f8e16bd5d1320da925a88688fd122"}
         images = {}
         for n, workers in ((100000, 1), (175000, 8), (200000, 8), (250000, 8)):
-            both_orders = folder in ("moving-blocks", "rigid-stream")
+            both_orders = folder in ("moving-blocks", "rigid-stream", "cluster-union")
             if not both_orders and n not in (100000, 200000):
                 continue
-            orders = [("control", list(programs))]
+            measured = programs
+            if folder == "cluster-union" and workers == 1:
+                measured = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f"} | programs
+                baseline = dict(list(measured.items())[:2])
+                head = self.check_dynamic(f"{folder}/before-{n}", list(baseline), workers, n, images)
+                self.assertEqual(head["binaries"], baseline)
+                self.assertTrue(head["default_threads"])
+            orders = [("control", list(measured))]
             if both_orders:
-                orders.append(("reverse", list(reversed(programs))))
+                orders.append(("reverse", list(reversed(measured))))
             for kind, order in orders:
                 head = self.check_dynamic(f"{folder}/{kind}-{n}", order, workers, n, images)
-                self.assertEqual(head["binaries"], programs)
+                self.assertEqual(head["binaries"], measured)
                 self.assertEqual(head["default_threads"], workers == 1)
             for r in map(json.loads, (EVIDENCE/f"turn-camera/control-{n}.jsonl").read_text().splitlines()):
                 if "case" in r:
@@ -1006,6 +1014,7 @@ class GridTests(unittest.TestCase):
             "moving-schedule": "2d9dd000b7c49e898a94e568f392f1807f2afc59e7234cf789ba10c95cf7a4a9",
             "moving-ranges": "aca40a5bc75ca7753a64ede21f43344edc0ea01c983c5b3ea4a9ee28d4bbc518",
             "rigid-stream": "0a017e69db2d9cf46cb67fbccdb777cca29dfb13132d793315eb69582b580710",
+            "cluster-union": "fa5cb44a7b6035988a14322bc254c7b484550bd6d7d8cf213874b8c4e40bb4ae",
         }
         reference = None
         for folder, sha in binaries.items():
@@ -1044,18 +1053,24 @@ class GridTests(unittest.TestCase):
 
 
     def test_moving_blocks_full_and_turning_windows(self):
-        root = EVIDENCE / "rigid-stream"
-        programs = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f",
-                    "grid-ny": "40e366671f7db634effa109ad81acca558971462b62e27abba711db8b1375ae8"}
+        prior = {"grid-ns": "19b0b69c282305fe8d2cfb0989c1a0355d84f83f4be44e79f5a5260a1deecb1f"}
+        current = {"grid-ny": "40e366671f7db634effa109ad81acca558971462b62e27abba711db8b1375ae8"}
+        candidate = {"grid-nz": "589a4d7d9134f2fa78cbca3bd5e30183dd42896e4a4bb08ed39cbc8991a1001c"}
+        self.check_coast_views("rigid-stream", prior | current)
+        self.check_coast_views("cluster-union", current | candidate)
+        self.check_moving_controls("cluster-union", current | candidate)
+
+    def check_coast_views(self, folder, programs):
+        root = EVIDENCE / folder
         for n in (24336, 32768):
             for layout, old in (("interleaved", "wide-long"), ("turn", "after")):
                 _, image, passed = map(json.loads, (EVIDENCE/f"turn-camera/{old}-{n}.jsonl").read_text().splitlines())
                 short = f"{layout}-{n}"
                 long = f"{layout}-long-{n}"
                 coast_trace.verify_replay(root/f"{short}.jsonl", root/f"{long}.jsonl")
-                for tag, names, rounds, frames in ((short, list(programs), 5, 100), (long, ["grid-ny"], 1, 6000)):
+                for tag, names, rounds, frames in ((short, list(programs), 5, 100), (long, list(programs)[-1:], 1, 6000)):
                     hashes = {k: programs[k] for k in names}
-                    a, b, _ = self.check_shadow_windows(f"rigid-stream/{tag}", names, hashes, n,
+                    a, b, _ = self.check_shadow_windows(f"{folder}/{tag}", names, hashes, n,
                         rounds, "coast", frames=frames, surface_all=rounds == 5)
                     self.assertEqual((a, b), (image["rgba_sha256"], image["rgba_sha256"]))
                     head, *rows = map(json.loads, (root/f"{tag}.jsonl").read_text().splitlines())
@@ -1109,6 +1124,88 @@ class GridTests(unittest.TestCase):
                 self.assertGreaterEqual(start, far["passes"][i-1][-1])
             else:
                 self.assertEqual(start, 0)
+
+    def test_moving_blocks_second_200k_order(self):
+        programs = {"grid-ny": "40e366671f7db634effa109ad81acca558971462b62e27abba711db8b1375ae8",
+                    "grid-nz": "589a4d7d9134f2fa78cbca3bd5e30183dd42896e4a4bb08ed39cbc8991a1001c"}
+        images = {}
+        for label in ("control", "reverse", "repeat-reverse", "repeat-control"):
+            order = list(programs)
+            if label.endswith("reverse"):
+                order.reverse()
+            head = self.check_dynamic(f"cluster-union/{label}-200000", order, 8, 200000, images)
+            self.assertEqual(head["binaries"], programs)
+            self.assertFalse(head["default_threads"])
+
+    def test_depth_error_separates_coverage_from_bias(self):
+        a = struct.pack("<5f", 1, .5, .25, .125, 1)
+        b = struct.pack("<5f", .125, 1, .25, .375, 1)
+        self.assertEqual(instance_replay.depth_error(a, b), dict(
+            lost=1, gained=1, common=2, changed=1, changed_p99=.25, worst=.25))
+        self.assertEqual(instance_replay.depth_error(a, a)["changed_p99"], 0)
+        for bad in (a[:-4], a[:-1], a[:-4] + struct.pack("<f", float("nan"))):
+            with self.assertRaises(ValueError):
+                instance_replay.depth_error(a, bad)
+
+    def test_moving_blocks_sphere_shadow_proxies(self):
+        root = EVIDENCE / "cluster-union"
+        prev = json.loads((EVIDENCE/"moving-blocks/far.jsonl").read_text())
+        baseline = json.loads((root/"fourth.jsonl").read_text())
+        trial = json.loads((root/"proxy.jsonl").read_text())
+        labels = [p[2] for p in prev["passes"][:8]]
+        for row, grid, binary in (
+                (baseline, "40e366671f7db634effa109ad81acca558971462b62e27abba711db8b1375ae8",
+                 "120787c42c5adff87148458aa069eb9dd295faa9b2171092fba46797a2c92eae"),
+                (trial, "589a4d7d9134f2fa78cbca3bd5e30183dd42896e4a4bb08ed39cbc8991a1001c",
+                 "f9f6b130551fdbb909c7e7b2afc347a24e27054f85461a5b6bf22652d5033868")):
+            self.assertEqual((row["grid"], row["binary"]), (grid, binary))
+            for field in ("device", "window", "layout", "key", "plan", "geometry", "surface",
+                          "shadow_work", "rgba_sha256", "planes", "depth"):
+                self.assertEqual(row[field], prev[field])
+            check_workers("32768-3", row["workers"], 8, 100)
+            for name, image in prev["replay"].items():
+                self.assertEqual(row["replay"][name], image)
+            cases = labels + [name for name, _ in row.get("proxies", [])]
+            width = len(cases)
+            steps = 40 if row is baseline else 48
+            self.assertEqual(len(row["passes"]), 5 * steps * width)
+            for i, (r, step, name, start, end) in enumerate(row["passes"]):
+                self.assertEqual((r, step), (i // (steps*width), (i // width) % steps))
+                self.assertEqual(name, cases[(i + step + r) % width])
+                self.assertTrue(0 <= start < end)
+                if i % (steps*width):
+                    self.assertGreaterEqual(start, row["passes"][i-1][-1])
+                else:
+                    self.assertEqual(start, 0)
+        proxies = {"north": 1504, "poles": 1472, "r12s32": 768, "r24s16": 768,
+                   "r12s16": 384, "r8s16": 256, "r6s8": 96, "r4s8": 64}
+        self.assertEqual(trial["proxies"], [[k, v] for k, v in proxies.items()])
+        self.assertEqual(set(trial["errors"]), set(proxies))
+        lo, mid, hi = trial["sphere_texels"]
+        self.assertTrue(0 < lo <= mid <= hi < 1024)
+        for name in proxies:
+            for ref, suffix in (("all", ""), ("sphere", "-sphere")):
+                error = trial["errors"][name][ref]
+                sha, count = trial["replay"][name + suffix]
+                initial, covered = trial["replay"][ref]
+                self.assertEqual(covered, error["common"] + error["lost"])
+                self.assertEqual(count, error["common"] + error["gained"])
+                self.assertTrue(0 <= error["changed"] <= error["common"] <= 1024**2)
+                self.assertTrue(0 <= error["changed_p99"] <= error["worst"] <= 1)
+                self.assertEqual(sha == initial, not (error["changed"] or error["lost"] or error["gained"]))
+                self.assertEqual(error["changed"] > 0, error["worst"] > 0)
+
+        # 完整层覆盖数不能证明球体轮廓相同，地面或其他模型也可能写入相同的纹素。
+        for ref in ("all", "sphere"):
+            for label in ("north", "poles"):
+                self.assertEqual(trial["errors"][label][ref]["worst"], 0)
+                self.assertEqual(trial["replay"][label if ref == "all" else label+"-sphere"],
+                                 trial["replay"][ref])
+        half = trial["errors"]["r24s16"]
+        self.assertEqual((half["all"]["lost"], half["all"]["gained"]), (0, 0))
+        self.assertEqual((half["sphere"]["lost"], half["all"]["changed"]), (685, 122692))
+        for name in list(proxies)[2:]:
+            self.assertGreater(trial["errors"][name]["sphere"]["lost"], 0)
 
     def test_turning_camera_keeps_complete_color_and_casts_shadows(self):
         folder = "turn-camera"

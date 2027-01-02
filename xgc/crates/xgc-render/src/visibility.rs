@@ -29,13 +29,19 @@ struct Cluster {
 
 impl Cluster {
     fn accepts(&self, bounds: &Bounds) -> bool {
-        self.slots.end - self.slots.start < GROUP_SIZE
-            && (0..3).all(|a| {
-                let padding =
-                    (bounds.max[a] - bounds.min[a]).max(self.bounds.max[a] - self.bounds.min[a]);
-                bounds.min[a] <= self.bounds.max[a] + padding
-                    && bounds.max[a] >= self.bounds.min[a] - padding
-            })
+        if self.slots.end - self.slots.start >= GROUP_SIZE {
+            return false;
+        }
+        // 紧邻行通常能入组。三轴同时比较，避免每行按轴依次跳转。
+        let mut accepts = true;
+        for a in 0..3 {
+            let span = bounds.max[a] - bounds.min[a];
+            let width = self.bounds.max[a] - self.bounds.min[a];
+            let padding = if span > width { span } else { width };
+            accepts &= (bounds.min[a] <= self.bounds.max[a] + padding)
+                & (bounds.max[a] >= self.bounds.min[a] - padding);
+        }
+        accepts
     }
 
     fn build(groups: &mut Vec<Self>, boxes: impl Iterator<Item = Option<Bounds>>) {
@@ -79,12 +85,11 @@ impl Cluster {
 /// 合并已验证有序且有限的盒子，累积值也可以从 EMPTY 开始。
 pub(super) fn include_finite(total: &mut Bounds, part: &Bounds) {
     for a in 0..3 {
-        if part.min[a] < total.min[a] {
-            total.min[a] = part.min[a];
-        }
-        if part.max[a] > total.max[a] {
-            total.max[a] = part.max[a];
-        }
+        // 即使端点相等也保留先到者的位模式，包括正负零。
+        let min = total.min[a];
+        let max = total.max[a];
+        total.min[a] = if part.min[a] < min { part.min[a] } else { min };
+        total.max[a] = if part.max[a] > max { part.max[a] } else { max };
     }
 }
 
@@ -614,6 +619,53 @@ impl Visibility {
 mod tests {
     use super::*;
     use crate::camera::{look_at_rh, mul, orthographic_rh, perspective_rh_zo, transform_point};
+
+    #[test]
+    fn cluster_padding_is_inclusive_and_equal_endpoints_keep_signed_zero() {
+        let base = Bounds {
+            min: [-1.0; 3],
+            max: [1.0; 3],
+        };
+        let group = Cluster {
+            bounds: base,
+            slots: 0..31,
+        };
+        for axis in 0..3 {
+            for sign in [-1.0, 1.0] {
+                let mut next = base;
+                next.min[axis] = sign * 3.0;
+                next.max[axis] = sign * 3.0;
+                assert!(group.accepts(&next));
+                next.min[axis] = sign * 3.0_f32.next_up();
+                next.max[axis] = next.min[axis];
+                assert!(!group.accepts(&next));
+                // 后来的盒子跨度更大时，允许按它自己的宽度并组。
+                if sign > 0.0 {
+                    next.max[axis] = 8.0;
+                } else {
+                    next.min[axis] = -8.0;
+                }
+                assert!(group.accepts(&next));
+            }
+        }
+        let mut total = Bounds::EMPTY;
+        for zero in [-0.0, 0.0] {
+            include_finite(
+                &mut total,
+                &Bounds {
+                    min: [zero; 3],
+                    max: [-zero; 3],
+                },
+            );
+        }
+        assert_eq!(total.min.map(f32::to_bits), [(-0.0_f32).to_bits(); 3]);
+        assert_eq!(total.max.map(f32::to_bits), [0; 3]);
+        let full = Cluster {
+            bounds: base,
+            slots: 0..32,
+        };
+        assert!(!full.accepts(&base));
+    }
 
     #[test]
     fn cluster_ranges_preserve_extrema_gaps_and_invalid_rows() {
