@@ -208,6 +208,7 @@ impl CellStream {
                 }
             }
         }
+        let overlay = Instant::now();
         let mut peak = self.live.values().map(Vec::len).sum::<usize>();
         let mut additions = Vec::with_capacity(incoming.len());
         let mut members = Vec::with_capacity(incoming.len());
@@ -222,7 +223,9 @@ impl CellStream {
             additions.push(loaded.prepared);
             members.push((cell, loaded.members));
         }
+        let overlaid = overlay.elapsed();
         let (exchange, physics) = sim.exchange_cells(next, &remove, additions)?;
+        self.stats.overlay_ns += overlaid.as_nanos() as u64;
         self.last_commit = Some(CellCommitTimes {
             validate_ns: exchange.validate.as_nanos() as u64,
             rebase_ns: exchange.rebase.as_nanos() as u64,
@@ -245,7 +248,10 @@ impl CellStream {
         self.stats.unloaded += (before - self.live.len()) as u64;
         let transfer_shift = self.reference.relative_to(next).map(|v| v as f32);
         let world = sim.world_mut();
+        let align = Instant::now();
         let mut sync = self.align_reference(next, world);
+        self.stats.align_ns += align.elapsed().as_nanos() as u64;
+        let activate = Instant::now();
         for ((cell, mut rows), mut keys) in members.into_iter().zip(exchange.added) {
             keys.sort_unstable_by_key(|&(id, _)| id);
             let shift = cell.relative_to(next).map(|v| v as f32);
@@ -271,6 +277,7 @@ impl CellStream {
         if sync {
             sim.restore_body_queries();
         }
+        self.stats.activate_ns += activate.elapsed().as_nanos() as u64;
         debug_assert!(resident <= peak);
         self.stats.peak_entities = self.stats.peak_entities.max(peak);
         Ok(exchange.shift)

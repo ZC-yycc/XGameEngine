@@ -92,7 +92,8 @@ fn main() {
         return;
     }
     let visual = args[2] == "images";
-    let paced = matches!(args[2].as_str(), "paced" | "drive");
+    let returning = args[2] == "return";
+    let paced = matches!(args[2].as_str(), "paced" | "drive" | "return");
     assert!(paced || visual || args[2] == "cpu");
     let gpu = visual.then(|| GpuContext::headless().unwrap());
     let target = gpu.as_ref().map(|gpu| {
@@ -115,7 +116,14 @@ fn main() {
         .collect::<BTreeMap<_, _>>();
     let edits = args.get(3).map(|s| s.parse::<usize>().unwrap());
     assert!(edits.is_none() || args[2] != "paced");
-    let mut steps = if edits.is_some() {
+    assert!(!returning || edits.is_some());
+    let mut steps = if returning {
+        // 进入第三区，卸载源区，折返时再激活。与长路线保持相同步长和预取提前量。
+        (192..=448)
+            .chain((192..448).rev())
+            .map(|x| [x, 192])
+            .collect()
+    } else if edits.is_some() {
         history::route()
     } else {
         fixture::route()
@@ -135,6 +143,7 @@ fn main() {
     let mut frames = Vec::new();
     let mut events = Vec::new();
     let mut commits = Vec::new();
+    let mut host = Vec::new();
     let mut polls = vec![0u64; steps.len()];
     let mut hits = 0;
     let mut visited = BTreeSet::new();
@@ -172,9 +181,17 @@ fn main() {
                 stream.wait_ready().unwrap();
             }
             let ready = ns(begin);
+            let before = stream.stats();
             let commit = Instant::now();
             stream.try_commit(&mut sim).unwrap().expect("一整批就绪");
             let cost = ns(commit);
+            let after = stream.stats();
+            host.push([
+                after.capture_ns - before.capture_ns,
+                after.overlay_ns - before.overlay_ns,
+                after.align_ns - before.align_ns,
+                after.activate_ns - before.activate_ns,
+            ]);
             commits.push(stream.last_commit().unwrap());
             assert_eq!(stream.resident().collect::<BTreeSet<_>>(), wanted);
             live = wanted;
@@ -244,7 +261,7 @@ fn main() {
             }
         }
     }
-    let mut report = json!({"stream":stream.stats(),"late":late,"starts":starts,"commits":commits,"polls":polls,
+    let mut report = json!({"stream":stream.stats(),"late":late,"starts":starts,"commits":commits,"host":host,"polls":polls,
         "source":xgc_asset::content_digest(&manifest),"hits":hits,"visited":visited.len(),
         "frames":frames,"events":events,"images":images,"world":sim.world().state_hash()});
     if let Some(d) = drive {

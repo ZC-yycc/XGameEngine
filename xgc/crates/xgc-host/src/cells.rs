@@ -66,6 +66,11 @@ pub struct CellStats {
     pub wait_ns: u64,
     /// 已就绪后捕获旧邻域和交换世界的总时间，不含请求和等待。
     pub commit_ns: u64,
+    /// 成功提交时，常驻进度捕获、叠加原文、校正参考系、激活与迁移分别累计。
+    pub capture_ns: u64,
+    pub overlay_ns: u64,
+    pub align_ns: u64,
+    pub activate_ns: u64,
     pub activated: u64,
     pub unloaded: u64,
 }
@@ -400,6 +405,7 @@ impl CellStream {
         }
         let committing = Instant::now();
         let mut patch = self.capture(sim.world(), vars)?;
+        let captured = committing.elapsed();
         let next = self.target.take().expect("目标已就绪");
         self.upcoming.take();
         let incoming = std::mem::take(&mut self.ready)
@@ -415,6 +421,7 @@ impl CellStream {
         }
         self.progress = progress;
         let shift = result?;
+        self.stats.capture_ns += captured.as_nanos() as u64;
         self.stats.commit_ns += committing.elapsed().as_nanos() as u64;
         Ok(Some(shift))
     }
