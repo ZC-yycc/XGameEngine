@@ -6,6 +6,8 @@ mod game_display;
 #[cfg(test)]
 mod game_input;
 #[cfg(test)]
+mod history;
+#[cfg(test)]
 mod play;
 use super::*;
 use std::path::{Component, Path};

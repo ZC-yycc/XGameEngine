@@ -46,6 +46,7 @@ pub(super) struct Document {
     assets: Vec<String>,
     scan_error: Option<String>,
     version: u64,
+    render_source: crate::WorldSource,
     renderer: Renderer,
     targets: ViewTargets,
     text: GameText,
@@ -89,6 +90,7 @@ impl Document {
         Ok(Self {
             playback: Playback::default(),
             hierarchy: (None, state.world().hierarchy_epoch()),
+            render_source: crate::WorldSource::capture(&state),
             generation: 0,
             state,
             gpu,
@@ -480,6 +482,12 @@ impl Document {
         }
         if scene.is_none() && game.is_none() {
             return Ok(());
+        }
+        // 先到的窗口为新世界清除两份历史。另一视口即使暂时不可见，也不能沿用旧世界。
+        if !self.render_source.current(&self.state) {
+            self.renderer.reset_taa_history();
+            self.targets.reset_taa_history();
+            self.render_source = crate::WorldSource::capture(&self.state);
         }
         let resize = |view: &mut Option<Viewport>, size| -> Result<(), String> {
             if let Some(v) = view {

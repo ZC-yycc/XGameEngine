@@ -91,12 +91,19 @@ impl super::Renderer {
     }
 }
 
+impl super::ViewTargets {
+    /// 仅清除这一路的重投影。保留附件和采样相位，未启用时不分配历史。
+    pub fn reset_taa_history(&mut self) {
+        if let Some(stage) = self.taa_stage.as_mut() {
+            stage.reset_history();
+        }
+    }
+}
+
 impl super::Renderer {
     /// 相机瞬移 / 切场景后调用：保留历史纹理、清重投影状态，下一帧直通当前帧。
     pub fn reset_taa_history(&mut self) {
-        if let Some(stage) = self.targets.taa_stage.as_mut() {
-            stage.reset_history();
-        }
+        self.targets.reset_taa_history();
     }
 
     /// 重投影状态是否刚被重置（诊断 / 回归用；关着 TAA 时恒为真）。

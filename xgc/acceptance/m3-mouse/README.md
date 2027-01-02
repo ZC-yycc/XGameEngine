@@ -92,6 +92,31 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_window_steps.py $exe "$
 
 **待验**　按[手柄复验](#场景变换手柄)设置 XGame、截图目录。用同次构建的播放器设置 `XGC_PLAYER`。三档在另存的独立工程中去掉原生插件声明，仅运行内置系统和 Lua。检查开始试玩、释放输入、暂停、单步、最大化和停止六张截图。选择、草稿、撤销和最大化状态都应复原。用固定时钟停在第 1 步，单步到第 2 步，再恢复。另用两个碰撞体核对持续重叠仍标记第 1 步的进入事件。搜索无结果与未运行、没有记录须可区分。
 
+## 视口深度与时序历史
+
+在仓库根目录按[试玩控制](#试玩控制)构建并设置 `$exe`，为本轮指定新的 `$out`。Windows 实窗使用两块 96 DPI 显示器和 Pillow。下列测试在[Window 锁](../../../tools/README.md#同机验证互斥)内串行执行。只把当前回归生成的原生场景交给窗口脚本，每个宽度另建工程副本。
+
+```powershell
+$dir = (New-Item -ItemType Directory -Path $out -ErrorAction Stop).FullName
+$env:XGC_HISTORY_OUTPUT = Join-Path $dir 'fixture'
+try {
+    cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib native::desktop::shot::history:: -- --ignored --nocapture --test-threads=1
+    if ($LASTEXITCODE) { throw '显卡对照失败' }
+    python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_window_history.py $exe $env:XGC_HISTORY_OUTPUT (Join-Path $dir 'temporal')
+    if ($LASTEXITCODE) { throw '跨窗遮挡错误' }
+} finally {
+    Remove-Item Env:XGC_HISTORY_OUTPUT -ErrorAction SilentlyContinue
+}
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib --test taa -- --test-threads=1 --nocapture
+if ($LASTEXITCODE) { throw '渲染回归失败' }
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-player --lib -- --test-threads=1
+if ($LASTEXITCODE) { throw '播放器回归失败' }
+```
+
+两个方块共用同一屏幕中心，首步由 Lua 切场并交换远近。Scene、Game 各与独立渲染器逐像素比较，确认同时显示与轮流隐藏时的首帧、暂停重绘、法线显示、横竖画幅切换和相机预览。日志中 `None` 表示该页未绘制，已绘制的差异数必须为零。另在 1280 档关闭时序抗锯齿复验。
+
+[实窗脚本](scripts/verify_window_history.py)拖出 Game，检查浮窗首次呈现后再采样。两次试玩都须从前景红块切至蓝块，暂停保持蓝块，停止恢复红块。Scene 的选中高亮会改变红块颜色。脚本逐项核对工程文件，保留每档 7 对原图。见[本批记录](ui16-history.zip)。
+
 ## 场景辅助线与暂停碰撞
 
 按[手柄复验](#场景变换手柄)设置工程和输出目录。三档都在 XGame 选择 Spinner，打开 Game 和 Gizmos。核对底部和右侧窗口、图标、轮廓、线框与灯光，关闭后仍能点选 Fox。对照开关前后 Game 的实际像素和场景数据。在角色场景的内存副本中去掉脚本并给角色固定速度，依次核对未采样、空、进入、持续和离开。触发器保持金色，重叠时才有绿色角色胶囊。双方可相互定位，隐藏线框不改变 Game 和状态哈希，停止后恢复编辑选择和原场景。

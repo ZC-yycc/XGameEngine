@@ -93,6 +93,11 @@ pub(super) struct Preview {
 }
 
 impl Preview {
+    #[cfg(test)]
+    pub(super) fn texture(&self) -> Option<&Viewport> {
+        self.picture.as_ref().map(|p| &p.target)
+    }
+
     pub fn target(&self, state: &EditorState) -> Option<EntityId> {
         if state.is_playing()
             || self
